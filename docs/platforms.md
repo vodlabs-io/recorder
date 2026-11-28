@@ -68,6 +68,12 @@ On Bigo, the recorder sees when a streamer goes live without an account, but
 Bigo shows the stream itself only to signed-in viewers. To record Bigo streams,
 [sign in](platform-sign-in.md) to Bigo.
 
+Bigo's website stops showing any stream to an account that has looked up too
+many rooms, so the recorder looks a room up with your account only when a
+recording needs it: once to start each broadcast, and again when the recording
+needs a fresh stream. It makes at most 48 such lookups a day. When they are used
+up, broadcasts that start later that day wait until lookups free up again.
+
 On RPLAY, some streams can only be recorded by the desktop app: for those, the
 app opens RPLAY's own page in a small window for a few seconds, so the site's
 browser check passes, and asks for the stream from there. Without the desktop
