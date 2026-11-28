@@ -237,14 +237,16 @@ func (j *job) verifyGroupLength(ctx context.Context, logger *slog.Logger, inByte
 }
 
 // groupTooShort reports whether a stream-copied output lost most of its input.
-// A copy changes only container overhead, so keeping under a quarter of the
-// bytes, or under three quarters of a known duration (beyond a few seconds of
-// slack), means the merge stopped early.
+// With the parts' duration known, the output is short when it kept under three
+// quarters of it (beyond a few seconds of slack). Bytes cannot judge that: a
+// near-still broadcast in MPEG-TS is mostly per-packet overhead, so its MP4 is
+// a fraction of the size at full length. Without a duration, keeping under a
+// quarter of the bytes means the merge stopped early.
 func groupTooShort(inBytes, outBytes int64, wantSec, gotSec float64) bool {
-	if inBytes > 0 && outBytes*4 < inBytes {
-		return true
+	if wantSec > 0 {
+		return gotSec < wantSec*0.75 && wantSec-gotSec > 10
 	}
-	return wantSec > 0 && gotSec < wantSec*0.75 && wantSec-gotSec > 10
+	return inBytes > 0 && outBytes*4 < inBytes
 }
 
 // pathSize is a file's size, or the total size of the files under a directory.

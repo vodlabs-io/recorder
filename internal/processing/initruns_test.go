@@ -111,6 +111,8 @@ func TestGroupTooShort(t *testing.T) {
 		{"duration short, bytes fine", 10_000_000, 9_000_000, 300, 120, true},
 		{"a few seconds short of a short clip", 1_000_000, 900_000, 12, 8, false},
 		{"nothing known", 0, 0, 0, 0, false},
+		// A near-still Tango broadcast: TS packet overhead was 14x its content.
+		{"small output at full length", 1456003, 98601, 168.443, 168.44, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
