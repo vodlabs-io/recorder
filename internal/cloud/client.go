@@ -81,6 +81,8 @@ type Client struct {
 	StatusReqPriCh  chan streamer.StreamerRef   // High-priority queue for streamer status requests
 	authStatusReqCh chan streamer.StreamerRef   // Queue for authenticated re-checks of restricted streamers we hold a login for
 	restricted      restrictedRechecks          // Rooms waiting on a further plain re-check
+	signIns         *signInLedger               // Signed-in lookups of the platforms in signInScarce
+	signInsOnce     sync.Once                   // Starts signIns for a client built without Init
 	sweep           *loginSweep                 // Schedule for platforms this daemon must poll itself(see status_sweep.go)
 	StreamReqCh     chan streamer.StreamerRef   // Queue for mid-recording stream re-signs (paced apart from status checks)
 	limiterMu       sync.Mutex                  // Guards limiters
@@ -90,6 +92,10 @@ type Client struct {
 	refreshReqAt    map[string]time.Time        // Last login-refresh request per platform (cooldown, see requestLoginRefresh)
 	LagReportCh     chan streamer.StreamerKey   // Queue for lag reports from session workers
 	StreamerCh      chan streamer.StreamerState // Queue for sending streamer updates to the session registry
+	// sessionActive reports whether a session is recording the streamer. Set
+	// once the session registry exists, while checks may already be running;
+	// unset reads as no session.
+	sessionActive atomic.Pointer[func(streamer.StreamerKey) bool]
 	// reregistering is set while a lost identity is being replaced, so several
 	// refused calls start one registration between them. See noteResponse.
 	reregistering atomic.Bool
@@ -171,6 +177,7 @@ func Init(
 		StatusReqPriCh:  make(chan streamer.StreamerRef, streamer.MaxSubscribed),
 		authStatusReqCh: make(chan streamer.StreamerRef, streamer.MaxSubscribed),
 		sweep:           newLoginSweep(),
+		signIns:         newSignInLedger(vlconfig.DefaultFilePath(signInLedgerFile)),
 		StreamReqCh:     make(chan streamer.StreamerRef, streamer.MaxSubscribed),
 		LagReportCh:     make(chan streamer.StreamerKey, streamer.MaxSubscribed),
 		StreamerCh:      make(chan streamer.StreamerState, streamer.MaxSubscribed),

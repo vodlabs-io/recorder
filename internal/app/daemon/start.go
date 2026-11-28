@@ -202,6 +202,7 @@ func (a *App) start(ctx context.Context) (err error) {
 		return fmt.Errorf("failed to initialize session registry: %w", err)
 	}
 	a.cloudClient.OnConfigReloaded = a.sessionReg.ApplyRecordState
+	a.cloudClient.SetSessionActive(a.sessionReg.IsRecording)
 
 	// The VOD Archive index needs procSvc (change events, active work) and
 	// sessionReg (suppressing still-recording sessions), both live by now.

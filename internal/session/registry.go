@@ -243,6 +243,19 @@ func (r *Registry) dispatch(ctx context.Context, str streamer.StreamerState) err
 		// worker has finished tearing down (after its final state writes).
 		worker.str.Store(&str)
 		worker.stopWith(stopRemoved)
+	} else if cur := worker.str.Load(); keepsStream(cur, str) {
+		// A live update without streams says only how the broadcast is
+		// described: the session records on with the stream it has.
+		merged := *cur
+		merged.LiveMetadata = str.LiveMetadata
+		if str.DisplayName != "" {
+			merged.DisplayName = str.DisplayName
+		}
+		worker.str.Store(&merged)
+		select {
+		case worker.metaCh <- struct{}{}:
+		default:
+		}
 	} else {
 		worker.str.Store(&str)
 
@@ -261,6 +274,24 @@ func (r *Registry) dispatch(ctx context.Context, str streamer.StreamerState) err
 	}
 
 	return nil
+}
+
+// keepsStream reports whether update, sent to a session recording cur, leaves
+// the session's stream as it is: a live update that carries no streams.
+func keepsStream(cur *streamer.StreamerState, update streamer.StreamerState) bool {
+	return cur != nil && cur.Status == streamer.StatusLive && len(cur.Streams) > 0 &&
+		update.Status == streamer.StatusLive && len(update.Streams) == 0
+}
+
+// IsRecording reports whether a session is running for key.
+func (r *Registry) IsRecording(key streamer.StreamerKey) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, ok := r.workers[key]
+	return ok
 }
 
 // sessionFailureLevel is Warn for a session the streamer's own status ended (a

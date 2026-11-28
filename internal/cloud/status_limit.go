@@ -393,6 +393,13 @@ func (c *Client) serve(
 			if holding {
 				logHold(log, id, kind, started, err)
 			}
+			if kind == kindAuthed && signInScarce[id.Platform] && !errors.Is(err, ErrCheckNotRunnable) {
+				// The platform may have been asked before the failure, and each
+				// attempt spends the user's login: the ledger says when to ask again.
+				c.noteSignedIn(id.StreamerKey, streamer.StatusUnknown)
+				log.Warn("Failed to fetch status; not retrying a signed-in lookup", "id", id, "kind", kind, "error", err)
+				return
+			}
 			if holding && !errors.Is(err, ErrCheckNotRunnable) {
 				requeueHeld(log, l, id, kind)
 				return
@@ -414,7 +421,7 @@ func (c *Client) serve(
 			log.Info("Platform checks recovered", "id", id, "kind", kind)
 		}
 		c.logStreamers(streamer.List{str})
-		c.handleFetchResult(ctx, str, kind == kindAuthed)
+		c.handleFetchResult(ctx, str, kind)
 	})
 }
 
@@ -563,7 +570,7 @@ func (c *Client) retryStatusFetch(
 		l.noteSuccess()
 		log.Info("Status fetch recovered", "id", id, "kind", kind, "attempt", attempt)
 		c.logStreamers(streamer.List{str})
-		c.handleFetchResult(ctx, str, kind == kindAuthed)
+		c.handleFetchResult(ctx, str, kind)
 		return
 	}
 	// The error is what Sentry titles the event by; without it every give-up
@@ -579,12 +586,14 @@ func (c *Client) retryStatusFetch(
 		"id", id, "kind", kind, "attempts", statusFetchRetries, "error", lastErr)
 }
 
-// handleFetchResult routes a completed on-demand status fetch. A plain fetch
-// that hit a login wall while a login for the platform is stored is escalated
-// to an authenticated re-check instead of being dispatched. Only non-authed
+// handleFetchResult routes a completed on-demand status fetch. A plain fetch or
+// re-sign that hit a login wall while a login for the platform is stored is
+// escalated to an authenticated re-check instead of being dispatched, when the
+// platform's signed-in lookups allow one (see askSignedIn). Only non-authed
 // results escalate, so a still-restricted authed result cannot loop.
-func (c *Client) handleFetchResult(ctx context.Context, str streamer.StreamerState, authed bool) {
-	if authed {
+func (c *Client) handleFetchResult(ctx context.Context, str streamer.StreamerState, kind requestKind) {
+	switch {
+	case kind == kindAuthed:
 		// Every authenticated check, whoever asked for it, counts against the
 		// login sweep's schedule, computed from what the check found.
 		c.sweep.noteChecked(str.StreamerKey, vlstate.StreamerDoc{
@@ -592,18 +601,34 @@ func (c *Client) handleFetchResult(ctx context.Context, str streamer.StreamerSta
 			LastLiveStart:    str.LastLiveStart,
 			LastLiveDuration: str.LastLiveDuration,
 		}, time.Now())
+		c.noteSignedIn(str.StreamerKey, str.Status)
 		c.applyAuthedResult(ctx, str)
-	} else if str.Status == streamer.StatusRestricted && c.cookies != nil && c.cookies.Has(str.Platform) {
-		select {
-		case c.authStatusReqCh <- str.StreamerRef:
-			// Record the wall (doc only, no dispatch) so a re-check that never
-			// lands still leaves nudgeRestrictedStreamers something to find.
-			c.recordWall(ctx, str)
-			return // the authed re-check's result will dispatch instead
+	case str.Status == streamer.StatusRestricted && c.cookies != nil && c.cookies.Has(str.Platform):
+		switch c.askSignedIn(str.StreamerRef, kind == kindStream) {
+		case signInHeld:
+			// A session or a lookup moments ago covers the room, and a
+			// restricted reading would end that session.
+			return
+		case signInDeferred:
+			if c.recording(str.StreamerKey) {
+				return // the session keeps the stream it has
+			}
+			c.scheduleRestrictedRecheck(ctx, str)
 		default:
-			// Queue full — dispatch the restricted state rather than block.
+			select {
+			case c.authStatusReqCh <- str.StreamerRef:
+				// Record the wall (doc only, no dispatch) so a re-check that never
+				// lands still leaves nudgeRestrictedStreamers something to find.
+				c.recordWall(ctx, str)
+				return // the authed re-check's result will dispatch instead
+			default:
+				// Queue full — dispatch the restricted state rather than block.
+			}
 		}
-	} else {
+	default:
+		if str.Status == streamer.StatusOffline {
+			c.noteEnded(str.StreamerKey)
+		}
 		c.scheduleRestrictedRecheck(ctx, str)
 	}
 	c.dispatchStreamer(ctx, str)

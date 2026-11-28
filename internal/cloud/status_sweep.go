@@ -512,6 +512,6 @@ func (c *Client) readLiveFeed(ctx context.Context, platform string) {
 		if ctx.Err() != nil {
 			return
 		}
-		c.handleFetchResult(ctx, str, true)
+		c.handleFetchResult(ctx, str, kindAuthed)
 	}
 }

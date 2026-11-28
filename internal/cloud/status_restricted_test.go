@@ -65,12 +65,12 @@ func TestRestrictedRoomIsRecheckedUntilItChanges(t *testing.T) {
 
 	// Each result that stays restricted leads to one more re-check.
 	for range 2 {
-		c.handleFetchResult(ctx, room, false)
+		c.handleFetchResult(ctx, room, kindStatus)
 		expectRecheck(t, c, room.StreamerRef)
 	}
 
 	// Any other answer ends them.
-	c.handleFetchResult(ctx, restrictedRoom("bigo", "alice", streamer.StatusLive), false)
+	c.handleFetchResult(ctx, restrictedRoom("bigo", "alice", streamer.StatusLive), kindStatus)
 	expectNoRecheck(t, c)
 }
 
@@ -79,7 +79,7 @@ func TestRestrictedRecheckStopsOnADocThatMovedOn(t *testing.T) {
 	c := newRecheckClient(t)
 	room := restrictedRoom("bigo", "alice", streamer.StatusRestricted)
 
-	c.handleFetchResult(ctx, room, false)
+	c.handleFetchResult(ctx, room, kindStatus)
 	// The service announces the room offline while the re-check waits.
 	c.dispatchStreamer(ctx, restrictedRoom("bigo", "alice", streamer.StatusOffline))
 	expectNoRecheck(t, c)
@@ -87,7 +87,7 @@ func TestRestrictedRecheckStopsOnADocThatMovedOn(t *testing.T) {
 
 func TestRestrictedRecheckOnlyOnAddressDependentPlatforms(t *testing.T) {
 	c := newRecheckClient(t)
-	c.handleFetchResult(context.Background(), restrictedRoom("stripchat", "bob", streamer.StatusRestricted), false)
+	c.handleFetchResult(context.Background(), restrictedRoom("stripchat", "bob", streamer.StatusRestricted), kindStatus)
 	expectNoRecheck(t, c)
 }
 

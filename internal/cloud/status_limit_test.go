@@ -185,7 +185,7 @@ func TestHandleFetchResultEscalatesRestricted(t *testing.T) {
 
 	t.Run("plainRestrictedWithLoginEscalates", func(t *testing.T) {
 		str := restricted("tiktok", "alice")
-		c.handleFetchResult(ctx, str, false)
+		c.handleFetchResult(ctx, str, kindStatus)
 		select {
 		case id := <-c.authStatusReqCh:
 			if id != str.StreamerRef {
@@ -218,7 +218,7 @@ func TestHandleFetchResultEscalatesRestricted(t *testing.T) {
 
 	t.Run("plainRestrictedWithoutLoginDispatches", func(t *testing.T) {
 		str := restricted("kick", "bob") // no login stored for kick
-		c.handleFetchResult(ctx, str, false)
+		c.handleFetchResult(ctx, str, kindStatus)
 		select {
 		case id := <-c.authStatusReqCh:
 			t.Fatalf("unexpected escalation without a login: %v", id)
@@ -236,7 +236,7 @@ func TestHandleFetchResultEscalatesRestricted(t *testing.T) {
 
 	t.Run("authedRestrictedDispatchesWithoutLooping", func(t *testing.T) {
 		str := restricted("tiktok", "alice")
-		c.handleFetchResult(ctx, str, true)
+		c.handleFetchResult(ctx, str, kindAuthed)
 		select {
 		case id := <-c.authStatusReqCh:
 			t.Fatalf("authed result must never re-escalate (loop): %v", id)
@@ -298,7 +298,7 @@ func TestRequestLoginRefresh(t *testing.T) {
 		StreamerRef: streamer.StreamerRef{StreamerKey: streamer.StreamerKey{Platform: "tiktok", Username: "alice"}},
 		Status:      streamer.StatusRestricted,
 	}
-	c.handleFetchResult(ctx, str, true)
+	c.handleFetchResult(ctx, str, kindAuthed)
 	<-c.StreamerCh // drain the dispatch so the next call has room
 
 	msg, err := sub.NextMsg(2 * time.Second)
@@ -318,7 +318,7 @@ func TestRequestLoginRefresh(t *testing.T) {
 	}
 
 	// A second still-restricted result inside the cooldown window is suppressed.
-	c.handleFetchResult(ctx, str, true)
+	c.handleFetchResult(ctx, str, kindAuthed)
 	<-c.StreamerCh
 	if msg, err := sub.NextMsg(300 * time.Millisecond); err == nil {
 		t.Fatalf("cooldown violated: second refresh request published: %s", msg.Data)
@@ -339,7 +339,7 @@ func TestRequestLoginRefresh(t *testing.T) {
 	c.refreshReqMu.Lock()
 	c.refreshReqAt = nil
 	c.refreshReqMu.Unlock()
-	c.handleFetchResult(ctx, str, true)
+	c.handleFetchResult(ctx, str, kindAuthed)
 	<-c.StreamerCh
 	if msg, err := sub.NextMsg(300 * time.Millisecond); err == nil {
 		t.Fatalf("refresh requested for a signed-out login: %s", msg.Data)

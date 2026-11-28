@@ -273,24 +273,39 @@ func (c *Client) handleStatusUpdate(ctx context.Context, str streamer.StreamerSt
 
 	switch str.Status {
 	case streamer.StatusLive, streamer.StatusPaused:
+		if str.Status == streamer.StatusLive && c.holdsLookups(str.StreamerKey) {
+			// Nothing a check could find here would help: the session keeps
+			// its stream and takes the update's metadata.
+			c.dispatchStreamer(ctx, str)
+			return
+		}
 		// Re-fetch rather than use the pushed stream URLs, so the platform
 		// request runs from this machine and returns URLs for a nearby edge.
 		c.StatusReqPriCh <- str.StreamerRef
 	case streamer.StatusRestricted:
 		// With a platform login, re-check it authenticated (attaching our local
-		// cookies) to try to unlock it. Without one, re-check it plainly from
-		// this machine: some platforms withhold a live stream's URL by caller
-		// address, so a room restricted to the service's check may answer here.
-		// A still-restricted result is dispatched (see handleFetchResult).
+		// cookies) to try to unlock it, when its signed-in lookups allow one.
+		// Otherwise re-check it plainly from this machine: some platforms
+		// withhold a live stream's URL by caller address, so a room restricted
+		// to the service's check may answer here. A still-restricted result is
+		// dispatched (see handleFetchResult).
+		verdict := signInDeferred
 		if c.cookies != nil && c.cookies.Has(str.Platform) {
+			verdict = c.askSignedIn(str.StreamerRef, false)
+		}
+		switch verdict {
+		case signInAllowed:
 			c.recordWall(ctx, str)
 			c.authStatusReqCh <- str.StreamerRef
-		} else {
+		case signInDeferred:
 			c.StatusReqPriCh <- str.StreamerRef
 		}
 	case streamer.StatusUnknown:
 		c.statusReqCh <- str.StreamerRef
 	default:
+		if str.Status == streamer.StatusOffline {
+			c.noteEnded(str.StreamerKey)
+		}
 		c.dispatchStreamer(ctx, str)
 	}
 }
