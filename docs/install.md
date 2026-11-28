@@ -5,9 +5,9 @@
 Download the installer for your system from the
 [latest release](https://github.com/vodlabs-io/recorder/releases/latest).
 After that, the app updates itself: the **Update** page shows when a new
-version is ready. When a package manager installed the app into a folder you
-can't write to, the **Update** page still shows new versions and leaves
-installing them to the package manager.
+version is ready. When the app is in a folder you can't write to, such as one
+a package manager installed it into, the **Update** page still shows new
+versions and leaves installing them to you.
 
 On first launch the app downloads the latest recorder daemon (`vlrecd`), so
 it needs an internet connection the first time it starts. If you installed
