@@ -16,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { getDaemonClient, type RetentionForecast, type VOD } from "@/lib/daemon"
-import { FavoriteButton, MarkBadges } from "./cleanup"
+import { FavoriteButton, MarkBadges, ProtectionIcon } from "./cleanup"
 import { platformDisplayName } from "@/data/supported-platforms"
 import { cn } from "@/lib/utils"
 import {
@@ -211,15 +211,28 @@ export const VodCard = React.memo(function VodCard({
           session={!busy && files.length > 1}
           scrub={busy ? undefined : scrubFiles(files, s.duration_sec)}
         />
+      </button>
+      {/* Top-right overlay: part count, protection, favorite. Outside the
+          thumbnail button, since the star is a control of its own. */}
+      <span className="absolute top-1.5 right-1.5 flex items-center gap-1">
         {files.length > 1 && (
-          <Badge
-            variant="secondary"
-            className="absolute top-1.5 right-1.5 font-normal shadow"
-          >
+          <Badge variant="secondary" className="pointer-events-none font-normal shadow">
             {files.length} parts
           </Badge>
         )}
-      </button>
+        <ProtectionIcon
+          session={s}
+          className="flex h-6 w-6 items-center justify-center rounded-md bg-background/85 shadow"
+        />
+        <FavoriteButton
+          session={s}
+          onChanged={onFavorite}
+          className={cn(
+            "bg-background/85 shadow hover:bg-background",
+            !s.favorite && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+          )}
+        />
+      </span>
       {selectable && (
         // Rendered outside the thumbnail button: nesting an interactive control
         // inside a button is invalid, and the click must not open the player.
@@ -263,7 +276,7 @@ export const VodCard = React.memo(function VodCard({
             <span className="truncate text-sm font-medium">unknown</span>
           )}
           <span className="flex shrink-0 items-center gap-1">
-            <MarkBadges session={s} due={due} />
+            <MarkBadges session={s} due={due} lock={false} />
             {s.platform && (
               <Badge variant="outline" className="font-normal">
                 {platformDisplayName(s.platform)}
@@ -298,11 +311,6 @@ export const VodCard = React.memo(function VodCard({
                 Encoding
               </Badge>
             )}
-            <FavoriteButton
-              session={s}
-              onChanged={onFavorite}
-              className={cn(!s.favorite && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100")}
-            />
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={

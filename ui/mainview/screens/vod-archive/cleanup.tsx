@@ -91,22 +91,20 @@ export function FavoriteButton({
 }
 
 // MarkBadges shows a VOD's protection and its forecast on a card.
-export function MarkBadges({ session, due }: { session: VOD; due?: RetentionForecast }) {
+export function MarkBadges({
+  session,
+  due,
+  lock = true,
+}: {
+  session: VOD
+  due?: RetentionForecast
+  // Whether to show the lock here; a card that shows it elsewhere passes false.
+  lock?: boolean
+}) {
   const prot = protectionText(session)
   return (
     <>
-      {prot && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span className="inline-flex items-center text-muted-foreground" aria-label={prot}>
-                <Lock className="h-3.5 w-3.5" />
-              </span>
-            }
-          />
-          <TooltipContent>{prot}</TooltipContent>
-        </Tooltip>
-      )}
+      {prot && lock && <ProtectionIcon session={session} />}
       {due && !prot && (
         <Tooltip>
           <TooltipTrigger
@@ -121,6 +119,25 @@ export function MarkBadges({ session, due }: { session: VOD; due?: RetentionFore
         </Tooltip>
       )}
     </>
+  )
+}
+
+// ProtectionIcon is a lock with a tooltip naming what protects the VOD;
+// nothing when nothing does.
+export function ProtectionIcon({ session, className }: { session: VOD; className?: string }) {
+  const prot = protectionText(session)
+  if (!prot) return null
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span className={cn("inline-flex items-center text-muted-foreground", className)} aria-label={prot}>
+            <Lock className="h-3.5 w-3.5" />
+          </span>
+        }
+      />
+      <TooltipContent>{prot}</TooltipContent>
+    </Tooltip>
   )
 }
 
