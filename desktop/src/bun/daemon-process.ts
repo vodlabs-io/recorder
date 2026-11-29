@@ -9,7 +9,7 @@ import {
   rmSync,
 } from "fs";
 import { homedir } from "os";
-import { basename, join } from "path";
+import { basename, isAbsolute, join, relative } from "path";
 
 // DEFAULT_BIN_REPO is the GitHub repo that publishes the daemon releases (the
 // same source the CLI/daemon download from — see internal/vlconfig default
@@ -360,9 +360,10 @@ function openDaemonStderr(): number | "ignore" {
 /**
  * spawnDaemon launches the daemon as a background process and unrefs it so it
  * does not keep the app process alive. The daemon runs its own embedded NATS
- * server; the app connects to it over TCP afterwards.
+ * server; the app connects to it over TCP afterwards. The process is returned
+ * so a launch that never became ready can be asked how it ended.
  */
-export function spawnDaemon(exePath: string): void {
+export function spawnDaemon(exePath: string): DaemonProcess {
   const stderr = openDaemonStderr();
   const proc = Bun.spawn([exePath], {
     stdout: "ignore",
@@ -375,4 +376,40 @@ export function spawnDaemon(exePath: string): void {
   // of the app.
   if (typeof stderr === "number") closeSync(stderr);
   proc.unref();
+  return proc;
+}
+
+/** DaemonProcess is the part of a spawned daemon a failed launch looks at. */
+export type DaemonProcess = { readonly signalCode: string | null };
+
+/**
+ * killedAtLaunch reports whether macOS killed a daemon that never became ready.
+ * The kernel sends SIGKILL to a binary it won't run, such as one whose code
+ * signature fails its own designated requirement (#140), before the daemon
+ * runs a line of its own; the daemon never sends itself that signal.
+ */
+export function killedAtLaunch(
+  proc: DaemonProcess,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return platform === "darwin" && proc.signalCode === "SIGKILL";
+}
+
+/**
+ * discardCachedDaemon deletes a downloaded daemon that macOS refuses to run, so
+ * the next start falls back to an older download or fetches the latest release
+ * instead of launching it again. Without this a bad download is picked as the
+ * newest cached version on every start, and the app never gets past it. Only
+ * the download cache is touched: a daemon on PATH or pinned by
+ * VLREC_DAEMON_PATH is the user's own. Returns whether it deleted anything.
+ */
+export function discardCachedDaemon(
+  exePath: string,
+  cacheRoot: string = daemonCacheRoot(),
+): boolean {
+  const rel = relative(cacheRoot, exePath);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return false;
+  if (!existsSync(exePath)) return false;
+  rmSync(exePath, { force: true });
+  return true;
 }

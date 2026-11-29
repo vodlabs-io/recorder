@@ -82,10 +82,13 @@ import { CleanupNotifier } from "./cleanup-notify";
 import { subscribeStreamSniff } from "./stream-sniff";
 import {
   DEFAULT_BIN_REPO,
+  discardCachedDaemon,
   downloadDaemon,
+  killedAtLaunch,
   latestDaemonVersion,
   locateDaemonBinary,
   spawnDaemon,
+  type DaemonProcess,
 } from "./daemon-process";
 
 import { desktopLogPath, installFileLogging } from "./log-file";
@@ -614,11 +617,15 @@ async function waitForService(timeoutMs: number): Promise<DaemonInfo | null> {
 }
 
 // waitForDaemonReady polls until a freshly-spawned daemon is serving, then
-// starts the session (KV watches, snapshot).
-async function waitForDaemonReady(timeoutMs: number): Promise<boolean> {
+// starts the session (KV watches, snapshot). Given the process, it stops early
+// if macOS killed it at launch, since that daemon will never answer.
+async function waitForDaemonReady(
+  timeoutMs: number,
+  proc?: DaemonProcess,
+): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   let connected = false;
-  while (Date.now() < deadline && !connected) {
+  while (Date.now() < deadline && !connected && !(proc && killedAtLaunch(proc))) {
     await Bun.sleep(500);
     connected = await connectOnce();
   }
@@ -799,26 +806,38 @@ async function ensureConnected(): Promise<void> {
   // override, on PATH, or previously downloaded), otherwise download the latest
   // release from GitHub. A non-technical user never has to know any of this
   // happened, nor set VLREC_DAEMON_PATH.
-  let exe = await locateDaemonBinary();
-  if (!exe) {
-    exe = await tryDownloadDaemon();
-  }
-  if (!exe) {
+  //
+  // A download macOS kills at launch is discarded and the search runs once
+  // more, so the start falls back to an older download or the latest release
+  // rather than failing on the same binary every time (#140).
+  for (let attempt = 1; ; attempt++) {
+    let exe = await locateDaemonBinary();
+    if (!exe) {
+      exe = await tryDownloadDaemon();
+    }
+    if (!exe) {
+      setConnection({
+        state: "no-binary",
+        message:
+          "Couldn't download the recorder. Check your internet connection and try again.",
+      });
+      return;
+    }
+
+    const proc = spawnDaemon(exe);
+    setConnection({ state: "connecting", message: "Starting the recorder…" });
+    if (await waitForDaemonReady(DAEMON_SPAWN_TIMEOUT_MS, proc)) return;
+    if (attempt === 1 && killedAtLaunch(proc) && discardCachedDaemon(exe)) {
+      console.error(`macOS killed ${exe} at launch; discarded it, finding another daemon`);
+      await session.reset();
+      continue;
+    }
     setConnection({
-      state: "no-binary",
-      message:
-        "Couldn't download the recorder. Check your internet connection and try again.",
+      state: "disconnected",
+      message: "The recorder was started but did not become ready in time.",
     });
     return;
   }
-
-  spawnDaemon(exe);
-  setConnection({ state: "connecting", message: "Starting the recorder…" });
-  if (await waitForDaemonReady(DAEMON_SPAWN_TIMEOUT_MS)) return;
-  setConnection({
-    state: "disconnected",
-    message: "The recorder was started but did not become ready in time.",
-  });
 }
 
 // onConnected starts the session (connected state, KV watches, status loop) and
