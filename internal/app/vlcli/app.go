@@ -30,6 +30,7 @@ func (a *App) Commands() []*cli.Command {
 		a.statusCommand(),
 		a.streamerCommand(),
 		a.vodsCommand(),
+		a.cleanupCommand(),
 		a.platformsCommand(),
 		a.recordCommand(),
 		a.mergeCommand(),

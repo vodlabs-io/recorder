@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/urfave/cli/v3"
+	"github.com/vodlabs-io/recorder/internal/retention"
 	"github.com/vodlabs-io/recorder/internal/vlapi"
 	"github.com/vodlabs-io/recorder/internal/vodindex"
 )
@@ -34,7 +35,7 @@ func (a *App) vodsCommand() *cli.Command {
 		Aliases: []string{"recordings"},
 		Usage:   "Browse recorded sessions",
 		Before:  a.connectDaemon,
-		Commands: []*cli.Command{
+		Commands: append([]*cli.Command{
 			{
 				Name:    "list",
 				Aliases: []string{"ls"},
@@ -51,10 +52,13 @@ func (a *App) vodsCommand() *cli.Command {
 						Usage: "Print only session folder paths, one per line (for piping into vod merge)"},
 					&cli.BoolFlag{Name: "rescan",
 						Usage: "Re-read the download and archive folders before listing"},
+					&cli.BoolFlag{Name: "favorites", Usage: "Only show favorites"},
+					&cli.BoolFlag{Name: "protected", Usage: "Only show recordings protected from cleanup"},
+					&cli.BoolFlag{Name: "deleting-soon", Usage: "Only show recordings cleanup deletes within a week"},
 				},
 				Action: a.runVodsList,
 			},
-		},
+		}, a.markCommands()...),
 	}
 }
 
@@ -73,6 +77,32 @@ func (a *App) runVodsList(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	sessions := filterVODs(res.Sessions, cmd.String("platform"), cmd.String("username"))
+	if cmd.Bool("favorites") || cmd.Bool("protected") {
+		kept := sessions[:0:0]
+		for _, v := range sessions {
+			if (!cmd.Bool("favorites") || v.Favorite) && (!cmd.Bool("protected") || len(v.ProtectedBy) > 0) {
+				kept = append(kept, v)
+			}
+		}
+		sessions = kept
+	}
+	if cmd.Bool("deleting-soon") {
+		fc, err := vlapi.Request[struct{}, []retention.Forecast](a.nc, "retention.forecast", struct{}{})
+		if err != nil {
+			return err
+		}
+		due := map[string]retention.Forecast{}
+		for _, f := range *fc {
+			due[f.Dir] = f
+		}
+		kept := sessions[:0:0]
+		for _, v := range sessions {
+			if _, ok := due[v.Dir]; ok {
+				kept = append(kept, v)
+			}
+		}
+		sessions = kept
+	}
 	if len(sessions) > limit {
 		sessions = sessions[:limit]
 	}
@@ -99,16 +129,16 @@ func (a *App) runVodsList(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	w := newTable()
-	fmt.Fprintln(w, "STARTED\tPLATFORM\tUSERNAME\tDURATION\tSIZE\tSTATE\tFOLDER")
+	fmt.Fprintln(w, "STARTED\tPLATFORM\tUSERNAME\tDURATION\tSIZE\tSTATE\tMARKS\tFOLDER")
 	for _, v := range sessions {
 		started := "-"
 		if !v.Start.IsZero() {
 			started = v.Start.Local().Format("2006-01-02 15:04")
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			started, dash(v.Platform), dash(v.Username),
 			shortDuration(v.DurationSec), humanBytes(uint64(max(v.TotalBytes, 0))),
-			dash(v.State), filepath.Base(v.Dir))
+			dash(v.State), marks(v), filepath.Base(v.Dir))
 	}
 	if err := w.Flush(); err != nil {
 		return err
@@ -118,6 +148,18 @@ func (a *App) runVodsList(ctx context.Context, cmd *cli.Command) error {
 			len(sessions), res.Total)
 	}
 	return nil
+}
+
+// marks renders a VOD's favorite and protection for the table.
+func marks(v vodindex.VOD) string {
+	var m []string
+	if v.Favorite {
+		m = append(m, "favorite")
+	}
+	if len(v.ProtectedBy) > 0 {
+		m = append(m, "protected")
+	}
+	return dash(strings.Join(m, ","))
 }
 
 // vodListFetchLimit asks for the daemon's whole page so client-side platform
