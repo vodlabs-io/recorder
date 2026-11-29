@@ -117,13 +117,15 @@ export function MarkBadges({
         <Tooltip>
           <TooltipTrigger
             render={
-              <span className="inline-flex items-center gap-1 rounded-md border border-yellow-500/50 bg-yellow-500/10 px-1.5 py-0.5 text-xs font-normal text-yellow-700 dark:text-yellow-500">
+              <span
+                className="inline-flex items-center rounded-md border border-yellow-500/50 bg-yellow-500/10 p-0.5 text-yellow-700 dark:text-yellow-500"
+                aria-label={`Deletes ${formatDue(due)}`}
+              >
                 <Hourglass className="h-3 w-3" />
-                Deletes {formatDue(due)}
               </span>
             }
           />
-          <TooltipContent>{due.summary}</TooltipContent>
+          <TooltipContent>Deletes {formatDue(due)}</TooltipContent>
         </Tooltip>
       )}
     </>
