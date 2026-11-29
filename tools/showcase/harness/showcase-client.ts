@@ -28,6 +28,7 @@ import type {
   VODPreviews,
 } from "@shared/types"
 import type { DaemonClient } from "@/lib/daemon/client"
+import { retentionMethods, type RetentionMethods } from "@/lib/daemon/retention-methods"
 
 // A few requests make the daemon wait on a remote answer before it can reply,
 // so they need a ceiling above the daemon's own.
@@ -48,6 +49,12 @@ export interface ShowcaseDaemonClientOptions {
   media?: string
 }
 
+// The cleanup calls are mixed in by the constructor; the demo daemon answers
+// retention.* with "unavailable", which hides the cleanup UI in shots.
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+export interface ShowcaseDaemonClient extends RetentionMethods {}
+
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ShowcaseDaemonClient implements DaemonClient {
   readonly capabilities = {
     chooseDirectory: true,
@@ -71,6 +78,10 @@ export class ShowcaseDaemonClient implements DaemonClient {
   private readonly appVersion: string
 
   constructor(opts: ShowcaseDaemonClientOptions) {
+    Object.assign(
+      this,
+      retentionMethods((subject, payload) => this.session.request(subject, payload ?? {})),
+    )
     this.servers = opts.servers
     this.media = opts.media
     this.capabilities.inPagePlayer = !!opts.media
