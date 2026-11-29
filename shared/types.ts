@@ -152,6 +152,10 @@ export type DaemonMeta = {
   // Whether the daemon has an identity yet (rides the daemon.registration KV
   // key); null until the daemon has written it.
   registration: RegistrationState | null;
+  // Automatic cleanup's status and statistics (rides the daemon.retention KV
+  // key); null until the daemon has published it, and always on a daemon
+  // without cleanup.
+  retention: RetentionStatus | null;
 };
 
 // RegistrationState mirrors the daemon's registration KV doc. A daemon needs an
@@ -578,6 +582,8 @@ export type VODFile = {
   end?: string;
   duration_sec?: number;
   has_thumb: boolean;
+  // Named in vod.json but gone from disk; left out of the VOD's size.
+  missing?: boolean;
 };
 
 // VOD mirrors vodindex.VOD: one finished session folder, grouping
@@ -607,7 +613,15 @@ export type VOD = {
   // The last name the platform showed for the streamer during the session.
   // Absent when the sidecar has none.
   display_name?: string;
+  // The user's star on this VOD.
+  favorite?: boolean;
+  // What protects it from cleanup: its own rule, its streamer's, its
+  // platform's, or its favorite while "Keep favorites" is on. Absent when
+  // nothing does.
+  protected_by?: ProtectionSource[];
 };
+
+export type ProtectionSource = "vod" | "streamer" | "platform" | "favorite";
 
 // VODPreviews mirrors vlapi's vods.previews response: how one VOD file's
 // timeline previews are laid out, and its hover strip (scrub_b64, a JPEG of
@@ -682,3 +696,214 @@ export type SetStreamerOptionsParams = StreamerRef & {
   archive_dir?: string | null; // null/omit = inherit; "off" = keep in downloads; "/mnt/nas" = override
 };
 
+
+// MARK: Automatic cleanup (retention)
+
+// RetentionPolicy mirrors vlconfig.RetentionConfig, the [retention] section.
+// Sizes and ages are strings as typed ("500GiB", "30d"); "" turns one off.
+export type RetentionPolicy = {
+  enabled: boolean;
+  max_age: string;
+  max_storage: string;
+  min_free_space: string;
+  keep_favorites: boolean;
+  notify: boolean;
+};
+
+export type RetentionReason = "max_age" | "max_storage" | "min_free_space" | "manual" | "external";
+
+// RetentionDisk mirrors retention.DiskOutcome: one Storage root, before and
+// after a plan.
+export type RetentionDisk = {
+  id: string;
+  paths: string[];
+  known: boolean;
+  free_bytes: number;
+  total_bytes: number;
+  demand_bytes?: number;
+  free_after_bytes: number;
+};
+
+export type RetentionAttention = { code: string; message: string; path?: string };
+
+// RetentionRun mirrors retention.Run: one cleanup.
+export type RetentionRun = {
+  id: number;
+  trigger: string;
+  confirmed: boolean;
+  state: "running" | "done" | "paused" | "interrupted";
+  started_at: string;
+  finished_at?: string;
+  planned: number;
+  deleted: number;
+  failed: number;
+  skipped: number;
+  planned_bytes: number;
+  freed_bytes: number;
+  note?: string;
+};
+
+// RetentionStatus mirrors retention.Status, the daemon.retention KV doc.
+export type RetentionStatus = {
+  policy: RetentionPolicy;
+  active: boolean;
+  paused?: { kind: string; since: string; message: string; vods?: number; bytes?: number };
+  running?: { run_id: number; trigger: string; done: number; total: number };
+  vods: number;
+  bytes: number;
+  folders: { path: string; read_only: boolean; vods: number; bytes: number }[];
+  scan_vods: number;
+  scan_bytes: number;
+  disks: RetentionDisk[];
+  protected: {
+    vods: number;
+    bytes: number;
+    by_vod: number;
+    by_streamer: number;
+    by_platform: number;
+    by_favorite: number;
+  };
+  favorites: number;
+  due_next: { vods: number; bytes: number };
+  due_week: { vods: number; bytes: number };
+  last_run?: RetentionRun;
+  last_checked_at?: string;
+  freed_30d: number;
+  next_run_at?: string;
+  rate_per_day: number;
+  runway_limit_days?: number;
+  runway_floor_days?: number;
+  unprocessed: { dir: string; bytes: number }[];
+  moves: { vods: number; bytes: number; stuck: number; reason?: string };
+  missing_marks: number;
+  attention: RetentionAttention[];
+  forecast_rev: string;
+  scanning: boolean;
+  updated_at: string;
+};
+
+// RetentionItem mirrors retention.Item: one VOD a plan deletes.
+export type RetentionItem = {
+  key: string;
+  dir: string;
+  root: string;
+  platform: string;
+  username: string;
+  display_name?: string;
+  title?: string;
+  duration_sec?: number;
+  start?: string;
+  end?: string;
+  bytes: number;
+  reason: RetentionReason;
+  summary: string;
+};
+
+// RetentionPreview mirrors retention.Preview: what a policy deletes now.
+export type RetentionPreview = {
+  plan_id?: string;
+  policy: RetentionPolicy;
+  active: boolean;
+  vods: number;
+  bytes: number;
+  by_reason: { reason: RetentionReason; vods: number; bytes: number }[];
+  oldest?: string;
+  newest?: string;
+  items: RetentionItem[];
+  truncated: boolean;
+  skipped: {
+    protected: number;
+    protected_bytes: number;
+    fresh: number;
+    new_to_archive: number;
+    busy: number;
+    in_use: number;
+    unreachable: number;
+    claimed: number;
+  };
+  warnings: { code: string; message: string; disk?: string }[];
+  managed: number;
+  archive_bytes: number;
+  archive_after_bytes: number;
+  disks: RetentionDisk[];
+  rate_per_day: number;
+  keeps_days?: number;
+  scanning: boolean;
+};
+
+// RetentionApplyResult mirrors vlapi.retentionApplyResponse. applied is false
+// when the policy deletes VODs now and the request didn't confirm them; the
+// preview to confirm comes back instead.
+export type RetentionApplyResult = {
+  applied: boolean;
+  preview?: RetentionPreview;
+  status?: RetentionStatus;
+};
+
+// RetentionForecast mirrors retention.Forecast: when a VOD is expected to be
+// deleted, and why.
+export type RetentionForecast = {
+  key: string;
+  dir: string;
+  at: string;
+  estimate: boolean;
+  due_now: boolean;
+  reason: RetentionReason;
+  summary: string;
+};
+
+// RetentionDeletion mirrors retention.Deletion: one history entry.
+export type RetentionDeletion = {
+  id: number;
+  run_id?: number;
+  cause: RetentionReason;
+  summary: string;
+  source?: string;
+  key: string;
+  dir: string;
+  root: string;
+  platform: string;
+  username: string;
+  display_name?: string;
+  title?: string;
+  start?: string;
+  duration_sec?: number;
+  bytes: number;
+  state: "deleted" | "failed";
+  error?: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RetentionHistoryQuery = {
+  offset?: number;
+  limit?: number;
+  platform?: string;
+  username?: string;
+  run_id?: number;
+  since?: number;
+};
+
+export type RetentionHistoryPage = {
+  deletions: RetentionDeletion[];
+  runs: RetentionRun[];
+  total: number;
+};
+
+// ProtectionRule mirrors vlapi.RuleInfo: a platform or streamer rule, with
+// what it covers in the VOD Archive.
+export type ProtectionRule = {
+  scope: "platform" | "streamer";
+  platform: string;
+  username?: string;
+  created_at: string;
+  vods: number;
+  bytes: number;
+};
+
+export type VODMarkResult = { dir: string; ok: boolean; error?: string };
+
+export type VODDeleteOptions = {
+  include_protected?: boolean;
+  source?: string;
+};

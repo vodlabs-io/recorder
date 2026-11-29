@@ -86,6 +86,7 @@ function snapshot(over: {
       serverStartedAt: null,
       diskStatus: null,
       registration: null,
+      retention: null,
       ...over.daemon,
     },
   };

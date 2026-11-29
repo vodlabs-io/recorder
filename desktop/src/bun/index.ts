@@ -45,6 +45,9 @@ import {
   Subjects,
   BUG_REPORT_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
+  RETENTION_SUBJECTS,
+  RETENTION_TIMEOUT_MS,
+  RETENTION_STATUS_KEY,
   VODS_REV_KEY,
   ENCODE_QUEUE_REV_KEY,
   VODS_PREVIEWS_TIMEOUT_MS,
@@ -75,6 +78,7 @@ import {
   signOutPlatform,
 } from "./platform-login";
 import { subscribeBrowserFetch } from "./browser-context";
+import { CleanupNotifier } from "./cleanup-notify";
 import { subscribeStreamSniff } from "./stream-sniff";
 import {
   DEFAULT_BIN_REPO,
@@ -103,6 +107,15 @@ const CLOUD_ROUNDTRIP_TIMEOUT_MS = 50_000;
 
 // How often the tray menu may be rebuilt.
 const TRAY_RENDER_INTERVAL_MS = 2_000;
+
+// Announces cleanup runs and pauses natively, even with the window closed.
+const cleanupNotifier = new CleanupNotifier((title, body) => {
+  try {
+    Utils.showNotification({ title, body });
+  } catch (err) {
+    console.error("showNotification failed:", err);
+  }
+});
 
 // session owns the daemon connection: NATS transport, KV mirroring into the
 // snapshot, reconnect resync, and debounced snapshot delivery (see
@@ -136,6 +149,9 @@ const session = new DaemonSession({
       }
       if (key === ENCODE_QUEUE_REV_KEY) {
         void refreshEncodeQueue();
+      }
+      if (key === RETENTION_STATUS_KEY) {
+        cleanupNotifier.update(session.snapshot().daemon.retention);
       }
       scheduleTrayRender();
     },
@@ -398,14 +414,20 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         const res = await session.request<{ url: string }>(Subjects.vodsMediaBase, {});
         return res.url;
       },
-      deleteVOD: ({ dir }) =>
-        session.request<string>(Subjects.vodsDelete, { dir }),
-      deleteVODs: ({ dirs }) =>
+      deleteVOD: ({ dir, include_protected }) =>
+        session.request<string>(Subjects.vodsDelete, { dir, include_protected, source: "app" }),
+      deleteVODs: ({ dirs, include_protected }) =>
         session.request<VODDeleteManyResponse>(
           Subjects.vodsDeleteMany,
-          { dirs },
+          { dirs, include_protected, source: "app" },
           VODS_DELETE_TIMEOUT_MS,
         ),
+      retentionRequest: ({ subject, payload }) => {
+        if (!RETENTION_SUBJECTS.has(subject)) {
+          throw new Error(`not a cleanup subject: ${subject}`);
+        }
+        return session.request(subject, payload ?? {}, RETENTION_TIMEOUT_MS);
+      },
       cancelMoves: ({ platform, username }) =>
         session.request<VODCancelMovesResponse>(
           Subjects.vodsCancelMoves,

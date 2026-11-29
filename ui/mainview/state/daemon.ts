@@ -51,6 +51,7 @@ const EMPTY_DAEMON: DaemonMeta = {
   serverStartedAt: null,
   diskStatus: null,
   registration: null,
+  retention: null,
 }
 
 function streamerId(s: { platform: string; username: string }): string {
@@ -145,7 +146,9 @@ function daemonMetaEqual(a: DaemonMeta, b: DaemonMeta): boolean {
     a.startTime === b.startTime &&
     a.subscriptionCount === b.subscriptionCount &&
     a.workerCount === b.workerCount &&
-    diskStatusEqual(a.diskStatus, b.diskStatus)
+    diskStatusEqual(a.diskStatus, b.diskStatus) &&
+    a.retention?.updated_at === b.retention?.updated_at &&
+    a.retention?.running?.done === b.retention?.running?.done
   )
 }
 

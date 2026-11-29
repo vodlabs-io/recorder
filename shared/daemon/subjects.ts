@@ -35,6 +35,17 @@ export const Subjects = {
   vodsDelete: "vods.delete",
   vodsDeleteMany: "vods.delete_many",
   vodsCancelMoves: "vods.cancel_moves",
+  // Favorites and protection, and automatic cleanup. LOCAL-ONLY subjects,
+  // like encode.*: cleanup can't be turned on or run from the Dashboard.
+  vodsMark: "vods.mark",
+  retentionStatus: "retention.status",
+  retentionPreview: "retention.preview",
+  retentionApply: "retention.apply",
+  retentionRun: "retention.run",
+  retentionForecast: "retention.forecast",
+  retentionHistory: "retention.history",
+  retentionRules: "retention.rules",
+  retentionProtect: "retention.protect",
   // Encode queue (VOD file merging / re-encode jobs). LOCAL-ONLY subjects:
   // deliberately absent from the Dashboard bridge's allowlist
   // (internal/cloud/bridge.go).
@@ -117,6 +128,28 @@ export const VODS_PREVIEWS_TIMEOUT_MS = VODS_THUMBNAIL_TIMEOUT_MS;
 // "daemon.>" watch like the keys above, so the desktop app, the Web UI and the
 // Dashboard all see it without a dedicated subscription.
 export const DISK_STATUS_KEY = "daemon.disk_status";
+
+// The subjects a desktop window may reach through the Bun process's generic
+// cleanup proxy, and nothing else.
+export const RETENTION_SUBJECTS: ReadonlySet<string> = new Set([
+  Subjects.vodsMark,
+  Subjects.retentionStatus,
+  Subjects.retentionPreview,
+  Subjects.retentionApply,
+  Subjects.retentionRun,
+  Subjects.retentionForecast,
+  Subjects.retentionHistory,
+  Subjects.retentionRules,
+  Subjects.retentionProtect,
+]);
+
+// Previews, history pages and protection over a large archive on a network
+// drive can take a while; the daemon bounds its own work at a minute.
+export const RETENTION_TIMEOUT_MS = 65_000;
+
+// The KV key holding automatic cleanup's status (RetentionStatus JSON). Rides
+// the "daemon.>" watch.
+export const RETENTION_STATUS_KEY = "daemon.retention";
 
 // The KV key holding whether the daemon has obtained its client identity yet
 // (RegistrationState JSON). Only ever false before a daemon's first successful

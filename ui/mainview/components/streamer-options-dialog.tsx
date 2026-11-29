@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   StreamerOptionFields,
   type TriState,
@@ -52,6 +53,10 @@ export function StreamerOptionsDialog({
   const [container, setContainer] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Protection from cleanup is a streamer rule in the daemon's own store, not
+  // a streamers.toml option; null until loaded, or on a daemon without cleanup.
+  const [protect, setProtect] = useState<boolean | null>(null)
+  const [protectWas, setProtectWas] = useState<boolean | null>(null)
 
   // Sync local form state from the streamer each time the dialog opens, and
   // (re)load the global defaults so empty fields can show what they inherit.
@@ -85,6 +90,18 @@ export function StreamerOptionsDialog({
         .getInfo()
         .then((i) => setContainer(i.container))
         .catch(() => {})
+      setProtect(null)
+      setProtectWas(null)
+      getDaemonClient()
+        .getProtectionRules()
+        .then((rules) => {
+          const on = rules.some(
+            (r) => r.scope === "streamer" && r.platform === streamer.platform && r.username === streamer.username,
+          )
+          setProtect(on)
+          setProtectWas(on)
+        })
+        .catch(() => {})
     }
   }, [open, streamer])
 
@@ -109,6 +126,14 @@ export function StreamerOptionsDialog({
         split_duration: splitDuration.trim() === "" ? null : splitDuration.trim(),
         archive_dir: archiveDir.trim() === "" ? null : archiveDir.trim(),
       })
+      if (protect !== null && protect !== protectWas) {
+        await getDaemonClient().setProtectionRule({
+          scope: "streamer",
+          platform: streamer.platform,
+          username: streamer.username,
+          protected: protect,
+        })
+      }
       onOpenChange(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -163,6 +188,18 @@ export function StreamerOptionsDialog({
             onArchiveDirChange={setArchiveDir}
             container={container}
           />
+
+          {protect !== null && (
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox checked={protect} onCheckedChange={(v) => setProtect(v === true)} />
+              <span>
+                Protect this streamer's recordings from cleanup
+                <span className="block text-xs text-muted-foreground">
+                  Automatic cleanup never deletes them, including future ones.
+                </span>
+              </span>
+            </label>
+          )}
 
           {error && <p className="text-sm text-destructive">{error}</p>}
         </div>

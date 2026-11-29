@@ -62,6 +62,10 @@ export const sidebarItems = {
           url: "#/settings/files",
         },
         {
+          title: "Cleanup",
+          url: "#/settings/cleanup",
+        },
+        {
           title: "Recording",
           url: "#/settings/recording",
         },

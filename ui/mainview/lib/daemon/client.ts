@@ -54,9 +54,29 @@ export type {
   VODDeleteManyResponse,
   VODCancelMovesResponse,
   VODDeleteResult,
+  ProtectionRule,
+  ProtectionSource,
+  RetentionApplyResult,
+  RetentionAttention,
+  RetentionDeletion,
+  RetentionDisk,
+  RetentionForecast,
+  RetentionHistoryPage,
+  RetentionHistoryQuery,
+  RetentionItem,
+  RetentionPolicy,
+  RetentionPreview,
+  RetentionReason,
+  RetentionRun,
+  RetentionStatus,
+  VODDeleteOptions,
+  VODMarkResult,
 } from "@shared/types";
 
+import type { RetentionMethods } from "./retention-methods";
+
 import type {
+  VODDeleteOptions,
   FolderSuggestion,
   StartAtLogin,
   VODDeleteManyResponse,
@@ -129,7 +149,7 @@ export type RecordingStreamUrls = {
   thumbnails: string;
 };
 
-export interface DaemonClient {
+export interface DaemonClient extends RetentionMethods {
   readonly capabilities: DaemonCapabilities;
 
   // Queries
@@ -197,12 +217,13 @@ export interface DaemonClient {
   // recorded before previews existed.
   getVodPreviews(dir: string, file: string): Promise<VODPreviews>;
   getContactSheet(dir: string): Promise<string>;
-  deleteVOD(dir: string): Promise<string>;
+  // A protected VOD is refused unless opts.include_protected is set.
+  deleteVOD(dir: string, opts?: VODDeleteOptions): Promise<string>;
   // deleteVODs removes a selection in one call. Not a loop over deleteVOD:
   // each single delete bumps the archive rev (refetching the list underneath
   // the user), and partial failure is normal, so the batch reports per-entry
   // outcomes instead of failing as a whole.
-  deleteVODs(dirs: string[]): Promise<VODDeleteManyResponse>;
+  deleteVODs(dirs: string[], opts?: VODDeleteOptions): Promise<VODDeleteManyResponse>;
   // cancelMoves stops queued moves from retrying — for one streamer, or for
   // every pending move when no key is given. Files already at the destination
   // stay there, so a part-moved session is left split across the download and

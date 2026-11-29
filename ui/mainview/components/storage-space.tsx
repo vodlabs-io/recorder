@@ -139,6 +139,7 @@ export function StorageCard() {
 // are one problem, so this is shown once rather than repeated on every row.
 export function LowSpaceBanner() {
   const diskStatus = appStore((s) => s.daemon.diskStatus)
+  const retention = appStore((s) => s.daemon.retention)
   if (!diskStatus) return null
 
   const full = diskStatus.roots.filter((r) => r.state === "full")
@@ -170,6 +171,14 @@ export function LowSpaceBanner() {
             {formatBytes(r.usage.free_bytes)} free.
           </div>
         ))}
+        {retention && !retention.active && (
+          <div>
+            <a className="underline underline-offset-2" href="#/settings/cleanup">
+              Set up automatic cleanup
+            </a>{" "}
+            to delete old recordings before the disk fills.
+          </div>
+        )}
       </div>
     </Banner>
   )

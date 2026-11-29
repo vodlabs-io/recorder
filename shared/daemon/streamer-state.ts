@@ -8,6 +8,7 @@ import type {
   LiveStatus,
   RecordingStats,
   RegistrationState,
+  RetentionStatus,
   ServiceState,
   StreamersSnapshot,
   StreamerView,
@@ -131,6 +132,7 @@ export class StreamerState {
       serverStartedAt: null,
       diskStatus: null,
       registration: null,
+      retention: null,
     };
     const docs: StreamerDoc[] = [];
     const statsBySession = new Map<string, RecordingStats>();
@@ -221,6 +223,13 @@ export class StreamerState {
           meta.diskStatus = JSON.parse(val) as DiskStatus;
         } catch {
           /* ignore malformed disk status */
+        }
+        break;
+      case "daemon.retention":
+        try {
+          meta.retention = JSON.parse(val) as RetentionStatus;
+        } catch {
+          /* ignore malformed cleanup status */
         }
         break;
       case "daemon.registration":

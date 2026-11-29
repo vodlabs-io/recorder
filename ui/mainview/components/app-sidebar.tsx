@@ -40,6 +40,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // Dot on Settings → Files when a storage root is low, full or unreachable.
   // The settings sub-menu is always expanded, so the parent needs no copy.
   const storageAttention = appStore(selectStorageNeedsAttention);
+  // Dot on Settings → Cleanup when cleanup paused or can't do what it is set to.
+  const cleanupAttention = appStore((s) => (s.daemon.retention?.attention.length ?? 0) > 0);
   // Dot on Accounts when a stored login needs signing in again.
   const loginExpired = appStore((s) => expiredLogins(s.accounts).length > 0);
   const encodingURL = sidebarItems.navEncoding.url;
@@ -112,6 +114,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                             <a href={subItem.url}>
                               <span>{subItem.title}</span>
                               {subItem.url.endsWith("/files") && storageAttention && <AttentionDot />}
+                              {subItem.url.endsWith("/cleanup") && cleanupAttention && <AttentionDot />}
                             </a>
                           }
                         />

@@ -9,7 +9,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { getDaemonClient, type VOD } from "@/lib/daemon"
+import { getDaemonClient, type RetentionForecast, type VOD } from "@/lib/daemon"
+import { FavoriteButton, ProtectionSection } from "./cleanup"
 import {
   platformDisplayName,
   streamerChannelURL,
@@ -55,6 +56,8 @@ type Props = {
   // the Location section names it for what it is.
   readOnly: boolean
   onOpenChange: (open: boolean) => void
+  // When cleanup is expected to delete it, if within a week.
+  due?: RetentionForecast
 }
 
 // Row is one label/value line. Values are right-aligned and tabular so the
@@ -166,6 +169,7 @@ export function RecordingInfoSheet({
   canOpen,
   readOnly,
   onOpenChange,
+  due,
 }: Props) {
   return (
     <Sheet open={s !== null} onOpenChange={onOpenChange}>
@@ -177,7 +181,7 @@ export function RecordingInfoSheet({
         className="data-[side=right]:sm:max-w-md"
         aria-describedby={undefined}
       >
-        {s && <InfoBody s={s} canOpen={canOpen} readOnly={readOnly} />}
+        {s && <InfoBody s={s} canOpen={canOpen} readOnly={readOnly} due={due} />}
       </SheetContent>
     </Sheet>
   )
@@ -187,10 +191,12 @@ function InfoBody({
   s,
   canOpen,
   readOnly,
+  due,
 }: {
   s: VOD
   canOpen: boolean
   readOnly: boolean
+  due?: RetentionForecast
 }) {
   const files = s.files ?? []
   const busy = s.state !== "ready"
@@ -395,6 +401,14 @@ function InfoBody({
             </div>
           </Section>
         )}
+
+        <Section title="Keep">
+          <div className="flex items-center gap-2 text-sm">
+            <FavoriteButton session={s} />
+            <span>{s.favorite ? "In your favorites" : "Not a favorite"}</span>
+          </div>
+          <ProtectionSection session={s} readOnly={readOnly} due={due} />
+        </Section>
 
         <Section title="Location">
           {/* The path wraps rather than truncates: it is the thing people come

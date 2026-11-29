@@ -4,12 +4,14 @@ import {
   Subjects,
   BUG_REPORT_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
+  RETENTION_TIMEOUT_MS,
   VODS_REV_KEY,
   VODS_PREVIEWS_TIMEOUT_MS,
   VODS_THUMBNAIL_TIMEOUT_MS,
   refPayload,
 } from "@shared/daemon/subjects"
 import type {
+  VODDeleteOptions,
   VODDeleteManyResponse,
   VODCancelMovesResponse,
   AddStreamerResult,
@@ -33,6 +35,7 @@ import type {
   BugReportResult,
 } from "@shared/types"
 import type { DaemonClient } from "./client"
+import { retentionMethods, type RetentionMethods } from "./retention-methods"
 import { mediaUrls, type MediaUrls } from "./media-urls"
 
 // A few requests make the daemon wait on a remote answer before it can reply,
@@ -105,6 +108,11 @@ const APP_UPDATE_UNAVAILABLE: UpdateState["app"] = {
   build: null,
 }
 
+// The cleanup calls are mixed in by the constructor.
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+export interface WebDaemonClient extends RetentionMethods {}
+
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class WebDaemonClient implements DaemonClient {
   readonly capabilities = {
     chooseDirectory: false,
@@ -134,6 +142,12 @@ export class WebDaemonClient implements DaemonClient {
   private readonly vodsListeners = new Set<() => void>()
 
   constructor(opts: WebDaemonClientOptions) {
+    Object.assign(
+      this,
+      retentionMethods((subject, payload) =>
+        this.session.request(subject, payload ?? {}, RETENTION_TIMEOUT_MS),
+      ),
+    )
     this.urls = webUrls(opts.base)
     this.session = new DaemonSession({
       connect: wsconnect,
@@ -266,12 +280,16 @@ export class WebDaemonClient implements DaemonClient {
     )
     return res.jpeg_b64
   }
-  deleteVOD = (dir: string) =>
-    this.session.request<string>(Subjects.vodsDelete, { dir })
-  deleteVODs = (dirs: string[]) =>
+  deleteVOD = (dir: string, opts?: VODDeleteOptions) =>
+    this.session.request<string>(Subjects.vodsDelete, {
+      dir,
+      include_protected: opts?.include_protected,
+      source: "web",
+    })
+  deleteVODs = (dirs: string[], opts?: VODDeleteOptions) =>
     this.session.request<VODDeleteManyResponse>(
       Subjects.vodsDeleteMany,
-      { dirs },
+      { dirs, include_protected: opts?.include_protected, source: "web" },
       VODS_DELETE_TIMEOUT_MS,
     )
   cancelMoves = (key?: { platform: string; username: string }) =>

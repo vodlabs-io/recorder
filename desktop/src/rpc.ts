@@ -123,10 +123,19 @@ export type AppRPCType = {
         response: string;
       };
       getVodMediaBase: { params: {}; response: string };
-      deleteVOD: { params: { dir: string }; response: string };
+      deleteVOD: {
+        params: { dir: string; include_protected?: boolean };
+        response: string;
+      };
       deleteVODs: {
-        params: { dirs: string[] };
+        params: { dirs: string[]; include_protected?: boolean };
         response: VODDeleteManyResponse;
+      };
+      // Favorites, protection and automatic cleanup: a daemon proxy limited to
+      // the retention.* subjects and vods.mark (see RETENTION_SUBJECTS).
+      retentionRequest: {
+        params: { subject: string; payload: unknown };
+        response: unknown;
       };
       cancelMoves: {
         params: { platform?: string; username?: string };

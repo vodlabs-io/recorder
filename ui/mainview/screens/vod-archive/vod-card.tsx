@@ -10,9 +10,13 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { getDaemonClient, type VOD } from "@/lib/daemon"
+import { getDaemonClient, type RetentionForecast, type VOD } from "@/lib/daemon"
+import { FavoriteButton, MarkBadges } from "./cleanup"
 import { platformDisplayName } from "@/data/supported-platforms"
 import { cn } from "@/lib/utils"
 import {
@@ -26,7 +30,10 @@ import {
   FolderOpen,
   Info,
   Loader2,
+  Lock,
+  LockOpen,
   RefreshCw,
+  Star,
   Trash2,
   TriangleAlert,
 } from "lucide-react"
@@ -76,6 +83,13 @@ type Props = {
   selectable: boolean
   selected: boolean
   onSelectChange: (session: VOD, shiftKey: boolean) => void
+  // When cleanup is expected to delete it, if within a week.
+  due?: RetentionForecast
+  // Reports a favorite change as it is made, so the grid shows it at once.
+  onFavorite: (session: VOD, favorite: boolean) => void
+  // Adds or removes protection at one level: this VOD, its streamer, or its
+  // platform.
+  onProtect: (session: VOD, scope: "vod" | "streamer" | "platform", on: boolean) => void
 }
 
 function openFile(s: VOD, file: string): void {
@@ -124,7 +138,11 @@ export const VodCard = React.memo(function VodCard({
   selectable,
   selected,
   onSelectChange,
+  due,
+  onFavorite,
+  onProtect,
 }: Props) {
+  const protectedBy = new Set(s.protected_by ?? [])
   const key = sessionKey(s)
   // Anchor for the parts-list popover (the whole card).
   const cardRef = useRef<HTMLDivElement | null>(null)
@@ -245,6 +263,7 @@ export const VodCard = React.memo(function VodCard({
             <span className="truncate text-sm font-medium">unknown</span>
           )}
           <span className="flex shrink-0 items-center gap-1">
+            <MarkBadges session={s} due={due} />
             {s.platform && (
               <Badge variant="outline" className="font-normal">
                 {platformDisplayName(s.platform)}
@@ -279,6 +298,11 @@ export const VodCard = React.memo(function VodCard({
                 Encoding
               </Badge>
             )}
+            <FavoriteButton
+              session={s}
+              onChanged={onFavorite}
+              className={cn(!s.favorite && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100")}
+            />
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -330,6 +354,51 @@ export const VodCard = React.memo(function VodCard({
                 <DropdownMenuItem onClick={() => void copyText(s.dir)}>
                   <Copy className="h-4 w-4" /> Copy path
                 </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => {
+                    onFavorite(s, !s.favorite)
+                    void getDaemonClient()
+                      .markVODs([s.dir], { favorite: !s.favorite })
+                      .catch(() => onFavorite(s, !!s.favorite))
+                  }}
+                >
+                  <Star className="h-4 w-4" />
+                  {s.favorite ? "Remove from favorites" : "Add to favorites"}
+                </DropdownMenuItem>
+                {!readOnly && (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <Lock className="h-4 w-4" /> Protect from cleanup
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="min-w-56">
+                      <DropdownMenuItem onClick={() => onProtect(s, "vod", !protectedBy.has("vod"))}>
+                        {protectedBy.has("vod") ? <LockOpen className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                        {protectedBy.has("vod") ? "Stop protecting this recording" : "This recording"}
+                      </DropdownMenuItem>
+                      {s.platform && s.username && (
+                        <DropdownMenuItem
+                          onClick={() => onProtect(s, "streamer", !protectedBy.has("streamer"))}
+                        >
+                          {protectedBy.has("streamer") ? <LockOpen className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                          {protectedBy.has("streamer")
+                            ? `Stop protecting all of ${s.username}'s`
+                            : `All of ${s.username}'s recordings`}
+                        </DropdownMenuItem>
+                      )}
+                      {s.platform && (
+                        <DropdownMenuItem
+                          onClick={() => onProtect(s, "platform", !protectedBy.has("platform"))}
+                        >
+                          {protectedBy.has("platform") ? <LockOpen className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                          {protectedBy.has("platform")
+                            ? `Stop protecting all ${platformDisplayName(s.platform)}`
+                            : `All ${platformDisplayName(s.platform)} recordings`}
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )}
                 {isMergeable(s) && !busy && !readOnly && (
                   <>
                     <DropdownMenuSeparator />

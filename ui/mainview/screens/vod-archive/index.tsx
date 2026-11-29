@@ -34,7 +34,10 @@ import { appStore } from "@/state/app-state"
 import { cn } from "@/lib/utils"
 import { getDaemonClient, type VOD } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
-import { Loader2, RefreshCw, Trash2, X } from "lucide-react"
+import { Loader2, Lock, LockOpen, RefreshCw, Star, StarOff, Trash2, X } from "lucide-react"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useForecast } from "@/state/retention"
+import { CleanupHistorySheet, CleanupLine, DeletedHint, protectionText } from "./cleanup"
 import { DateRangePicker } from "./date-range-picker"
 import { FoldersPopover } from "./folders-popover"
 import {
@@ -50,6 +53,13 @@ import { RecordingInfoSheet } from "./info-sheet"
 import { retryFailedThumbs } from "./lazy-thumb"
 
 type SortKey = "newest" | "oldest" | "largest" | "longest"
+
+// Which VODs the grid shows. "soon" is what cleanup deletes within a week.
+type TabKey = "all" | "favorites" | "protected" | "soon"
+const TABS: TabKey[] = ["all", "favorites", "protected", "soon"]
+
+// How many favorites the All tab features above the grid.
+const FAVORITES_STRIP = 4
 
 const SORT_LABELS: Record<SortKey, string> = {
   newest: "Newest",
@@ -107,7 +117,7 @@ export default function VODArchive() {
   const stopRef = useRef(false)
 
   const {
-    sessions,
+    sessions: listed,
     unavailableRoots,
     daemonScanning,
     loading,
@@ -118,6 +128,48 @@ export default function VODArchive() {
     removeSessions,
   } = useRecordings(connected, { paused: bulkJob !== null })
 
+  // Favorites toggled here show at once; the daemon's re-pulled listing
+  // replaces them when it lands.
+  const [favOverride, setFavOverride] = useState<Map<string, boolean>>(() => new Map())
+  useEffect(() => setFavOverride(new Map()), [listed])
+  const sessions = useMemo(
+    () =>
+      favOverride.size === 0
+        ? listed
+        : listed.map((s) => (favOverride.has(s.dir) ? { ...s, favorite: favOverride.get(s.dir) } : s)),
+    [listed, favOverride],
+  )
+  const onFavorite = useCallback((s: VOD, favorite: boolean) => {
+    setFavOverride((m) => new Map(m).set(s.dir, favorite))
+  }, [])
+  const [markError, setMarkError] = useState<string | null>(null)
+  const onProtect = useCallback(
+    async (s: VOD, scope: "vod" | "streamer" | "platform", on: boolean) => {
+      setMarkError(null)
+      try {
+        if (scope === "vod") await getDaemonClient().markVODs([s.dir], { protected: on })
+        else
+          await getDaemonClient().setProtectionRule({
+            scope,
+            platform: s.platform,
+            username: scope === "streamer" ? s.username : undefined,
+            protected: on,
+          })
+      } catch (e) {
+        setMarkError(e instanceof Error ? e.message : String(e))
+      }
+    },
+    [],
+  )
+  const forecast = useForecast()
+  const [tab, setTab] = useState<TabKey>("all")
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyStreamer, setHistoryStreamer] = useState("")
+  const openHistory = useCallback((streamer = "") => {
+    setHistoryStreamer(streamer)
+    setHistoryOpen(true)
+  }, [])
+
   const [search, setSearch] = useState("")
   const [debouncedSearch, setDebouncedSearch] = useState("")
   const [platform, setPlatform] = useState("all")
@@ -126,6 +178,15 @@ export default function VODArchive() {
   // filter, exactly as if the user had typed and picked them. Seeding the
   // debounced value too, so the grid never flashes the whole archive first.
   const [searchParams, setSearchParams] = useSearchParams()
+  useEffect(() => {
+    const t = searchParams.get("tab") as TabKey | null
+    if (t && TABS.includes(t)) {
+      setTab(t)
+      const next = new URLSearchParams(searchParams)
+      next.delete("tab")
+      setSearchParams(next, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
   useEffect(() => {
     const streamer = searchParams.get("streamer")
     if (!streamer) return
@@ -256,6 +317,9 @@ export default function VODArchive() {
     const to = toD ? toD.getTime() + 24 * 3600 * 1000 : null
 
     const out = sessions.filter((s) => {
+      if (tab === "favorites" && !s.favorite) return false
+      if (tab === "protected" && !(s.protected_by?.length)) return false
+      if (tab === "soon" && !forecast.has(s.dir)) return false
       if (q && !`${s.username} ${s.display_name ?? ""} ${s.platform} ${s.session_id}`.toLowerCase().includes(q)) {
         return false
       }
@@ -276,6 +340,10 @@ export default function VODArchive() {
       return iso ? new Date(iso).getTime() : 0
     }
     out.sort((a, b) => {
+      if (tab === "soon") {
+        const fa = forecast.get(a.dir)!, fb = forecast.get(b.dir)!
+        return new Date(fa.at).getTime() - new Date(fb.at).getTime()
+      }
       switch (sort) {
         case "oldest":
           return timeMs(a) - timeMs(b)
@@ -288,14 +356,33 @@ export default function VODArchive() {
       }
     })
     return out
-  }, [sessions, debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort])
+  }, [sessions, debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort, tab, forecast])
+
+  const tabCounts = useMemo(() => {
+    let favorites = 0
+    let prot = 0
+    let soon = 0
+    for (const s of sessions) {
+      if (s.favorite) favorites++
+      if (s.protected_by?.length) prot++
+      if (forecast.has(s.dir)) soon++
+    }
+    return { all: sessions.length, favorites, protected: prot, soon }
+  }, [sessions, forecast])
+
+  const filtersActive =
+    debouncedSearch.trim() !== "" || platform !== "all" || hiddenRoots.size > 0 || fromDate !== "" || toDate !== ""
+  const featured = useMemo(
+    () => (tab === "all" && !filtersActive ? sessions.filter((s) => s.favorite).slice(0, FAVORITES_STRIP) : []),
+    [tab, filtersActive, sessions],
+  )
 
   // Render window: grows as the sentinel scrolls near, snaps back when the
   // result set changes (new filters put the user back at the top anyway).
   const [renderCap, setRenderCap] = useState(WINDOW_STEP)
   useEffect(() => {
     setRenderCap(WINDOW_STEP)
-  }, [debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort])
+  }, [debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort, tab])
   const visible = filtered.slice(0, renderCap)
   const hasMore = filtered.length > visible.length
 
@@ -330,12 +417,56 @@ export default function VODArchive() {
     () => filtered.filter((s) => selected.has(s.dir)),
     [filtered, selected],
   )
-  const deletable = useMemo(
-    () => selectedSessions.filter((s) => s.state === "ready"),
+  // Protected VODs are left out of a bulk delete unless the user ticks them in.
+  const [includeProtected, setIncludeProtected] = useState(false)
+  const protectedSelected = useMemo(
+    () => selectedSessions.filter((s) => s.state === "ready" && (s.protected_by?.length ?? 0) > 0),
     [selectedSessions],
+  )
+  const deletable = useMemo(
+    () =>
+      selectedSessions.filter(
+        (s) => s.state === "ready" && (includeProtected || !(s.protected_by?.length)),
+      ),
+    [selectedSessions, includeProtected],
   )
   const notDeletable = useMemo(
     () => selectedSessions.filter((s) => s.state !== "ready"),
+    [selectedSessions],
+  )
+
+  const [marking, setMarking] = useState(false)
+  const bulkMark = useCallback(
+    async (marks: { favorite?: boolean; protected?: boolean }) => {
+      const dirs = selectedSessions.map((s) => s.dir)
+      if (dirs.length === 0) return
+      setMarking(true)
+      setMarkError(null)
+      try {
+        if (marks.favorite !== undefined) {
+          setFavOverride((m) => {
+            const next = new Map(m)
+            for (const d of dirs) next.set(d, marks.favorite!)
+            return next
+          })
+        }
+        await getDaemonClient().markVODs(dirs, marks)
+        if (marks.protected === false) {
+          const still = selectedSessions.filter((s) =>
+            (s.protected_by ?? []).some((p) => p !== "vod"),
+          ).length
+          if (still > 0) {
+            setMarkError(
+              `${still} of them ${still === 1 ? "is" : "are"} still protected by a streamer, platform or favorite.`,
+            )
+          }
+        }
+      } catch (e) {
+        setMarkError(e instanceof Error ? e.message : String(e))
+      } finally {
+        setMarking(false)
+      }
+    },
     [selectedSessions],
   )
   const deletableBytes = useMemo(
@@ -425,7 +556,7 @@ export default function VODArchive() {
       if (stopRef.current) break
       const bytes = bytesByDir.get(dir) || 0
       try {
-        const res = await getDaemonClient().deleteVODs([dir])
+        const res = await getDaemonClient().deleteVODs([dir], { include_protected: includeProtected })
         const ok = res.results.some((r) => r.deleted)
         const why = ok ? null : res.results.find((r) => r.error)?.error || null
         // Drop it from the listing here rather than re-pulling: the archive is
@@ -455,7 +586,7 @@ export default function VODArchive() {
     // The listing is only re-pulled once the job's own writes are finished, so
     // it reconciles what the daemon actually has instead of racing them.
     await refresh({ force: true })
-  }, [deletable, deletableBytes, removeSessions, refresh])
+  }, [deletable, deletableBytes, removeSessions, refresh, includeProtected])
 
   // Closing the finished dialog is what ends the job: the summary is the only
   // report of a run that can have taken minutes, so it is not dismissed for
@@ -463,6 +594,7 @@ export default function VODArchive() {
   const closeBulkJob = useCallback(() => {
     setBulkJob(null)
     setBulkOpen(false)
+    setIncludeProtected(false)
     clearSelection()
   }, [clearSelection])
 
@@ -475,7 +607,9 @@ export default function VODArchive() {
     if (!deleteTarget) return
     setDeleting(true)
     try {
-      await getDaemonClient().deleteVOD(deleteTarget.dir)
+      await getDaemonClient().deleteVOD(deleteTarget.dir, {
+        include_protected: (deleteTarget.protected_by?.length ?? 0) > 0,
+      })
       setDeleteTarget(null)
       setDeleteError(null)
       await refresh({ force: true })
@@ -509,7 +643,7 @@ export default function VODArchive() {
     }
   }, [mergeTarget, mergeKind, mergeDeleteParts, refresh])
 
-  const error = mergeError ?? deleteError ?? loadError
+  const error = mergeError ?? deleteError ?? markError ?? loadError
 
   // A scan is in flight whenever we're (re)loading, have no listing yet, or
   // the daemon reports a background rescan — regardless of whether stale
@@ -529,6 +663,21 @@ export default function VODArchive() {
       <LowSpaceBanner />
       <UnavailableRootsBanner roots={unavailableRoots} />
       <div className="m-4 flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Tabs value={tab} onValueChange={(v) => setTab((v as TabKey) ?? "all")}>
+            <TabsList>
+              <TabsTrigger value="all">All <TabCount n={tabCounts.all} /></TabsTrigger>
+              <TabsTrigger value="favorites">
+                <Star className="h-3.5 w-3.5" /> Favorites <TabCount n={tabCounts.favorites} />
+              </TabsTrigger>
+              <TabsTrigger value="protected">
+                <Lock className="h-3.5 w-3.5" /> Protected <TabCount n={tabCounts.protected} />
+              </TabsTrigger>
+              <TabsTrigger value="soon">Deleting soon <TabCount n={tabCounts.soon} /></TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <CleanupLine onHistory={() => openHistory("")} />
+        </div>
         {/* Filter bar */}
         <div className="flex flex-wrap items-center gap-2">
           <InputGroup className="w-48">
@@ -643,6 +792,16 @@ export default function VODArchive() {
           </Button>
         </div>
 
+        {debouncedSearch.trim() !== "" && (
+          <DeletedHint username={debouncedSearch} onHistory={() => openHistory(debouncedSearch.trim())} />
+        )}
+        {tab === "soon" && tabCounts.soon > 0 && (
+          <p className="text-sm text-muted-foreground">
+            What cleanup deletes within a week, soonest first. Times for space limits are estimates
+            from your recent recording rate. Protect a recording to keep it.
+          </p>
+        )}
+
         {/* While a job runs the bar reports its frozen totals and its buttons
             go inert: the cards it is deleting are leaving the grid underneath,
             so live counts would tick down to "0 selected" and then unmount the
@@ -665,6 +824,22 @@ export default function VODArchive() {
             )}
             <Button size="sm" variant="ghost" onClick={clearSelection} disabled={!!bulkJob}>
               Clear
+            </Button>
+            <Button size="sm" variant="outline" disabled={!!bulkJob || marking}
+              onClick={() => void bulkMark({ favorite: true })}>
+              <Star className="h-4 w-4" /> Favorite
+            </Button>
+            <Button size="sm" variant="outline" disabled={!!bulkJob || marking}
+              onClick={() => void bulkMark({ favorite: false })}>
+              <StarOff className="h-4 w-4" /> Unfavorite
+            </Button>
+            <Button size="sm" variant="outline" disabled={!!bulkJob || marking}
+              onClick={() => void bulkMark({ protected: true })}>
+              <Lock className="h-4 w-4" /> Protect
+            </Button>
+            <Button size="sm" variant="outline" disabled={!!bulkJob || marking}
+              onClick={() => void bulkMark({ protected: false })}>
+              <LockOpen className="h-4 w-4" /> Unprotect
             </Button>
             <Button
               size="sm"
@@ -691,10 +866,56 @@ export default function VODArchive() {
               </p>
             ) : !scanning && filtered.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                No VODs match the current filters.
+                {tab === "favorites" && tabCounts.favorites === 0
+                  ? "No favorites yet. Star a recording to find it here."
+                  : tab === "protected" && tabCounts.protected === 0
+                    ? "Nothing is protected. Protect a recording, a streamer or a platform from its menu to keep it from cleanup."
+                    : tab === "soon" && tabCounts.soon === 0
+                      ? "Cleanup isn't deleting anything this week."
+                      : "No VODs match the current filters."}
               </p>
             ) : null}
           </>
+        )}
+
+        {featured.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <Star className="h-4 w-4 fill-yellow-500 text-yellow-500" /> Favorites
+              {tabCounts.favorites > featured.length && (
+                <button className="font-normal text-muted-foreground underline underline-offset-2" onClick={() => setTab("favorites")}>
+                  See all {tabCounts.favorites}
+                </button>
+              )}
+            </div>
+            <div
+              className="grid items-start gap-4"
+              style={{ gridTemplateColumns: "repeat(auto-fill, minmax(max(18rem, calc((100% - 3 * 1rem) / 4)), 1fr))" }}
+            >
+              {featured.map((s) => (
+                <VodCard
+                  key={`fav-${sessionKey(s)}`}
+                  session={s}
+                  canOpen={canOpen}
+                  readOnly={scanRoots.has(s.root)}
+                  expanded={expandedKey === `fav-${sessionKey(s)}`}
+                  onExpandedChange={(k) => onExpandedChange(k === null ? null : `fav-${k}`)}
+                  onDelete={onDelete}
+                  onMerge={onMerge}
+                  onConvert={onConvert}
+                  onInfo={onInfo}
+                  onFilterStreamer={onFilterStreamer}
+                  selectable={false}
+                  selected={false}
+                  onSelectChange={toggleSelect}
+                  due={forecast.get(s.dir)}
+                  onFavorite={onFavorite}
+                  onProtect={onProtect}
+                />
+              ))}
+            </div>
+            <div className="text-sm font-medium">All recordings</div>
+          </section>
         )}
 
         {/* Session cards. Columns are driven by a card min-width rather than
@@ -728,6 +949,9 @@ export default function VODArchive() {
                 selectable
                 selected={selected.has(s.dir)}
                 onSelectChange={toggleSelect}
+                due={forecast.get(s.dir)}
+                onFavorite={onFavorite}
+                onProtect={onProtect}
               />
             )
           })}
@@ -735,7 +959,14 @@ export default function VODArchive() {
         {hasMore && <div ref={setSentinel} className="h-1" aria-hidden />}
       </div>
 
+      <CleanupHistorySheet
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        initialStreamer={historyStreamer}
+      />
+
       <RecordingInfoSheet
+        due={infoTarget ? forecast.get(infoTarget.dir) : undefined}
         session={infoTarget}
         canOpen={canOpen}
         readOnly={infoTarget !== null && scanRoots.has(infoTarget.root)}
@@ -777,6 +1008,19 @@ export default function VODArchive() {
                   {bulkDateSpan && <> · {bulkDateSpan}</>}
                 </AlertDialogDescription>
               </AlertDialogHeader>
+              {protectedSelected.length > 0 && (
+                <label className="flex items-start gap-2 rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground">
+                  <Checkbox
+                    checked={includeProtected}
+                    onCheckedChange={(v) => setIncludeProtected(v === true)}
+                  />
+                  <span>
+                    {protectedSelected.length} of the selected recording
+                    {protectedSelected.length === 1 ? " is" : "s are"} protected and will be kept.
+                    Tick to delete {protectedSelected.length === 1 ? "it" : "them"} too.
+                  </span>
+                </label>
+              )}
               {notDeletable.length > 0 && (
                 <p className="rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground">
                   {notDeletable.length} of the selected recording
@@ -856,6 +1100,12 @@ export default function VODArchive() {
             // wrap mid-token to stay inside the dialog.
             <p className="rounded-md bg-muted px-2 py-1.5 font-mono text-xs break-all text-muted-foreground">
               {deleteTarget.dir}
+            </p>
+          )}
+          {deleteTarget && (deleteTarget.protected_by?.length ?? 0) > 0 && (
+            <p className="flex items-start gap-1.5 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-2 py-1.5 text-xs">
+              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              {protectionText(deleteTarget)}. Deleting it by hand still works.
             </p>
           )}
           <p className="text-xs text-muted-foreground">
@@ -1013,4 +1263,8 @@ function BulkDeleteProgress({ job }: { job: BulkJob }) {
       )}
     </>
   )
+}
+
+function TabCount({ n }: { n: number }) {
+  return <span className="text-xs tabular-nums text-muted-foreground">{n.toLocaleString()}</span>
 }
