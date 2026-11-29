@@ -296,7 +296,6 @@ export function CleanupLine({ onHistory }: { onHistory: () => void }) {
       <span className="tabular-nums">
         {recordingsLabel(status.vods)} · {formatBytes(status.bytes)}
         {free !== null && <> · {formatBytes(free)} free</>}
-        {status.protected.vods > 0 && <> · {status.protected.vods.toLocaleString()} protected</>}
       </span>
       <span aria-hidden>·</span>
       {status.paused ? (
