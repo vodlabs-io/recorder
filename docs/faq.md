@@ -25,7 +25,10 @@ and the app is running.
 
 **How much disk space do recordings use?**
 It depends on the stream. A 1080p stream is typically 1 to 3 GB per hour.
-The app warns when a recording folder is running low.
+The app warns when a recording folder is running low, and
+[automatic cleanup](configuration.md#automatic-cleanup) can delete old
+recordings for you: by age, by total size, or to keep space free. Favorites
+and anything you protect are kept.
 
 **Does it record chat?**
 No, only the video and audio.

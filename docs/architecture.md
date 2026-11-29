@@ -62,6 +62,7 @@ data.
 | `internal/flvfix` | Repairing unstable FLV streams while they record. |
 | `internal/processing`, `internal/encoding`, `internal/ffmpeg` | Turning recordings into `vod.mp4`, and the merge queue. |
 | `internal/vodindex`, `internal/vodmove`, `internal/vodmeta` | The VOD Archive, moving recordings to an archive folder, and what a platform said about each broadcast. |
+| `internal/retention` | Automatic cleanup, favorites and protection, and the journal and history of deletions. |
 | `internal/platformauth` | The encrypted store of platform logins. |
 | `internal/vlconfig` | Settings, the streamers file, and the built-in platform list and rules. |
 | `desktop/src/bun` | The desktop app's Bun process. |

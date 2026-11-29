@@ -233,6 +233,11 @@ then set **Settings → Files → Archive folder** to `/archive`. The Web UI
 suggests the folders mounted into the container. The same goes for scan
 folders and per-streamer archive folders.
 
+[Automatic cleanup](configuration.md#automatic-cleanup) works the same in the
+Web UI. It deletes inside the mounted volumes, through a `.vlrec-trash`
+folder it removes again, and measures free space on the host disk behind
+each volume.
+
 ## Settings
 
 Settings made in the Web UI are saved to `./config/config.toml` and survive

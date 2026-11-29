@@ -134,6 +134,10 @@ vod quit                     # stop the daemon before the machine goes away
 - **Shared checks are on.** On the free plan, this recorder also checks streamers
   other people follow, from this machine's IP address. Platform logins are never
   used for those. See [what the recorder sends to VodLabs](data.md).
+- **Cleanup may be on.** If the user turned on automatic cleanup, old
+  recordings are deleted by their rules. A recording is kept at least 24 hours
+  after it ends, so collect it before then, or protect it with `vod vods
+  protect <folder>`.
 - **Recordings are other people's broadcasts.** They should respect the creators'
   rights and each platform's terms when they keep or share them.
 - **Some streams need an account.** `vod login <platform> --cookies-file

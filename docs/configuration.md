@@ -17,6 +17,8 @@ The settings folder holds:
 - `config.toml`, the settings;
 - `streamers.toml`, the streamers you track and their options;
 - `processing.db`, the queue of recordings waiting to be processed or merged;
+- `vods.db`, your favorites, what you protected from cleanup, and the cleanup
+  history;
 - your platform logins, encrypted.
 
 In Docker, these are the `/config`, `/cache` and `/recordings` volumes; see
@@ -48,6 +50,12 @@ with `vod config edit`. The main settings:
 | `processing.delete_part_files` | `true` | Delete a recording's parts once they are turned into the finished video. |
 | `processing.encoder` | `auto` | The video encoder for merges: `auto` picks a working hardware encoder, `software` uses x264. |
 | `processing.low_space_warn_gb` | `20` | Warn when a recording folder has less free space than this, in GiB. |
+| `retention.enabled` | `false` | Delete old recordings automatically, by the three limits below. See [Automatic cleanup](#automatic-cleanup). |
+| `retention.max_age` | off | Delete recordings older than this, such as `"30d"` or `"2w"`. |
+| `retention.max_storage` | off | Keep the recordings in the download and archive folders under this size, such as `"500GiB"`, deleting the oldest first. |
+| `retention.min_free_space` | off | Keep at least this much free on each disk that holds the download folder or an archive folder, such as `"50GiB"`, deleting the oldest recordings on that disk first. |
+| `retention.keep_favorites` | `true` | Never delete favorites. |
+| `retention.notify` | `true` | Show a notification when cleanup deletes recordings (desktop app). |
 | `logger.level` | `info` | How much to log: `debug`, `info`, `warn` or `error`. |
 | `error_reports.enabled` | not set (off) | Send error reports to VodLabs. The app asks once; change it in Settings › General or with `vod config error-reports on\|off`. See [What the recorder sends](data.md#error-reports-and-bug-reports). |
 
@@ -87,3 +95,50 @@ A rule can set `variant`, `output_template`, `split_size`, `split_duration`,
 
 Use `"off"` for `split_size`, `split_duration` or `archive_dir` to turn that
 setting off for those streamers only.
+
+## Automatic cleanup
+
+Cleanup deletes old recordings so the disk doesn't fill. It is off until you
+turn it on in **Settings › Cleanup**, or with `vod cleanup set` and `vod
+cleanup on`. Before it deletes anything, the app shows what it would delete
+and asks.
+
+Any limit that is passed deletes recordings, oldest first:
+
+- **Maximum age** deletes every recording older than it.
+- **Storage limit** keeps the recordings in the download and archive folders,
+  together with what is recording now, under a size.
+- **Free space** keeps a minimum free on each disk that holds the download
+  folder or an archive folder, deleting the oldest recordings on that disk.
+
+Cleanup deletes whole recording folders, including anything you put in them.
+It never deletes:
+
+- recordings in scan folders, which it doesn't count either;
+- protected recordings: one you protected, or every recording of a streamer
+  or a platform you protected, and favorites while "Never delete favorites" is
+  on;
+- recordings still being processed, moved or merged, or one that is playing;
+- a recording made in the last 24 hours, for the storage limit and free space;
+- a recording the recorder first saw in the last 24 hours, such as one you
+  copied in or one in an archive folder you just added, unless you confirmed it.
+
+It runs every hour, soon after a disk drops under the free space you set, and
+after new recordings push the archive over the storage limit. **Deleting
+soon** in the VOD Archive lists what it will delete within a week, and when.
+Every recording it deletes, or that you delete, is listed in the cleanup
+history for 180 days, with the reason.
+
+Cleanup stops and asks before a run that would delete more than a quarter of
+your recordings, for example after the clock jumps or a hand edit to
+`config.toml`. It also stops deleting for free space on a disk where deleting
+recordings doesn't free space, which happens with Time Machine local snapshots
+or a network share with a recycle bin.
+
+If two recorders share an archive folder, only the one that cleans it up first
+does so; the other leaves that folder alone. Protect recordings on the
+recorder that cleans it.
+
+Your favorites and protection are kept in `vods.db` and follow a recording
+when it is moved or merged. A recording without a `vod.json` is known by its
+folder, so renaming that folder by hand loses its favorite and protection.

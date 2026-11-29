@@ -79,6 +79,30 @@ the desktop app always looks for it on 4222.
 [Running in Docker](docker.md#troubleshooting) covers a container that
 keeps restarting, a Web UI that won't connect, and sign-in problems.
 
+## A recording disappeared
+
+Open **History** in the VOD Archive, or run `vod cleanup history -u
+<username>`. It lists every recording the recorder deleted in the last 180
+days, by cleanup or by hand, and why. A recording deleted outside the
+recorder, for example in a file manager, is listed as "Removed outside the
+recorder" once the recorder notices. A recording on a disk that is unplugged
+is not gone: it comes back when the disk does.
+
+## Cleanup isn't freeing space
+
+If deleting recordings doesn't free space on a disk, cleanup stops deleting
+there and says so. Common causes: Time Machine local snapshots on a Mac (they
+are released over time, or with `tmutil thinlocalsnapshots`), a recycle bin on
+a network share (empty it, or turn it off for the recordings folder), and ZFS
+or btrfs snapshots.
+
+## Cleanup paused
+
+Cleanup stops and asks before a run that would delete more than a quarter of
+your recordings at once, and when its database of favorites and protection
+was reset. Open **Settings › Cleanup** to see what it would delete, then
+resume it or change the limits.
+
 ## A recording has several files
 
 A new file starts whenever the stream's video format changes, for example

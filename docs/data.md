@@ -29,6 +29,8 @@ accounts, retention, your rights and everything else.
   code. That keeps the file from being read after it's copied to another
   machine, but it does not protect against someone who can run programs as
   you. ([internal/platformauth/store.go](../internal/platformauth/store.go))
+- **Your favorites, what you protected from cleanup, and the cleanup
+  history.**
 - **Your settings, disk usage and logs.** The logs stay in your cache folder
   until you send them yourself, by email or with a
   [bug report](#error-reports-and-bug-reports).
