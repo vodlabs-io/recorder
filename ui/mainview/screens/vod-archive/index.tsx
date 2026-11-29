@@ -58,8 +58,6 @@ type SortKey = "newest" | "oldest" | "largest" | "longest"
 type TabKey = "all" | "favorites" | "protected" | "soon"
 const TABS: TabKey[] = ["all", "favorites", "protected", "soon"]
 
-// How many favorites the All tab features above the grid.
-const FAVORITES_STRIP = 4
 
 const SORT_LABELS: Record<SortKey, string> = {
   newest: "Newest",
@@ -370,12 +368,6 @@ export default function VODArchive() {
     return { all: sessions.length, favorites, protected: prot, soon }
   }, [sessions, forecast])
 
-  const filtersActive =
-    debouncedSearch.trim() !== "" || platform !== "all" || hiddenRoots.size > 0 || fromDate !== "" || toDate !== ""
-  const featured = useMemo(
-    () => (tab === "all" && !filtersActive ? sessions.filter((s) => s.favorite).slice(0, FAVORITES_STRIP) : []),
-    [tab, filtersActive, sessions],
-  )
 
   // Render window: grows as the sentinel scrolls near, snaps back when the
   // result set changes (new filters put the user back at the top anyway).
@@ -876,46 +868,6 @@ export default function VODArchive() {
               </p>
             ) : null}
           </>
-        )}
-
-        {featured.length > 0 && (
-          <section className="flex flex-col gap-2">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <Star className="h-4 w-4 fill-yellow-500 text-yellow-500" /> Favorites
-              {tabCounts.favorites > featured.length && (
-                <button className="font-normal text-muted-foreground underline underline-offset-2" onClick={() => setTab("favorites")}>
-                  See all {tabCounts.favorites}
-                </button>
-              )}
-            </div>
-            <div
-              className="grid items-start gap-4"
-              style={{ gridTemplateColumns: "repeat(auto-fill, minmax(max(18rem, calc((100% - 3 * 1rem) / 4)), 1fr))" }}
-            >
-              {featured.map((s) => (
-                <VodCard
-                  key={`fav-${sessionKey(s)}`}
-                  session={s}
-                  canOpen={canOpen}
-                  readOnly={scanRoots.has(s.root)}
-                  expanded={expandedKey === `fav-${sessionKey(s)}`}
-                  onExpandedChange={(k) => onExpandedChange(k === null ? null : `fav-${k}`)}
-                  onDelete={onDelete}
-                  onMerge={onMerge}
-                  onConvert={onConvert}
-                  onInfo={onInfo}
-                  onFilterStreamer={onFilterStreamer}
-                  selectable={false}
-                  selected={false}
-                  onSelectChange={toggleSelect}
-                  due={forecast.get(s.dir)}
-                  onFavorite={onFavorite}
-                  onProtect={onProtect}
-                />
-              ))}
-            </div>
-            <div className="text-sm font-medium">All recordings</div>
-          </section>
         )}
 
         {/* Session cards. Columns are driven by a card min-width rather than
