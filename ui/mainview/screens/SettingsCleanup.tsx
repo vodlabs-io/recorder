@@ -614,16 +614,6 @@ export function CleanupSummary({
           </p>
         )}
         <StorageBars />
-        {status.unprocessed.length > 0 && (
-          // The folders are in the tooltip: a list of paths here drowns the card.
-          <p
-            className="text-xs text-muted-foreground"
-            title={status.unprocessed.map((u) => u.dir).join("\n")}
-          >
-            {status.unprocessed.length} unprocessed (
-            {formatBytes(status.unprocessed.reduce((n, u) => n + u.bytes, 0))}), not cleaned up.
-          </p>
-        )}
         {status.attention
           .filter((a) => a.code !== "safety_stop" && a.code !== "store_reset")
           .map((a) => (
