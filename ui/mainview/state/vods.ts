@@ -96,6 +96,11 @@ export async function refreshRecordings(opts?: {
         rescan: opts?.rescan,
         onPage: (p) => {
           if (mySeq !== seq) return
+          // The listing on screen is partial from here until this pull
+          // completes. Forget the rev it was current at, so a later probe
+          // can't call a pull this one lost to "unchanged" and keep the
+          // partial listing.
+          rev = ""
           update((s) => ({
             ...s,
             sessions: p.sessions,
