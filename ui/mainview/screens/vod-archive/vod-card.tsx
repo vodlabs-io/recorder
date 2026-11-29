@@ -92,6 +92,26 @@ type Props = {
   onProtect: (session: VOD, scope: "vod" | "streamer" | "platform", on: boolean) => void
 }
 
+// protectLevels lists the protection a card's menu offers, with the words to
+// add and to remove each.
+function protectLevels(s: VOD): { scope: "vod" | "streamer" | "platform"; add: string; remove: string }[] {
+  const out: { scope: "vod" | "streamer" | "platform"; add: string; remove: string }[] = [
+    { scope: "vod", add: "This recording", remove: "Stop protecting this recording" },
+  ]
+  if (s.platform && s.username) {
+    out.push({
+      scope: "streamer",
+      add: `All of ${s.username}'s recordings`,
+      remove: `Stop protecting all of ${s.username}'s`,
+    })
+  }
+  if (s.platform) {
+    const p = platformDisplayName(s.platform)
+    out.push({ scope: "platform", add: `All ${p} recordings`, remove: `Stop protecting all ${p}` })
+  }
+  return out
+}
+
 function openFile(s: VOD, file: string): void {
   playVOD(s.dir, file, playerTitles(s, file))
 }
@@ -382,30 +402,28 @@ export const VodCard = React.memo(function VodCard({
                       <Lock className="h-4 w-4" /> Protect from cleanup
                     </DropdownMenuSubTrigger>
                     <DropdownMenuSubContent className="min-w-56">
-                      <DropdownMenuItem onClick={() => onProtect(s, "vod", !protectedBy.has("vod"))}>
-                        {protectedBy.has("vod") ? <LockOpen className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
-                        {protectedBy.has("vod") ? "Stop protecting this recording" : "This recording"}
-                      </DropdownMenuItem>
-                      {s.platform && s.username && (
-                        <DropdownMenuItem
-                          onClick={() => onProtect(s, "streamer", !protectedBy.has("streamer"))}
-                        >
-                          {protectedBy.has("streamer") ? <LockOpen className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
-                          {protectedBy.has("streamer")
-                            ? `Stop protecting all of ${s.username}'s`
-                            : `All of ${s.username}'s recordings`}
-                        </DropdownMenuItem>
-                      )}
-                      {s.platform && (
-                        <DropdownMenuItem
-                          onClick={() => onProtect(s, "platform", !protectedBy.has("platform"))}
-                        >
-                          {protectedBy.has("platform") ? <LockOpen className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
-                          {protectedBy.has("platform")
-                            ? `Stop protecting all ${platformDisplayName(s.platform)}`
-                            : `All ${platformDisplayName(s.platform)} recordings`}
-                        </DropdownMenuItem>
-                      )}
+                      {/* Adds first, then removals in red, so the destructive
+                          choices sit apart at the end. */}
+                      {protectLevels(s)
+                        .filter((l) => !protectedBy.has(l.scope))
+                        .map((l) => (
+                          <DropdownMenuItem key={l.scope} onClick={() => onProtect(s, l.scope, true)}>
+                            <Lock className="h-4 w-4" />
+                            {l.add}
+                          </DropdownMenuItem>
+                        ))}
+                      {protectLevels(s)
+                        .filter((l) => protectedBy.has(l.scope))
+                        .map((l) => (
+                          <DropdownMenuItem
+                            key={l.scope}
+                            variant="destructive"
+                            onClick={() => onProtect(s, l.scope, false)}
+                          >
+                            <LockOpen className="h-4 w-4" />
+                            {l.remove}
+                          </DropdownMenuItem>
+                        ))}
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
                 )}
