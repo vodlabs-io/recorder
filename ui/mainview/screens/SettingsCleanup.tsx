@@ -593,8 +593,7 @@ export function CleanupSummary({
           <Stat label="Favorites" value={status.favorites.toLocaleString()} />
           <Stat
             label="Last cleanup"
-            value={last ? `${formatClock(last.finished_at || last.started_at)}` : "None yet"}
-            detail={last ? `freed ${formatBytes(last.freed_bytes)}` : undefined}
+            value={last ? formatClock(last.finished_at || last.started_at) : "None yet"}
           />
           <Stat
             label="Next cleanup"
