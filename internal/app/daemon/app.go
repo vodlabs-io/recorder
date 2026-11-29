@@ -43,6 +43,7 @@ type App struct {
 	encSvc      *encoding.Service    // Merge/re-encode job queue
 	streamerDB  *streamerdb.DB       // Per-streamer facts that outlive the daemon
 	vodIndex    *vodindex.Index      // Cached VOD Archive scans
+	ret         *retentionState      // Favorites, protection and automatic cleanup
 	vodReady    atomic.Bool          // vodIndex is set; the Web UI starts before it
 	revMu       sync.Mutex           // Guards the vods-rev coalescing fields below
 	revTimer    *time.Timer          // Armed to publish revPending when the window closes
@@ -128,6 +129,9 @@ func (a *App) cleanup() {
 	}
 	if a.streamerDB != nil {
 		a.streamerDB.Close()
+	}
+	if a.ret != nil && a.ret.store != nil {
+		a.ret.store.Close()
 	}
 	if a.natsConn != nil {
 		a.natsConn.Drain()

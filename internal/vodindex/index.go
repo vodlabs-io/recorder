@@ -31,7 +31,7 @@ const snapshotSaveDelay = time.Second
 // snapshotVersion tags the snapshot file format; a mismatch (older daemon's
 // file, future format change) makes the snapshot load a no-op and the first
 // scan rebuilds from the filesystem.
-const snapshotVersion = 4
+const snapshotVersion = 5
 
 // indexSnapshot is the on-disk form of the cached listing. Rev rides inside
 // the Result, so a restarted daemon resumes the same content generation and
@@ -495,6 +495,27 @@ func (ix *Index) swapIfChangedLocked(next *Result) {
 	}
 }
 
+// Bump announces a change clients must re-pull for that the scan itself
+// doesn't hold, such as a favorite or protection changing: it advances Rev and
+// fires the change hook.
+func (ix *Index) Bump() {
+	ix.mu.Lock()
+	if ix.cached == nil {
+		ix.mu.Unlock()
+		return
+	}
+	ix.bumpRevLocked()
+	next := *ix.cached
+	next.Rev = ix.rev
+	ix.cached = &next
+	ix.scheduleSaveLocked()
+	onChanged, rev := ix.onChanged, ix.rev
+	ix.mu.Unlock()
+	if onChanged != nil {
+		onChanged(rev)
+	}
+}
+
 // Find returns the listed session whose folder is dir. Clients pass session
 // folders back for thumbnails and deletion; resolving them against the scan
 // keeps those endpoints from touching arbitrary filesystem paths. It serves the
@@ -538,6 +559,7 @@ func fingerprint(res *Result) string {
 	// Encoding to a hash never fails; errors are impossible for these types.
 	_ = enc.Encode(bare)
 	_ = enc.Encode(res.UnavailableRoots)
+	_ = enc.Encode(res.Unprocessed)
 	return hex.EncodeToString(h.Sum(nil))
 }
 

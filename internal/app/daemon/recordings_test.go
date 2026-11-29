@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/vodlabs-io/recorder/internal/vlapi"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
 	"github.com/vodlabs-io/recorder/internal/vllog"
 	"github.com/vodlabs-io/recorder/internal/vodindex"
@@ -176,7 +177,7 @@ func TestDeleteVODRefusedKeepsRecordingPlayable(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(parent, 0o755) })
 
-	if err := a.DeleteVOD(ctx, dir); err == nil {
+	if err := a.DeleteVOD(ctx, dir, vlapi.DeleteOptions{}); err == nil {
 		t.Fatal("DeleteVOD succeeded on an unwritable parent, want error")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "vod.mp4")); err != nil {
@@ -200,7 +201,7 @@ func TestDeleteVODRemovesSessionAndTrash(t *testing.T) {
 
 	ctx := context.Background()
 	waitIndexed(t, a) // populate, so Find resolves the session
-	if err := a.DeleteVOD(ctx, dir); err != nil {
+	if err := a.DeleteVOD(ctx, dir, vlapi.DeleteOptions{}); err != nil {
 		t.Fatalf("DeleteVOD: %v", err)
 	}
 	for _, p := range []string{dir, filepath.Dir(dir), filepath.Join(root, vodTrashDirName)} {

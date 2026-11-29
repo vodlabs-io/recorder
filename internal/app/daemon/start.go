@@ -204,6 +204,10 @@ func (a *App) start(ctx context.Context) (err error) {
 	a.cloudClient.OnConfigReloaded = a.sessionReg.ApplyRecordState
 	a.cloudClient.SetSessionActive(a.sessionReg.IsRecording)
 
+	// Before the index: interrupted deletions are settled, and folders still
+	// being erased are hidden, before anything is listed.
+	a.initRetention(ctx)
+
 	// The VOD Archive index needs procSvc (change events, active work) and
 	// sessionReg (suppressing still-recording sessions), both live by now.
 	a.initVODIndex()
@@ -248,6 +252,10 @@ func (a *App) start(ctx context.Context) (err error) {
 	// "daemon.>" KV watch, and sampled on demand for `vod info`.
 	a.apiSvc.SetDiskStatusProvider(a.diskRoots)
 	a.apiSvc.SetReportController(a)
+	if a.retentionReady() {
+		a.apiSvc.SetRetentionController(a)
+	}
+	a.startRetention(ctx)
 	go a.runDiskMonitor(ctx)
 
 	return nil

@@ -36,6 +36,14 @@ func Defaults() map[string]any {
 			"archive_dir":       "",
 			"low_space_warn_gb": DefaultLowSpaceWarnGB,
 		},
+		"retention": map[string]any{
+			"enabled":        false,
+			"max_age":        "",
+			"max_storage":    "",
+			"min_free_space": "",
+			"keep_favorites": true,
+			"notify":         true,
+		},
 		"cloud": map[string]any{
 			"logger": map[string]any{"file_name": "cloud.log"},
 		},

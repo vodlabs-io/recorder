@@ -16,6 +16,7 @@ import (
 
 	"github.com/vodlabs-io/recorder/internal/diskspace"
 	"github.com/vodlabs-io/recorder/internal/processing"
+	"github.com/vodlabs-io/recorder/internal/retention"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 	"github.com/vodlabs-io/recorder/internal/thumbcache"
 	"github.com/vodlabs-io/recorder/internal/vlapi"
@@ -76,12 +77,16 @@ func (a *App) initVODIndex() {
 	if err := a.vodIndex.SetSnapshotPath(vlconfig.DefaultCacheFilePath("vod-index.json")); err != nil {
 		a.log.Warn("Failed to load Recording index snapshot; will rescan from scratch", "error", err)
 	}
+	// What the archive held when the daemon last ran, so the first full scan
+	// can tell which VODs were removed while it was stopped.
+	a.rememberListing(a.vodIndex.List(context.Background()))
 	// Content changes and scan completions announce themselves so clients
 	// re-check the listing. Its own context, since it can fire long after the
 	// triggering request has returned.
 	a.vodIndex.SetOnChanged(func(rev int64) {
 		a.putVODsRev(context.Background(), rev)
 		a.migrateLayouts()
+		go a.onArchiveScanned(context.Background())
 	})
 	// Moves are the work that competes with a walk: both read and write the
 	// archive volume. Recordings write to the download folder instead, so they
@@ -316,12 +321,20 @@ func (a *App) vodActiveWork(ctx context.Context) []vodindex.ActiveWork {
 			})
 		}
 	}
+	// A folder being erased in place is suppressed like a live one, so a
+	// half-erased VOD is never listed.
+	for _, dir := range a.erasingDirs() {
+		work = append(work, vodindex.ActiveWork{BaseOutDir: dir, State: vodindex.StateRecording})
+	}
 	return work
 }
 
-// ListVODs implements vlapi.VODController.
+// ListVODs implements vlapi.VODController. Each VOD carries its favorite and
+// protection, set on a copy so the index's cache never holds them.
 func (a *App) ListVODs(ctx context.Context) vodindex.Result {
-	return a.vodIndex.List(ctx)
+	res := a.vodIndex.List(ctx)
+	res.Sessions = a.decorateVODs(res.Sessions)
+	return res
 }
 
 // RescanVODs implements vlapi.VODController: it force-expires the cached scan
@@ -565,7 +578,7 @@ func thumbCacheKey(s vodindex.VOD) string {
 // vodTrashDirName is the per-root folder a session is moved into before it is
 // erased. It is dot-prefixed so the scanner never descends into it or mistakes
 // its contents for sessions (see vodindex.readDirContents).
-const vodTrashDirName = ".vlrec-trash"
+const vodTrashDirName = retention.TrashDirName
 
 // CancelMoves retires queued moves so they stop retrying, for one streamer or
 // for the whole queue. Implements vlapi.VODController.
@@ -578,13 +591,15 @@ func (a *App) CancelMoves(ctx context.Context, key *streamer.StreamerKey) (int, 
 
 // DeleteVOD implements vlapi.VODController: it removes a listed session's
 // entire folder (all parts, logs, sidecars), then prunes emptied parent folders
-// up to, but never including, the scan root.
+// up to, but never including, the scan root. A protected VOD is refused unless
+// opts.IncludeProtected is set.
 //
-// The folder is first renamed into the root's trash, because os.RemoveAll
-// deletes as it walks and a refusal partway would leave a gutted session. The
-// atomic rename is the commit point: before it a failure leaves the session
-// whole, after it the session is gone whatever the erase does.
-func (a *App) DeleteVOD(ctx context.Context, dir string) error {
+// The folder is first renamed into the root's trash, through the cleanup
+// journal, because os.RemoveAll deletes as it walks and a refusal partway
+// would leave a gutted session. The atomic rename is the commit point: before
+// it a failure leaves the session whole, after it the session is gone whatever
+// the erase does, and the journal finishes the erase at the next start.
+func (a *App) DeleteVOD(ctx context.Context, dir string, opts vlapi.DeleteOptions) error {
 	session, ok := a.vodIndex.Find(ctx, dir)
 	if !ok {
 		return fmt.Errorf("%w: not an archived session: %s", vlapi.ErrNotFound, dir)
@@ -594,16 +609,70 @@ func (a *App) DeleteVOD(ctx context.Context, dir string) error {
 		(a.encSvc != nil && a.encSvc.SessionBusy(ctx, session.Dir)) {
 		return fmt.Errorf("%w: session is still being processed, moved, or encoded", vlapi.ErrConflict)
 	}
+	if !a.retentionReady() {
+		return a.deleteVODUnjournaled(session)
+	}
 
+	key := vodKey(session)
+	keep := a.ret.cleaner.Policy().KeepFavorites
+	shared := false
+	for _, v := range a.vodIndex.List(ctx).Sessions {
+		if v.Dir != session.Dir && vodKey(v) == key {
+			shared = true
+			break
+		}
+	}
+	source := opts.Source
+	if source == "" {
+		source = "app"
+	}
+	_, err := a.ret.del.Delete(ctx, retention.Request{
+		Cause:   retention.ReasonManual,
+		Summary: manualSummary(source),
+		Source:  source,
+		VOD: retention.Candidate{Key: key, Dir: session.Dir, Root: session.Root, Platform: session.Platform,
+			Username: session.Username, DisplayName: session.DisplayName, Title: firstTitle(session),
+			DurationSec: session.DurationSec, Start: session.Start, End: session.End, Bytes: session.TotalBytes},
+		Recheck: func() error {
+			if src := a.ret.store.Sources(key, session.Platform, session.Username, keep); len(src) > 0 && !opts.IncludeProtected {
+				return fmt.Errorf("protected from cleanup (%s); delete it with include_protected", strings.Join(src, ", "))
+			}
+			return nil
+		},
+		KeepMarks: shared,
+	})
+	if err != nil {
+		if errors.Is(err, retention.ErrRefused) {
+			return fmt.Errorf("%w: %v", vlapi.ErrConflict, err)
+		}
+		return fmt.Errorf("delete session folder: %w", err)
+	}
+	a.log.Info("Deleted Recording session folder", "dir", session.Dir,
+		"platform", session.Platform, "username", session.Username, "source", source)
+	a.afterDelete(session.Dir, key)
+	return nil
+}
+
+func manualSummary(source string) string {
+	switch source {
+	case "web":
+		return "Deleted by you in the Web UI"
+	case "cli":
+		return "Deleted by you with the vod command"
+	case "dashboard":
+		return "Deleted by you on the dashboard"
+	}
+	return "Deleted by you in the app"
+}
+
+// deleteVODUnjournaled is the delete used when the cleanup database could not
+// be opened: the same commit point, without a history entry.
+func (a *App) deleteVODUnjournaled(session vodindex.VOD) error {
 	root := filepath.Clean(session.Root)
 	doomed, err := a.trashVOD(root, session.Dir)
 	if err != nil {
 		return fmt.Errorf("delete session folder: %w", err)
 	}
-
-	// Past the commit point: the session no longer exists at a path the archive
-	// lists, so it is reported deleted even if erasing what is left fails. The
-	// bytes it still holds are freed by the next sweep instead.
 	if err := os.RemoveAll(doomed); err != nil {
 		a.log.Warn("Deleted Recording from the archive but could not erase its files; "+
 			"they will be retried on the next start",
@@ -611,20 +680,13 @@ func (a *App) DeleteVOD(ctx context.Context, dir string) error {
 	} else {
 		for parent := filepath.Dir(session.Dir); len(parent) > len(root) && parent != root; parent = filepath.Dir(parent) {
 			if err := os.Remove(parent); err != nil {
-				break // non-empty (or gone): nothing above it can be empty either
+				break
 			}
 		}
-		// Take the trash with it, so a delete leaves no folder of ours behind
-		// in an archive the user also browses. Refused while another delete is
-		// mid-flight, which is the next one's problem to tidy.
 		_ = os.Remove(filepath.Join(root, vodTrashDirName))
 	}
 	a.log.Info("Deleted Recording session folder", "dir", session.Dir,
 		"platform", session.Platform, "username", session.Username)
-
-	// Drop just this session from the cache so the next List is instantly
-	// correct without a full (slow) rescan; the TTL refresh reconciles later.
-	// Forget announces the change (rev bump) to watching clients itself.
 	a.vodIndex.Forget(session.Dir)
 	return nil
 }
@@ -690,6 +752,7 @@ func (a *App) OpenVODFile(ctx context.Context, dir, file string) (*os.File, erro
 	if !ok || session.State != vodindex.StateReady {
 		return nil, webui.ErrNotFound
 	}
+	a.stampAccess(session.Dir)
 	listed := false
 	for _, f := range session.Files {
 		if f.Name == file {

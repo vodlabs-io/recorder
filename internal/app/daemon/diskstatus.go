@@ -129,6 +129,10 @@ func (a *App) sampleAndPublishDisk(ctx context.Context) (low bool, unreachable s
 	sort.Strings(unreachablePaths)
 	unreachable = strings.Join(unreachablePaths, "\x00")
 
+	if a.retentionReady() {
+		a.ret.cleaner.DiskSampled(retentionDisks(roots))
+	}
+
 	if a.natsKV == nil {
 		return low, unreachable
 	}

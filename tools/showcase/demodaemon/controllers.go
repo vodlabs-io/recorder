@@ -176,7 +176,7 @@ func (a *archive) VODMediaBase(context.Context) (string, error) {
 }
 
 // DeleteVOD drops the VOD from the listing, so a walkthrough can show a delete.
-func (a *archive) DeleteVOD(_ context.Context, dir string) error {
+func (a *archive) DeleteVOD(_ context.Context, dir string, _ vlapi.DeleteOptions) error {
 	a.mu.Lock()
 	n := len(a.vods)
 	a.vods = slices.DeleteFunc(a.vods, func(v VOD) bool { return a.dir(v) == filepath.Clean(dir) })

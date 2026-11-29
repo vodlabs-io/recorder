@@ -5,6 +5,7 @@ type AppConfig struct {
 	Daemon     DaemonConfig       `koanf:"daemon"`
 	Session    SessionConfig      `koanf:"session"`
 	Processing ProcessingConfig   `koanf:"processing"`
+	Retention  RetentionConfig    `koanf:"retention"`
 	Cloud      CloudConfig        `koanf:"cloud"`
 	Scraper    ScraperConfig      `koanf:"scraper"`
 	Web        WebConfig          `koanf:"web"`

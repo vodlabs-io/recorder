@@ -43,8 +43,9 @@ type VODController interface {
 	// VODMediaBase returns the loopback URL the desktop app's player loads
 	// recordings from, starting its listener on first request.
 	VODMediaBase(ctx context.Context) (string, error)
-	// DeleteVOD removes a listed VOD's folder from disk.
-	DeleteVOD(ctx context.Context, dir string) error
+	// DeleteVOD removes a listed VOD's folder from disk. A protected VOD is
+	// refused with ErrConflict unless opts.IncludeProtected is set.
+	DeleteVOD(ctx context.Context, dir string, opts DeleteOptions) error
 	// CancelMoves retires pending moves and returns how many it retired. A nil
 	// key cancels every pending move; otherwise only that streamer's. Files
 	// already moved stay there, so a part-moved VOD is left split across the
@@ -111,14 +112,25 @@ type vodPreviewsResponse struct {
 	ScrubB64 string `json:"scrub_b64"`
 }
 
+// DeleteOptions qualifies a manual delete.
+type DeleteOptions struct {
+	// IncludeProtected deletes a VOD even when protection covers it.
+	IncludeProtected bool `json:"include_protected,omitempty"`
+	// Source names the client that asked (app, web, cli, dashboard), for the
+	// cleanup history.
+	Source string `json:"source,omitempty"`
+}
+
 type vodDeleteRequest struct {
 	Dir string `json:"dir"`
+	DeleteOptions
 }
 
 // vodDeleteManyRequest deletes a selection in one call, reporting per entry
 // since partial failure is normal (a VOD still moving is refused).
 type vodDeleteManyRequest struct {
 	Dirs []string `json:"dirs"`
+	DeleteOptions
 }
 
 // vodDeleteResult is one entry's outcome. Failures carry their reason rather
@@ -329,7 +341,7 @@ func (s *Service) handleDeleteVOD(req micro.Request) {
 		respond(req, fail(errInvalidArg, "dir is required"))
 		return
 	}
-	if err := s.vodsCtl.DeleteVOD(context.Background(), r.Dir); err != nil {
+	if err := s.vodsCtl.DeleteVOD(context.Background(), r.Dir, r.DeleteOptions); err != nil {
 		respondVODError(req, err, "delete failed")
 		return
 	}
@@ -361,7 +373,7 @@ func (s *Service) handleDeleteManyVODs(req micro.Request) {
 		if dir == "" {
 			continue
 		}
-		if err := s.vodsCtl.DeleteVOD(ctx, dir); err != nil {
+		if err := s.vodsCtl.DeleteVOD(ctx, dir, r.DeleteOptions); err != nil {
 			resp.Results = append(resp.Results, vodDeleteResult{Dir: dir, Error: err.Error()})
 			resp.Failed++
 			continue

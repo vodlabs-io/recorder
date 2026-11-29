@@ -49,6 +49,9 @@ type File struct {
 	End         time.Time `json:"end,omitzero"`
 	DurationSec float64   `json:"duration_sec,omitempty"`
 	HasThumb    bool      `json:"has_thumb"`
+	// Missing marks a file vod.json names that is not on disk. Its bytes are
+	// left out of the VOD's total.
+	Missing bool `json:"missing,omitempty"`
 }
 
 // VOD is one recorded session folder, grouping every split file it holds.
@@ -89,6 +92,13 @@ type VOD struct {
 	// DisplayName is the last name the platform showed for the streamer while
 	// the session was recording. Empty when the sidecar has none.
 	DisplayName string `json:"display_name,omitempty"`
+
+	// Favorite and ProtectedBy are the user's marks, set on the copy served to
+	// clients and never stored in the index's cache: a mark change bumps the
+	// listing's rev instead. ProtectedBy lists what protects the VOD from
+	// cleanup: "vod", "streamer", "platform", "favorite".
+	Favorite    bool     `json:"favorite,omitempty"`
+	ProtectedBy []string `json:"protected_by,omitempty"`
 }
 
 // Title is one stream title a session ran under, with when the recorder first
@@ -131,11 +141,22 @@ type Result struct {
 	// and is otherwise stable across rescans and daemon restarts, so clients
 	// can skip re-downloading an unchanged archive.
 	Rev int64 `json:"rev"`
+	// Unprocessed are raw Recordings with no VOD file, no vod.json and no work
+	// queued: what a crash before processing leaves behind. They are reported,
+	// never listed as VODs, and never deleted by cleanup.
+	Unprocessed []Unprocessed `json:"unprocessed,omitempty"`
 	// Scanning is true when a background rescan is in flight and this listing
 	// may be stale or (before the first scan finishes) empty. Clients show a
 	// "scanning" state instead of "no recordings" so a cold archive doesn't look
 	// empty while the first scan runs.
 	Scanning bool `json:"scanning"`
+}
+
+// Unprocessed is one raw Recording folder with nothing produced from it.
+type Unprocessed struct {
+	Dir   string `json:"dir"`
+	Root  string `json:"root"`
+	Bytes int64  `json:"bytes"`
 }
 
 // vodFileRe matches produced output files: vod.mp4 (sole group) or vodN.mp4,
@@ -227,7 +248,7 @@ func ScanReusing(ctx context.Context, roots []string, active []ActiveWork, prev 
 			res.UnavailableRoots = append(res.UnavailableRoots, root)
 			continue
 		}
-		scanDir(root, root, 0, o.suppressed, seenDir, reuse, &res.Sessions)
+		scanDir(root, root, 0, o, seenDir, reuse, &res.Sessions, &res.Unprocessed)
 	}
 
 	// Sessions still processing may not have produced any output file yet; make
@@ -259,6 +280,9 @@ func ScanReusing(ctx context.Context, roots []string, active []ActiveWork, prev 
 		if w, ok := o.work[res.Sessions[i].Dir]; ok {
 			res.Sessions[i].State = w.State
 			res.Sessions[i].Reason = w.Reason
+			if w.State == StateMoving {
+				clearMissing(&res.Sessions[i])
+			}
 		} else if res.Sessions[i].State == "" {
 			res.Sessions[i].State = StateReady
 		}
@@ -311,6 +335,9 @@ func scanOne(roots []string, dir string, active []ActiveWork) (VOD, bool) {
 	if w, ok := o.work[dir]; ok {
 		s.State = w.State
 		s.Reason = w.Reason
+		if w.State == StateMoving {
+			clearMissing(&s)
+		}
 	} else {
 		s.State = StateReady
 	}
@@ -368,11 +395,15 @@ type dirContents struct {
 	hasManifest bool
 	hasMetadata bool
 	hasPreviews bool // a previews/ folder, which holds the thumbnails
+	hasParts    bool // raw Parts (pt*), the sign of a Recording
 	legacy      bool // a flat preview sidecar
 	vodFiles    []os.DirEntry
 	thumbs      map[string]bool // flat thumbnails, by video name sans extension
 	subdirs     []string
 }
+
+// partFileRe matches a raw Part file: ptN_… with a media extension.
+var partFileRe = regexp.MustCompile(`^pt\d+.*\.(ts|flv|webm|mp4|m4s|mkv)$`)
 
 // previewsDir holds a session's thumbnails and previews, one folder per
 // video: previews/vod1/thumbnail.jpg.
@@ -398,7 +429,9 @@ func readDirContents(dir string) (dirContents, error) {
 		case e.IsDir():
 			if name == previewsDir {
 				c.hasPreviews = true
-			} else if !strings.HasPrefix(name, "pt") && !strings.HasPrefix(name, ".") {
+			} else if strings.HasPrefix(name, "pt") {
+				c.hasParts = true
+			} else if !strings.HasPrefix(name, ".") {
 				c.subdirs = append(c.subdirs, name)
 			}
 		case name == recording.ManifestName:
@@ -412,6 +445,8 @@ func readDirContents(dir string) (dirContents, error) {
 			c.vodFiles = append(c.vodFiles, e)
 		case legacySidecar.MatchString(name):
 			c.legacy = true
+		case strings.HasPrefix(name, "pt") && partFileRe.MatchString(name):
+			c.hasParts = true
 		case strings.HasSuffix(name, ".jpg"):
 			c.thumbs[strings.TrimSuffix(name, ".jpg")] = true
 		}
@@ -422,8 +457,8 @@ func readDirContents(dir string) (dirContents, error) {
 // scanDir recursively looks for session folders under dir. A folder containing
 // a manifest or any vod*.mp4 is a session folder; its subtree is not descended
 // further (raw pt* part dirs live inside it).
-func scanDir(root, dir string, depth int, suppressed, seenDir map[string]bool, reuse map[string]VOD, out *[]VOD) {
-	if depth > maxScanDepth || suppressed[dir] || seenDir[dir] {
+func scanDir(root, dir string, depth int, o overlay, seenDir map[string]bool, reuse map[string]VOD, out *[]VOD, raw *[]Unprocessed) {
+	if depth > maxScanDepth || o.suppressed[dir] || seenDir[dir] {
 		return
 	}
 	// The previous walk already established this folder is a session; if
@@ -446,8 +481,15 @@ func scanDir(root, dir string, depth int, suppressed, seenDir map[string]bool, r
 		*out = append(*out, buildSession(root, dir, c))
 		return
 	}
+	if c.hasParts && depth > 0 {
+		// Work the queue knows about is listed as processing by Scan.
+		if _, busy := o.work[dir]; !busy {
+			*raw = append(*raw, Unprocessed{Dir: dir, Root: root, Bytes: treeBytes(dir)})
+		}
+		return
+	}
 	for _, sub := range c.subdirs {
-		scanDir(root, filepath.Join(dir, sub), depth+1, suppressed, seenDir, reuse, out)
+		scanDir(root, filepath.Join(dir, sub), depth+1, o, seenDir, reuse, out, raw)
 	}
 }
 
@@ -517,8 +559,12 @@ func buildSession(root, dir string, c dirContents) VOD {
 					DurationSec: mf.DurationSec,
 					HasThumb:    thumb(mf.Name),
 				}
-				if df, ok := onDisk[mf.Name]; ok && df.bytes > 0 {
-					f.Bytes = df.bytes
+				if df, ok := onDisk[mf.Name]; ok {
+					if df.bytes > 0 {
+						f.Bytes = df.bytes
+					}
+				} else {
+					f.Missing = true
 				}
 				s.Files = append(s.Files, f)
 			}
@@ -532,6 +578,15 @@ func buildSession(root, dir string, c dirContents) VOD {
 				}
 			}
 			sortFiles(s.Files)
+			if hasMissing(s.Files) {
+				// What is on disk, not what the manifest promised.
+				s.TotalBytes = 0
+				for _, f := range s.Files {
+					if !f.Missing {
+						s.TotalBytes += f.Bytes
+					}
+				}
+			}
 			return s
 		}
 	}
@@ -574,6 +629,37 @@ func buildSession(root, dir string, c dirContents) VOD {
 	}
 	sortFiles(s.Files)
 	return s
+}
+
+func hasMissing(files []File) bool {
+	for _, f := range files {
+		if f.Missing {
+			return true
+		}
+	}
+	return false
+}
+
+// clearMissing drops missing flags on a session the queue is moving: its
+// files are mid-move, not gone.
+func clearMissing(s *VOD) {
+	for i := range s.Files {
+		s.Files[i].Missing = false
+	}
+}
+
+// treeBytes totals the files under dir.
+func treeBytes(dir string) int64 {
+	var n int64
+	_ = filepath.WalkDir(dir, func(_ string, e os.DirEntry, err error) error {
+		if err == nil && e.Type().IsRegular() {
+			if info, err := e.Info(); err == nil {
+				n += info.Size()
+			}
+		}
+		return nil
+	})
+	return n
 }
 
 // sortFiles orders split files numerically: vod.mp4, vod1.mp4, vod2.mp4, …

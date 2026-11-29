@@ -68,6 +68,9 @@ type Service struct {
 	// reportCtl handles error and bug reports. Installed by the daemon after
 	// startup; nil answers reports.* with an internal error.
 	reportCtl reportController
+	// retentionCtl serves cleanup, favorites and protection. Installed by the
+	// daemon after startup; nil answers retention.* as unavailable.
+	retentionCtl RetentionController
 }
 
 // SetDiskStatusProvider installs the function that reports free space per
@@ -155,6 +158,19 @@ func Init(
 	vodsGroup.AddEndpoint("delete", micro.HandlerFunc(vs.handleDeleteVOD))
 	vodsGroup.AddEndpoint("delete_many", micro.HandlerFunc(vs.handleDeleteManyVODs))
 	vodsGroup.AddEndpoint("cancel_moves", micro.HandlerFunc(vs.handleCancelMoves))
+	// Favorites and protection. LOCAL-ONLY, like retention.* below.
+	vodsGroup.AddEndpoint("mark", micro.HandlerFunc(vs.handleMarkVODs))
+	// Automatic cleanup. LOCAL-ONLY: never add retention.* to the Dashboard
+	// bridge's allowlist, so cleanup can't be turned on or run remotely.
+	retentionGroup := ms.AddGroup("retention")
+	retentionGroup.AddEndpoint("status", micro.HandlerFunc(vs.handleRetentionStatus))
+	retentionGroup.AddEndpoint("preview", micro.HandlerFunc(vs.handleRetentionPreview))
+	retentionGroup.AddEndpoint("apply", micro.HandlerFunc(vs.handleRetentionApply))
+	retentionGroup.AddEndpoint("run", micro.HandlerFunc(vs.handleRetentionRun))
+	retentionGroup.AddEndpoint("forecast", micro.HandlerFunc(vs.handleRetentionForecast))
+	retentionGroup.AddEndpoint("history", micro.HandlerFunc(vs.handleRetentionHistory))
+	retentionGroup.AddEndpoint("rules", micro.HandlerFunc(vs.handleRetentionRules))
+	retentionGroup.AddEndpoint("protect", micro.HandlerFunc(vs.handleRetentionProtect))
 	// Encode queue (VOD merge / re-encode jobs). LOCAL-ONLY: never add encode.*
 	// to internal/cloud/bridge.go's bridgeAllowedSubjects, so heavy encode work
 	// can't be triggered from the Dashboard.
