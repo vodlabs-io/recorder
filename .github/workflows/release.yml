@@ -24,7 +24,8 @@ jobs:
       # Developer ID Application certificate (.p12) and App Store Connect API
       # key (.p8), both base64-encoded. goreleaser signs and notarizes the darwin
       # vod/vlrecd binaries with them (see the notarize block in
-      # .goreleaser.yaml); the desktop job signs the macOS app with the same pair.
+      # .goreleaser.yaml), the .p12 by way of the full chain the step below
+      # writes; the desktop job signs the macOS app with the same pair.
       MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
       MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
       MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
@@ -72,6 +73,16 @@ jobs:
         with:
           client-id: ${{ env.AZURE_CLIENT_ID }}
           tenant-id: ${{ env.AZURE_TENANT_ID }}
+
+      # quill, which signs the darwin binaries here, writes their designated
+      # requirement from the .p12's chain and gets it wrong unless that chain
+      # reaches Apple Root CA (#140), so goreleaser signs with a copy of the
+      # .p12 completed up to it (see scripts/macos-signing-chain.sh).
+      - name: Complete the macOS signing chain
+        if: env.MACOS_SIGN_P12 != ''
+        run: |
+          bash scripts/macos-signing-chain.sh "$RUNNER_TEMP/macos-sign.p12"
+          echo "MACOS_SIGN_P12_FILE=$RUNNER_TEMP/macos-sign.p12" >> "$GITHUB_ENV"
 
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -458,3 +469,42 @@ jobs:
           name: desktop-${{ matrix.name }}
           path: artifacts/*
           retention-days: 7
+
+  # quill signs the darwin binaries on Linux, so this checks them with Apple's
+  # own codesign once they're published, the check that found #140: a
+  # signature that fails its own designated requirement is one macOS can
+  # refuse to run. It can only flag a bad release, not hold one back.
+  verify-macos:
+    needs: goreleaser
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15 # Apple Silicon
+            arch: arm64
+          - runner: macos-15-intel
+            arch: amd64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - name: Check the darwin signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --pattern "cli_darwin_$ARCH.tar.gz" --pattern "daemon_darwin_$ARCH.tar.gz" \
+            --pattern checksums.txt
+          grep -E " (cli|daemon)_darwin_$ARCH\.tar\.gz\$" checksums.txt | shasum -a 256 -c
+          mkdir cli daemon
+          tar -xzf "cli_darwin_$ARCH.tar.gz" -C cli
+          tar -xzf "daemon_darwin_$ARCH.tar.gz" -C daemon
+          for bin in cli/vod daemon/vlrecd; do
+            codesign --display --requirements - "$bin"
+            codesign --verify --strict --verbose=2 "$bin"
+            "$bin" --version
+          done

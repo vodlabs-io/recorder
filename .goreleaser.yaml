@@ -70,12 +70,18 @@ builds:
 # using the certificate and API key the release workflow passes in. Runs on
 # the Linux runner (quill, no Xcode). A bare binary can't carry a stapled
 # ticket, so Gatekeeper looks it up online.
+#
+# The certificate is MACOS_SIGN_P12 with its chain completed up to Apple Root
+# CA, which the release workflow writes to MACOS_SIGN_P12_FILE: quill builds
+# the designated requirement from that chain, and from the identity and its
+# intermediate alone it writes one the signature fails (#140). Without the
+# file, a signing run stops here rather than sign that way.
 notarize:
   macos:
     - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
       ids: [vod, vlrecd]
       sign:
-        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
+        certificate: "{{ .Env.MACOS_SIGN_P12_FILE }}"
         password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
       notarize:
         issuer_id: "{{ .Env.MACOS_NOTARY_ISSUER_ID }}"
