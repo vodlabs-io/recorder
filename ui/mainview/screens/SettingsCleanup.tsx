@@ -615,10 +615,13 @@ export function CleanupSummary({
         )}
         <StorageBars />
         {status.unprocessed.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            {recordingsLabel(status.unprocessed.length)} were never processed (
-            {formatBytes(status.unprocessed.reduce((n, u) => n + u.bytes, 0))}): cleanup leaves
-            them alone. {status.unprocessed.map((u) => u.dir).join(", ")}
+          // The folders are in the tooltip: a list of paths here drowns the card.
+          <p
+            className="text-xs text-muted-foreground"
+            title={status.unprocessed.map((u) => u.dir).join("\n")}
+          >
+            {status.unprocessed.length} unprocessed (
+            {formatBytes(status.unprocessed.reduce((n, u) => n + u.bytes, 0))}), not cleaned up.
           </p>
         )}
         {status.attention
