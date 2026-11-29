@@ -56,7 +56,7 @@ func (a *App) cleanupCommand() *cli.Command {
 			{Name: "status", Usage: "Show the cleanup policy, statistics, and the last and next cleanup",
 				Flags: []cli.Flag{jsonFlag()}, Action: a.runCleanupStatus},
 			{Name: "preview", Usage: "Show what the current policy, or the one given, would delete now",
-				Flags: append([]cli.Flag{jsonFlag(), &cli.BoolFlag{Name: "list", Usage: "List each recording"}}, policyFlags...),
+				Flags:  append([]cli.Flag{jsonFlag(), &cli.BoolFlag{Name: "list", Usage: "List each recording"}}, policyFlags...),
 				Action: a.runCleanupPreview},
 			{Name: "set", Usage: "Change the cleanup policy; asks before deleting anything",
 				Flags: append([]cli.Flag{yes}, policyFlags...), Action: a.runCleanupSet},
@@ -65,7 +65,7 @@ func (a *App) cleanupCommand() *cli.Command {
 			{Name: "off", Usage: "Turn cleanup off",
 				Action: func(ctx context.Context, cmd *cli.Command) error { return a.setCleanupEnabled(cmd, false) }},
 			{Name: "run", Usage: "Clean up now",
-				Flags: []cli.Flag{yes, &cli.BoolFlag{Name: "dry-run", Usage: "Show what it would delete instead"}},
+				Flags:  []cli.Flag{yes, &cli.BoolFlag{Name: "dry-run", Usage: "Show what it would delete instead"}},
 				Action: a.runCleanupRun},
 			{Name: "resume", Usage: "Resume cleanup after it paused; asks before deleting",
 				Flags: []cli.Flag{yes}, Action: a.runCleanupResume},
@@ -603,4 +603,3 @@ func (a *App) runProtect(cmd *cli.Command, on bool) error {
 	}
 	return nil
 }
-
