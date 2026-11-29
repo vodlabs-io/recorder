@@ -64,29 +64,37 @@ export function FavoriteButton({
 }) {
   const [busy, setBusy] = useState(false)
   const fav = !!session.favorite
+  const label = fav ? "Remove from favorites" : "Add to favorites"
   return (
-    <Button
-      size="icon-xs"
-      variant="ghost"
-      className={cn(fav ? "text-yellow-500" : "text-muted-foreground", className)}
-      aria-label={fav ? "Remove from favorites" : "Add to favorites"}
-      aria-pressed={fav}
-      disabled={busy}
-      onClick={async (e) => {
-        e.stopPropagation()
-        setBusy(true)
-        onChanged?.(session, !fav)
-        try {
-          await getDaemonClient().markVODs([session.dir], { favorite: !fav })
-        } catch {
-          onChanged?.(session, fav)
-        } finally {
-          setBusy(false)
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            className={cn(fav ? "text-yellow-500" : "text-muted-foreground", className)}
+            aria-label={label}
+            aria-pressed={fav}
+            disabled={busy}
+            onClick={async (e) => {
+              e.stopPropagation()
+              setBusy(true)
+              onChanged?.(session, !fav)
+              try {
+                await getDaemonClient().markVODs([session.dir], { favorite: !fav })
+              } catch {
+                onChanged?.(session, fav)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            <Star className={cn("h-4 w-4", fav && "fill-current")} />
+          </Button>
         }
-      }}
-    >
-      <Star className={cn("h-4 w-4", fav && "fill-current")} />
-    </Button>
+      />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }
 
