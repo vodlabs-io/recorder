@@ -229,7 +229,9 @@ export const VodCard = React.memo(function VodCard({
           onChanged={onFavorite}
           className={cn(
             "bg-background/85 shadow hover:bg-background",
-            !s.favorite && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+            // Out of the layout, not just transparent, so the part count sits
+            // at the edge until the star shows.
+            !s.favorite && "hidden group-focus-within:inline-flex group-hover:inline-flex",
           )}
         />
       </span>
