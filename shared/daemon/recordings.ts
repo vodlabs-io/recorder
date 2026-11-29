@@ -112,7 +112,10 @@ export async function fetchRecordings(
         break;
       }
       sessions.push(...page.sessions);
-      last = snapshotOf(page, sessions);
+      // A copy, not the accumulating array: callers keep each snapshot and
+      // memoize on its identity, so handing out one array that grows behind
+      // their back leaves them counting the first page.
+      last = snapshotOf(page, sessions.slice());
       const done = sessions.length >= page.total || page.sessions.length === 0;
       opts.onPage?.({ ...last, done });
       if (done) {
