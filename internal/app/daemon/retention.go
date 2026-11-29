@@ -741,7 +741,12 @@ func (a *App) RetentionApply(ctx context.Context, cfg vlconfig.RetentionConfig, 
 	if err := a.retentionErr(); err != nil {
 		return nil, err
 	}
-	return a.ret.cleaner.Apply(ctx, cfg, planID)
+	pv, err := a.ret.cleaner.Apply(ctx, cfg, planID)
+	if err == nil {
+		// So the status the caller reads next holds the policy just saved.
+		a.ret.cleaner.Refresh(ctx)
+	}
+	return pv, err
 }
 
 // RetentionRun implements vlapi.RetentionController.

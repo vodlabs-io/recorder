@@ -505,7 +505,7 @@ function triggerLabel(t: string): string {
     case "archive_grew":
       return "cleanup after new recordings"
     case "policy":
-      return "when you turned the policy on"
+      return "when you saved the policy"
     case "manual":
       return "when you chose Clean up now"
     case "resume":

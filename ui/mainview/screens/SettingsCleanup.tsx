@@ -169,7 +169,7 @@ export default function SettingsCleanup() {
         setSavedNote(
           planId && confirm ? `Saved. Deleting ${recordingsLabel(confirm.vods)} now.` : "Saved.",
         )
-        if (res.status) setDraft(draftOf(res.status.policy))
+        setDraft(draftOf(policy))
       } catch (e) {
         setApplyError(e instanceof Error ? e.message : String(e))
       } finally {
@@ -240,7 +240,7 @@ export default function SettingsCleanup() {
     setDraft((d) => (d ? { ...d, ...patch } : d))
   }
   const turningOn = draft.enabled && !saved?.enabled
-  const deletesNow = preview && draft.enabled ? preview.vods : 0
+  const deletesNow = preview && draft.enabled && dirty ? preview.vods : 0
   const noLimits = !policy.max_age && !policy.max_storage && !policy.min_free_space
 
   let applyLabel = "Save"
@@ -354,7 +354,7 @@ export default function SettingsCleanup() {
               <PreviewPanel
                 preview={preview}
                 error={previewError}
-                enabled={draft.enabled}
+                when={!draft.enabled ? "if you turn it on" : dirty ? "when you save" : "if you clean up now"}
                 noLimits={noLimits}
                 onShowList={() => setListOpen(true)}
               />
@@ -423,7 +423,8 @@ export default function SettingsCleanup() {
           </AlertDialogHeader>
           {confirm && confirm.skipped.protected > 0 && (
             <p className="text-xs text-muted-foreground">
-              {recordingsLabel(confirm.skipped.protected)} the policy covers stay: they are protected.
+              {recordingsLabel(confirm.skipped.protected)} the policy covers{" "}
+              {confirm.skipped.protected === 1 ? "is" : "are"} kept: protected.
             </p>
           )}
           <p className="text-xs text-muted-foreground">
@@ -505,13 +506,13 @@ function LimitRow({
 function PreviewPanel({
   preview,
   error,
-  enabled,
+  when,
   noLimits,
   onShowList,
 }: {
   preview: RetentionPreview | null
   error: string | null
-  enabled: boolean
+  when: string
   noLimits: boolean
   onShowList: () => void
 }) {
@@ -520,7 +521,6 @@ function PreviewPanel({
   }
   if (error) return <p className="text-sm text-destructive">{error}</p>
   if (!preview) return <p className="text-sm text-muted-foreground shimmer">Working out what this deletes…</p>
-  const when = enabled ? "now" : "if you turn it on"
   return (
     <div className="space-y-2 text-sm">
       {preview.vods === 0 ? (
