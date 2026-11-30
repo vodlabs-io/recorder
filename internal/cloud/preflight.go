@@ -91,6 +91,10 @@ func (c *Client) ResolveStreamer(ctx context.Context, id streamer.StreamerRef) (
 	if c.noteBlockedReply(ctx, resp) {
 		return streamer.StreamerRef{}, blockedRejection()
 	}
+	c.noteClock(ctx, resp)
+	if skew := refusedForClock(resp, time.Now()); skew > 0 {
+		return streamer.StreamerRef{}, clockRejection(skew)
+	}
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {

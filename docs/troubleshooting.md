@@ -29,6 +29,20 @@ and no new recording starts. It keeps retrying on its own. If your own
 connection works, the service may be having an outage; it recovers without you
 doing anything.
 
+## "This computer's clock is wrong"
+
+The VodLabs service only accepts requests stamped close to its own time, so it
+refuses every request from a computer whose clock is more than 30 seconds fast
+or 5 minutes slow. Until the clock is fixed, no streamer can be added or
+checked and no new recording starts. Signing in to a platform again or
+restarting the app doesn't help.
+
+Set the computer's date, time and time zone correctly. On Windows, open
+**Settings → Time & language → Date & time** and turn on **Set time
+automatically** and **Set time zone automatically**. On macOS, open **System
+Settings → General → Date & Time** and turn on **Set time and date
+automatically**. The warning clears within a minute.
+
 ## "Update required"
 
 The service has stopped serving this version. Open **Update**, or run

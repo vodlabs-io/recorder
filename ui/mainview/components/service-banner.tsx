@@ -1,10 +1,12 @@
-import { Ban, CloudOff, ListX } from "lucide-react"
+import { Ban, Clock, CloudOff, ListX } from "lucide-react"
 import { Banner, PAGE_BANNER } from "@/components/banner"
 import { appStore } from "@/state/app-state"
+import { describeClockSkew } from "@shared/daemon/clock-skew"
 import type { ServiceState } from "@shared/types"
 
 // ServiceBanner explains a daemon that cannot reach the VodLabs service, is
-// blocked from it, or whose streamer list the service has refused.
+// blocked from it, is refused by it for this machine's clock, or whose
+// streamer list the service has refused.
 //
 // Whether a streamer is live is the service's answer, so while it is
 // unreachable nothing is checked and no new recording can start — recordings
@@ -22,6 +24,8 @@ export function ServiceBanner() {
   // that has never registered has its own banner, which says more.
   if (!service) return null
   if (registration && !registration.registered) return null
+  // Ahead of the rest: a wrong clock is why every other call is failing.
+  if (service.clock_skew_sec) return <ClockBanner skewSec={service.clock_skew_sec} />
   if (service.reachable) {
     return service.subscribe_error ? <SubscribeBanner service={service} /> : null
   }
@@ -56,6 +60,27 @@ function BlockedBanner({ until }: { until: number | null }) {
         {" "}
         {ends ? `until ${ends}.` : "with no set end."} Nothing is checked and no
         new recording starts meanwhile; recordings already running continue.
+      </span>
+    </Banner>
+  )
+}
+
+// ClockBanner explains a service that refuses every call because this
+// machine's clock is wrong. The service only accepts requests stamped close to
+// its own time, so until the clock is fixed nothing can be added or checked,
+// and the app would otherwise just look empty. It clears on its own within a
+// minute of the fix.
+function ClockBanner({ skewSec }: { skewSec: number }) {
+  return (
+    <Banner tone="danger" className={PAGE_BANNER} icon={Clock} align="start">
+      <span className="font-medium">This computer's clock is wrong</span>
+      <span className="text-muted-foreground">
+        {" "}
+        It is {describeClockSkew(skewSec)} off, so the VodLabs service refuses
+        every request: no streamer can be added or checked, and no new
+        recording starts. Set this computer's date, time and time zone
+        correctly; turning on automatic time in the system settings usually
+        does it. This clears within a minute of the fix.
       </span>
     </Banner>
   )

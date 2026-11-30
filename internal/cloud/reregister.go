@@ -18,9 +18,10 @@ const clientUnknownHeader = "X-Client-Unknown"
 // every request it makes is refused; registerRetryMax bounds the growth.
 const reregisterRetryMin = 5 * time.Second
 
-// noteResponse watches a signed call's reply for the one answer the daemon
-// cannot retry its way out of: the service saying it has never heard of this
-// client. Every signed call passes its response here.
+// noteResponse watches a signed call's reply for the answers the daemon cannot
+// retry its way out of: the service saying it has never heard of this client,
+// and the service refusing this machine's clock (see noteClock). Every signed
+// call passes its response here.
 //
 // Identities are handed out once and kept forever, so this means the service
 // lost its record of ours — a restore from a backup taken before we registered
@@ -31,6 +32,7 @@ func (c *Client) noteResponse(ctx context.Context, resp *http.Response) {
 	if resp == nil {
 		return
 	}
+	c.noteClock(ctx, resp)
 	if c.noteBlockedReply(ctx, resp) {
 		return
 	}

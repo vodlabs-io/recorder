@@ -280,6 +280,14 @@ describe("attention", () => {
     const blocked = labels({ snapshot: snapshot({ daemon: { service, blocked: true } }) });
     expect(blocked).toContain("⚠ Blocked from the VodLabs service");
     expect(blocked).not.toContain("⚠ Can't reach the VodLabs service");
+
+    // A wrong clock explains the refusals, so it is named over what they cause.
+    const skewed = { ...service, subscribe_error: "401 Unauthorized", clock_skew_sec: 37314 };
+    const clock = labels({ snapshot: snapshot({ daemon: { service: skewed } }) });
+    expect(clock).toContain("⚠ This computer's clock is wrong");
+    expect(clock).not.toContain("⚠ Can't reach the VodLabs service");
+    expect(clock).not.toContain("⚠ New streamers aren't being checked yet");
+    expect(routeOf("clock is wrong", { snapshot: snapshot({ daemon: { service: skewed } }) })).toBe("#/dashboard");
   });
 
   test("offers an update, and the install once it is ready", () => {

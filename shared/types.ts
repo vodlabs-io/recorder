@@ -126,6 +126,10 @@ export type ServiceState = {
   subscribe_error?: string;
   subscribe_retry_at?: string;
   rate_limited?: boolean;
+  // Set while the service refuses the daemon's calls because this machine's
+  // clock is that many seconds from its own: nothing can be added or checked
+  // until the clock is fixed. Cleared by the next call the service accepts.
+  clock_skew_sec?: number;
 };
 
 export type DaemonMeta = {

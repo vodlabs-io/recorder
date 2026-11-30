@@ -32,6 +32,11 @@ type serviceState struct {
 	SubscribeError   string    `json:"subscribe_error,omitempty"`
 	SubscribeRetryAt time.Time `json:"subscribe_retry_at,omitzero"`
 	RateLimited      bool      `json:"rate_limited,omitempty"`
+	// ClockSkewSec is set while the service refuses this daemon's signed
+	// calls because this machine's clock is that many seconds from its own.
+	// Nothing can be added or checked meanwhile. It clears on the next call
+	// the service accepts.
+	ClockSkewSec int64 `json:"clock_skew_sec,omitempty"`
 }
 
 // publishServiceState records whether the service can be reached.
@@ -43,6 +48,9 @@ type serviceState struct {
 //
 // Best effort: this exists to explain a failure, and must never become one.
 func (c *Client) publishServiceState(ctx context.Context, reachable bool, cause string) {
+	c.serviceStateMu.Lock()
+	defer c.serviceStateMu.Unlock()
+
 	now := time.Now().UTC()
 	since := now
 	if prev := c.serviceState.Load(); prev != nil && prev.Reachable == reachable {
@@ -55,6 +63,7 @@ func (c *Client) publishServiceState(ctx context.Context, reachable bool, cause 
 	st := serviceState{Reachable: reachable, Error: cause, Since: since, UpdatedAt: now}
 	if prev := c.serviceState.Load(); prev != nil {
 		st.SubscribeError, st.SubscribeRetryAt, st.RateLimited = prev.SubscribeError, prev.SubscribeRetryAt, prev.RateLimited
+		st.ClockSkewSec = prev.ClockSkewSec
 	}
 	c.storeServiceState(ctx, st)
 }
@@ -62,6 +71,9 @@ func (c *Client) publishServiceState(ctx context.Context, reachable bool, cause 
 // publishSubscribeState records the outcome of a subscribe: err nil clears a
 // previous failure, otherwise retryAt is when the daemon tries again.
 func (c *Client) publishSubscribeState(ctx context.Context, err error, retryAt time.Time) {
+	c.serviceStateMu.Lock()
+	defer c.serviceStateMu.Unlock()
+
 	st := serviceState{Reachable: true, Since: time.Now().UTC()}
 	if prev := c.serviceState.Load(); prev != nil {
 		st = *prev
@@ -81,7 +93,33 @@ func (c *Client) publishSubscribeState(ctx context.Context, err error, retryAt t
 	c.storeServiceState(ctx, st)
 }
 
-// storeServiceState keeps st as the current state and publishes it.
+// publishClockSkew records how far this machine's clock is from the service's
+// while the service refuses calls for it, or that it no longer does when skew
+// is 0. Only the clock field changes: whether the service is reachable is the
+// connection's verdict. The first state ever published starts out reachable,
+// since the service has just answered.
+func (c *Client) publishClockSkew(ctx context.Context, skew time.Duration) {
+	c.serviceStateMu.Lock()
+	defer c.serviceStateMu.Unlock()
+
+	secs := int64(skew.Round(time.Second) / time.Second)
+	now := time.Now().UTC()
+	st := serviceState{Reachable: true, Since: now}
+	if prev := c.serviceState.Load(); prev != nil {
+		if prev.ClockSkewSec == secs {
+			return
+		}
+		st = *prev
+	} else if secs == 0 {
+		return
+	}
+	st.ClockSkewSec = secs
+	st.UpdatedAt = now
+	c.storeServiceState(ctx, st)
+}
+
+// storeServiceState keeps st as the current state and publishes it. Callers
+// hold serviceStateMu, so two verdicts can't interleave their read and write.
 func (c *Client) storeServiceState(ctx context.Context, st serviceState) {
 	c.serviceState.Store(&st)
 

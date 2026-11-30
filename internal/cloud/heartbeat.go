@@ -23,6 +23,11 @@ const (
 	// until the next interval.
 	heartbeatRetryMin = 30 * time.Second
 	heartbeatRetryMax = 30 * time.Minute
+	// heartbeatClockRetry caps the wait while the service refuses this
+	// machine's clock. Setting the clock is the user's fix, and the next
+	// accepted heartbeat is what clears the app's warning, so it should come
+	// within a minute of the fix rather than after the full backoff.
+	heartbeatClockRetry = time.Minute
 	// clockSkewLimit is how far this machine's clock may stray from the
 	// service's before a signed request is refused for its timestamp.
 	clockSkewLimit = 30 * time.Second
@@ -70,6 +75,16 @@ func heartbeatFailureLevel(err error) slog.Level {
 	return slog.LevelError
 }
 
+// heartbeatRetryAfter is how long to wait before retrying a heartbeat that
+// failed with err, retry being the backoff reached so far.
+func heartbeatRetryAfter(err error, retry time.Duration) time.Duration {
+	var skewed *clockSkewError
+	if errors.As(err, &skewed) {
+		return min(retry, heartbeatClockRetry)
+	}
+	return retry
+}
+
 // heartbeatResponse is the heartbeat endpoint payload: version info plus the
 // current supported-platform list.
 type heartbeatResponse struct {
@@ -98,9 +113,9 @@ func (c *Client) handleHeartbeat(ctx context.Context) {
 				continue
 			}
 			if err := c.sendHeartbeat(ctx); err != nil {
+				next = heartbeatRetryAfter(err, retry)
 				log.Log(ctx, heartbeatFailureLevel(err), "Failed to send heartbeat",
-					"error", err, "retry_in", retry)
-				next = retry
+					"error", err, "retry_in", next)
 				retry = min(retry*2, heartbeatRetryMax)
 			} else {
 				retry = heartbeatRetryMin
@@ -145,10 +160,8 @@ func (c *Client) heartbeat(ctx context.Context) error {
 	defer resp.Body.Close()
 	c.noteResponse(ctx, resp)
 
-	if resp.StatusCode == http.StatusUnauthorized {
-		if skew := clockSkew(resp, time.Now()); skew > clockSkewLimit {
-			return fmt.Errorf("heartbeat failed: %w", &clockSkewError{skew: skew, status: resp.Status})
-		}
+	if skew := refusedForClock(resp, time.Now()); skew > 0 {
+		return fmt.Errorf("heartbeat failed: %w", &clockSkewError{skew: skew, status: resp.Status})
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)

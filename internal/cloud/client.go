@@ -113,7 +113,10 @@ type Client struct {
 	runCtx context.Context
 	// serviceState is the last reachability verdict published, so a repeat of
 	// the same one keeps the time it began. See publishServiceState.
-	serviceState atomic.Pointer[serviceState]
+	// serviceStateMu serialises the publishers, which each read the last
+	// verdict to carry its other fields forward.
+	serviceState   atomic.Pointer[serviceState]
+	serviceStateMu sync.Mutex
 	// lastUpstream holds what the last heartbeat reported, so a later 426 can
 	// say which version to move to.
 	lastUpstream      atomic.Pointer[version.Upstream]
