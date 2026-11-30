@@ -406,7 +406,10 @@ func (h *scrapeHandler) fetchDirect(msg *nats.Msg, scrapeReq scrapeRequest, pars
 	limitedReader := io.LimitReader(resp.Body, maxBodySize)
 	body, err := io.ReadAll(limitedReader)
 	if err != nil {
-		log.Error("Failed to read response", "error", err)
+		// Like a failed request: the connection to the site broke mid-reply,
+		// which is this network or the site, not a fault in the recorder. The
+		// backend gets the reason and retries.
+		log.Warn("Failed to read response", "host", parsedURL.Host, "error", err)
 		h.respondWithError(msg, fmt.Sprintf("failed to read response: %v", err))
 		return
 	}
