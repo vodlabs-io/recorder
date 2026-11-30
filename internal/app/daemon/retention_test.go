@@ -133,7 +133,16 @@ func TestApplyConfirmsThenCleanupDeletes(t *testing.T) {
 	if err != nil || !strings.Contains(string(b), "max_age = '30d'") && !strings.Contains(string(b), `max_age = "30d"`) {
 		t.Fatalf("config not written: %v\n%s", err, b)
 	}
-	page, err := a.RetentionHistory(ctx, retention.HistoryQuery{})
+	// The folder vanishes when it moves to the trash; the history lists the
+	// deletion only once the trash copy is erased, a moment later.
+	var page retention.HistoryPage
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		page, err = a.RetentionHistory(ctx, retention.HistoryQuery{})
+		if err != nil || page.Total != 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	if err != nil || page.Total != 1 || page.Deletions[0].Cause != retention.ReasonAge {
 		t.Fatalf("history = %+v, %v", page, err)
 	}
