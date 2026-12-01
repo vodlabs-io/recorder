@@ -85,6 +85,26 @@ test("ranks a playlist named only in a query below a real one", () => {
   expect(rank(hits).map((c) => c.url)).toEqual([real, beacon]);
 });
 
+// Euronews with JW Player: the CDN refuses the playlist, so only the player's
+// tracking pixels, which carry its address, are left.
+test("never takes a tracking pixel for a stream", () => {
+  const playlist = "https://cdn.example/live/en.m3u8?hdnea=exp=1";
+  const pixel = "https://prd.jwpltx.com/v1/jwplayer6/ping.gif?e=pa&mu=" + encodeURIComponent(playlist);
+  const error = "https://prd.jwpltx.com/v1/error/ping.gif?e=err&mu=" + encodeURIComponent(playlist);
+  const hits: Hit[] = [
+    { kind: "xhr", url: playlist, frame: page },
+    { kind: "resource", url: pixel, frame: page },
+    { kind: "resource", url: playlist, frame: page },
+    { kind: "response", url: playlist, frame: page, invalid: true },
+    { kind: "resource", url: error, frame: page },
+  ];
+  expect(rank(hits)).toEqual([]);
+  expect(isLiveEnough(hits)).toBe(false);
+  // A playlist named only in the query of an endpoint, not a file, is still kept.
+  const proxy = "https://cdn.example/play?file=live.m3u8";
+  expect(rank([{ kind: "fetch", url: proxy, frame: page }]).map((c) => c.url)).toEqual([proxy]);
+});
+
 describe("isLiveEnough", () => {
   test("waits for a sign the stream is live", () => {
     const once: Hit = { kind: "fetch", url: "https://cdn.example/live/index.m3u8", frame: page };
@@ -122,5 +142,26 @@ describe("scripts", () => {
   test("parse", () => {
     expect(() => new Function(SNIFFER)).not.toThrow();
     expect(() => new Function(NUDGE)).not.toThrow();
+  });
+
+  // Euronews: an app store badge ("Google Play") came before the player's button.
+  test("NUDGE clicks the play button, never a link to another page", () => {
+    const clicked: string[] = [];
+    const el = (id: string, className: string, href?: string) => ({
+      id,
+      className,
+      getAttribute: (n: string) => (n === "href" ? (href ?? null) : null),
+      getBoundingClientRect: () => ({ width: 100, height: 40 }),
+      closest: (sel: string) => (sel === "a[href]" && href !== undefined ? el(id, className, href) : null),
+      click: () => clicked.push(id),
+    });
+    const all = [
+      el("badge", "play-badge", "https://play.google.com/store/apps/details?id=x"),
+      el("store", "google-play"),
+      el("anchor", "jw-play", "#player"),
+    ];
+    const document = { querySelectorAll: (sel: string) => (sel === "video" ? [] : all) };
+    new Function("document", NUDGE)(document);
+    expect(clicked).toEqual(["anchor"]);
   });
 });

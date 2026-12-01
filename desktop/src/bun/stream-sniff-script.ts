@@ -2,7 +2,8 @@
 
 // SNIFFER is the sniffing view's preload. It runs in the main frame and ignores
 // a second run there. In the main frame it also reports the page's iframes, so
-// the host can open a player that lives in one (stream-sniff.ts).
+// the host can open a player that lives in one (stream-sniff.ts). It stops the
+// page from opening windows.
 export const SNIFFER = `(function () {
   if (window.__vlSniff) return; window.__vlSniff = true;
   var RX = /\\.m3u8|\\.flv|mpegurl/i;
@@ -89,6 +90,16 @@ export const SNIFFER = `(function () {
     } catch (e) {}
     return sa.apply(this, arguments);
   };
+  // The page may not open windows: WebView2 shows a pop-up as a window of its
+  // own, on screen.
+  try { window.open = function () { return null; }; } catch (e) {}
+  document.addEventListener("click", function (e) {
+    try {
+      var a = e.target && e.target.closest && e.target.closest("a[target]");
+      var t = a && (a.getAttribute("target") || "").toLowerCase();
+      if (t && t !== "_self" && t !== "_parent" && t !== "_top") e.preventDefault();
+    } catch (x) {}
+  }, true);
   try {
     new PerformanceObserver(function (l) {
       l.getEntries().forEach(function (e) { report("resource", e.name); });
@@ -135,16 +146,24 @@ export const SNIFFER = `(function () {
 })();`;
 
 // NUDGE plays the top document's videos and clicks the likeliest play button.
-// Run by the host, so it counts as the user's gesture.
+// Run by the host, so it counts as the user's gesture. It never clicks a link
+// to another page, such as an app store badge ("Google Play").
 export const NUDGE = `(function () {
   document.querySelectorAll("video").forEach(function (v) {
     try { v.muted = true; var p = v.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
   });
+  function leaves(e) {
+    var a = e.closest && e.closest("a[href]");
+    if (!a) return false;
+    var h = a.getAttribute("href") || "";
+    return !(h === "" || h.charAt(0) === "#" || /^javascript:/i.test(h));
+  }
   var c = [].slice.call(document.querySelectorAll("button,[role=button],div,span,a")).filter(function (e) {
     var s = ((e.getAttribute("aria-label") || "") + " " + (typeof e.className === "string" ? e.className : "") +
       " " + (e.id || "")).toLowerCase();
     var r = e.getBoundingClientRect();
-    return /play/.test(s) && !/playlist|player-?list|display|replay|playback-?rate/.test(s) && r.width > 20 && r.height > 20;
+    return /play/.test(s) && !/playlist|player-?list|display|replay|playback-?rate|google-?play|play-?store/.test(s) &&
+      r.width > 20 && r.height > 20 && !leaves(e);
   });
   if (c[0]) c[0].click();
 })();`;
