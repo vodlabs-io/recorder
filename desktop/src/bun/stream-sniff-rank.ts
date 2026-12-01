@@ -51,6 +51,10 @@ function namedInPath(u: URL): boolean {
   return p.includes(".m3u8") || p.includes(".flv") || p.includes("mpegurl");
 }
 
+// A path ending in one of these is a file that is never a stream: a tracking
+// pixel such as JW Player's ping.gif, a script, a stylesheet or a page.
+const NOT_MEDIA = /\.(gif|png|jpe?g|webp|avif|svg|ico|bmp|js|mjs|css|json|xml|html?|woff2?|txt)$/;
+
 type Seen = {
   url: string;
   format: "hls" | "flv";
@@ -80,6 +84,8 @@ function collect(hits: Hit[]): Map<string, Seen> {
     if (isAd(u.hostname)) return;
     const format = formatOf(h.url);
     if (!format) return;
+    const inPath = namedInPath(u);
+    if (!inPath && NOT_MEDIA.test(u.pathname.toLowerCase())) return;
     let s = seen.get(h.url);
     if (!s) {
       s = {
@@ -92,7 +98,7 @@ function collect(hits: Hit[]): Map<string, Seen> {
         master: false,
         ended: false,
         read: false,
-        inPath: namedInPath(u),
+        inPath,
       };
       seen.set(h.url, s);
     }
@@ -112,7 +118,8 @@ function collect(hits: Hit[]): Map<string, Seen> {
 // playlist the page keeps re-reading (a live media playlist), a master
 // playlist (which leaves the quality to choose), anything a player set as its
 // source or requested, then an address merely written in the page, and last
-// one whose format only a query parameter names.
+// one whose format only a query parameter names (unless its path is a file
+// that is never a stream: see NOT_MEDIA).
 function score(s: Seen): number {
   let n = s.inPath || s.read ? 0 : -100;
   if (s.kinds.has("playing")) n += 100;
