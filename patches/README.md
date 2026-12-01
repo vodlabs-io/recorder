@@ -4,7 +4,7 @@ Source patches we carry against third-party code, with the built artefacts they
 produce. Each one exists because a bug upstream blocks a feature here and the
 fix has not landed (or shipped) yet.
 
-## `electrobun-2.0.5-sdk.patch`
+## `electrobun-2.0.7-sdk.patch`
 
 Against Electrobun's TypeScript SDK as Hutch projects it into `.hutch/devkit`,
 which the main process is bundled from. The npm package carries no SDK, so
@@ -31,7 +31,7 @@ A standalone reproduction (a pthread calling a threadsafe JSCallback, no
 Electrobun) crashed 10 of 10 runs within a second on 1.3.14, and survived 10 of
 10 on 1.4.2 plus ten minutes under `BUN_JSC_collectContinuously=1`.
 
-Electrobun 2.0.5 bundles Bun 1.4.4 for `build.mainProcess: "bun"` apps, which
+Electrobun 2.0.7 bundles Bun 1.4.4 for `build.mainProcess: "bun"` apps, which
 has the fix, and reads 1.4's string-typed `cstring` callback arguments itself.
 
 ### What the patch changes
@@ -52,20 +52,17 @@ has the fix, and reads 1.4's string-typed `cstring` callback arguments itself.
    have it delete files in `~/Downloads`. `parseWebviewEventBridgeMessage` now
    also drops an event whose name is not one a preload emits.
 
-### A custom preload in every frame
+### Players in iframes
 
-On macOS the native side injects an app's custom `preload` into the main frame
-only (`forMainFrameOnly:true` in `updateCustomPreloadScript`), while Electrobun's
-own preload goes to every frame. The stream sniffer
-(`desktop/src/bun/stream-sniff.ts`) has to see embedded players, which are
-usually another site's iframe: measured on 30 live TV pages, main-frame-only
-sniffing found 25 streams and all-frames 30. `desktop/src/bun/all-frames-preload.ts`
-calls the native wrapper's `addPreloadScriptToWebView` directly, which injects
-into every frame, once the view's native webview exists. Windows already runs
-a custom preload in every frame. Linux's WebKitGTK wrapper injects both
-preloads into the top frame only, so iframe players stay out of reach there.
+The stream sniffer (`desktop/src/bun/stream-sniff.ts`) has to see embedded
+players, which are usually another site's iframe. On macOS and Linux,
+Electrobun installs custom preloads and the native bridge in the main frame
+only, so the sniffer cannot run inside an iframe there. When a page shows no
+live stream after a few seconds, the sniffer opens the iframe most likely to
+hold its player as the page instead (`pickFrame` in `stream-sniff-rank.ts`).
+Windows already runs a custom preload in every frame.
 
-## `electrobun-2.0.5-sdk-menu-data.patch`
+## `electrobun-2.0.7-sdk-menu-data.patch`
 
 Same SDK and same hook, in its own file because the hook leaves a patch already
 in the devkit alone, and re-cutting the one above would fail every devkit that
@@ -73,9 +70,9 @@ has its old form. `serializeMenuAction` stores an entry per menu item, data or
 not, and frees it only when that item is clicked, so every rebuild leaked one
 entry per item. The tray menu rebuilds every few seconds while recording.
 
-## `electrobun-2.0.5-win-cookie-api.patch`
+## `electrobun-2.0.7-win-cookie-api.patch`
 
-Against `blackboardsh/electrobun` at tag `v2.0.5`, file
+Against `blackboardsh/electrobun` at tag `v2.0.7`, file
 `package/src/native/win/nativeWrapper.cpp`. Makes the `Session` cookie API work
 on Windows.
 
@@ -196,12 +193,11 @@ the build rather than falling back. `ELECTROBUN_VERSION` beside each names the
 release it was built from; the native ABI changes between releases, so the hook also fails
 when that is not the release being built.
 
-The committed copies are `v2.0.5` builds, from
-`d06abc9edf0b4e55116129cabbfe17bf89e11791`:
+The committed copies are `v2.0.7` builds, from
+`ecf2f0ca8d273c49f51907b26d86178669a0ecec`, built by workflow run 46620774491:
 
-- x64: SHA-256 `045686cfb40c7a5566378b3bb95c2046797db222ef930cfb0005dbf05ac580d5`,
-  built by workflow run 40791385661.
-- arm64: SHA-256 `46dcb8370b98cc6929e361b2922db7b876f574d69dd6a1c902104bcc2b515f2b`, built by workflow run 41021555771.
+- x64: SHA-256 `8075e88b3002872702de1a18df2333c3261ec1f84e9625dbf85f6fe08285221e`.
+- arm64: SHA-256 `95a7ee159488f219f00c19dde88e06e7f1008d828abdb488470706d526b83555`.
 
 ### Rebuilding
 
@@ -220,10 +216,10 @@ Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`), CMake
 (`winget install Kitware.CMake`), Node.js (`winget install OpenJS.NodeJS.LTS`)
 and Hutch (`irm https://hutch.blackboard.sh/hutch/install.ps1 | iex`).
 
-    git clone --branch v2.0.5 --recurse-submodules ^
+    git clone --branch v2.0.7 --recurse-submodules ^
         https://github.com/blackboardsh/electrobun.git electrobun
     cd electrobun
-    git apply ..\recorder\patches\electrobun-2.0.5-win-cookie-api.patch
+    git apply ..\recorder\patches\electrobun-2.0.7-win-cookie-api.patch
     cd package
     hutch run install
     call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvarsall.bat" x64
@@ -238,9 +234,9 @@ checksum here so the artefact's origin stays traceable either way.
 When bumping electrobun, re-cut the patch against the new tag, rebuild, and
 update the checksum, commit hash and `ELECTROBUN_VERSION`.
 
-## `electrobun-2.0.5-linux-cookie-api.patch`
+## `electrobun-2.0.7-linux-cookie-api.patch`
 
-Against `blackboardsh/electrobun` at tag `v2.0.5`, file
+Against `blackboardsh/electrobun` at tag `v2.0.7`, file
 `package/src/native/linux/nativeWrapper.cpp`. Makes the `Session` cookie API
 work on Linux.
 
@@ -318,9 +314,9 @@ without it silently ships a sign-in flow that cannot finish.
 Electrobun's `postBuild` hook, which runs for dev builds too, and fails the
 build rather than falling back, or when
 `desktop/native/linux-x64/ELECTROBUN_VERSION` is not the release being built.
-The committed copy is the `v2.0.5` build (SHA-256
-`cf05bd85de0f1aae5c1226b38e57b28dbec1b0807aff5e92cf3a7bc5c0515c98`, from
-`d06abc9edf0b4e55116129cabbfe17bf89e11791`), built by workflow run 40791388358
+The committed copy is the `v2.0.7` build (SHA-256
+`2daf4d365969c0c99113337820a8fc8ff48dc280976546714814d6dc29e7b64e`, from
+`ecf2f0ca8d273c49f51907b26d86178669a0ecec`), built by workflow run 46620780177
 with the popup handler included.
 
 ### Rebuilding
@@ -331,19 +327,19 @@ tag, applies this patch, builds with Hutch on `ubuntu-24.04`, and uploads
 the artifact to `desktop/native/linux-x64/` and set `ELECTROBUN_VERSION`.
 
 The committed artefact should come from that workflow rather than a local build,
-so its glibc baseline (2.38) matches upstream's own 2.0.5 Linux libraries.
+so its glibc baseline (2.38) matches upstream's own 2.0.7 Linux libraries.
 
 **Iterating on the patch locally** is much faster than a CI round trip, and only
 needs headers — the GTK-only wrapper compiles against CEF but does not link it,
 so there is no need for electrobun's full vendoring (Hutch, a zig toolchain and
-the CEF binary distribution). The CEF and dawn versions below are 2.0.5's
+the CEF binary distribution). The CEF and dawn versions below are 2.0.7's
 (`package/src/shared/cef-version.ts`, `package/src/shared/build-dependencies.ts`):
 
     sudo apt install build-essential cmake pkg-config libgtk-3-dev \
         libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
         libx11-dev libxext-dev
 
-    git clone --depth 1 --branch v2.0.5 \
+    git clone --depth 1 --branch v2.0.7 \
         https://github.com/blackboardsh/electrobun.git src
     cd src/package
     # CEF headers only (~4MB of a ~150MB stream), and the dawn headers
