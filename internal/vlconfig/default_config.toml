@@ -33,6 +33,10 @@ variant = "best"
 #   {year} {month} {day} {hour} {minute} {second}  (local, zero-padded)
 #   {utc_offset} -> ±0700           {timestamp} -> Unix epoch seconds (UTC)
 # Unrecognized placeholders are left in the path verbatim.
+# Every recording gets a folder of its own: a layout without {session_id},
+# {datetime}, {timestamp} or a date and time to the second (such as
+# "{platform}/{username}") gets the start {datetime} added to its last
+# folder's name (alice_2026-01-02_15-04-05-0700).
 # Override per streamer with an output_template rule in streamers.toml.
 output_template = "{platform}/{username}/{datetime}"
 # Maximum raw recording size per VOD file (e.g. "2GB", "500MB").

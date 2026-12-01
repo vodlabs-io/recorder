@@ -39,12 +39,17 @@ func (w *worker) initSession(str streamer.StreamerState) error {
 	w.SessionID = sessionID
 	w.output.SessionID = sessionID
 
-	// Build the session output directory from the template, relative to DownloadDir.
+	// Build the session output directory from the template, relative to
+	// DownloadDir, as a folder of this session's own.
+	now := time.Now()
 	if w.output.BaseOutDir == "" {
-		rel := renderOutputDir(w.config.OutputTemplate, platform, username, sessionID, time.Now())
-		w.output.BaseOutDir = filepath.Join(w.config.DownloadDir, rel)
+		dir, err := sessionDir(w.config.DownloadDir, w.config.OutputTemplate, platform, username, sessionID, now)
+		if err != nil {
+			return fmt.Errorf("failed to create output directory: %w", err)
+		}
+		w.output.BaseOutDir = dir
 	}
-	w.started = time.Now()
+	w.started = now
 	return w.openSession(false)
 }
 
@@ -65,7 +70,7 @@ func (w *worker) openLog() error {
 		return fmt.Errorf("failed to create output directory: %w", err)
 	}
 
-	logFilePath := filepath.Join(w.output.BaseOutDir, "session.log")
+	logFilePath := filepath.Join(w.output.BaseOutDir, sessionLogName)
 	file, err := os.OpenFile(logFilePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		return fmt.Errorf("failed to open session log file: %w", err)

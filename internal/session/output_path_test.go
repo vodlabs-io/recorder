@@ -1,6 +1,8 @@
 package session
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -60,4 +62,175 @@ func TestRenderOutputDir(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Issue 144: a template that cannot tell sessions apart made every session of
+// a Streamer record into one folder, and each overwrote the last one's videos.
+func TestSessionDirGivesEverySessionItsOwnFolder(t *testing.T) {
+	zone := time.FixedZone("-0800", -8*60*60)
+	first := time.Date(2026, 11, 30, 20, 15, 0, 0, zone)
+	later := first.Add(3 * time.Hour)
+
+	tests := []struct {
+		name  string
+		tmpl  string
+		want1 string // first session's folder, relative to the download folder
+		want2 string // a later session of the same Streamer
+	}{
+		{
+			name:  "default template is used as it is",
+			tmpl:  "",
+			want1: "tiktok/alice/2026-11-30_20-15-00-0800",
+			want2: "tiktok/alice/2026-11-30_23-15-00-0800",
+		},
+		{
+			name:  "a session ID is enough",
+			tmpl:  "{platform}/{username}/{session_id}",
+			want1: "tiktok/alice/S1",
+			want2: "tiktok/alice/S2",
+		},
+		{
+			name:  "date and time to the second is enough",
+			tmpl:  "{year}/{month}/{day}/{username}-{hour}{minute}{second}",
+			want1: "2026/11/30/alice-201500",
+			want2: "2026/11/30/alice-231500",
+		},
+		{
+			name:  "a folder per Streamer gets the start time in its name",
+			tmpl:  "{platform}/{username}",
+			want1: "tiktok/alice_2026-11-30_20-15-00-0800",
+			want2: "tiktok/alice_2026-11-30_23-15-00-0800",
+		},
+		{
+			name:  "a folder per day gets the start time in its name",
+			tmpl:  "{platform}/{username}/{date}",
+			want1: "tiktok/alice/2026-11-30_2026-11-30_20-15-00-0800",
+			want2: "tiktok/alice/2026-11-30_2026-11-30_23-15-00-0800",
+		},
+		{
+			name:  "the download folder itself",
+			tmpl:  ".",
+			want1: "2026-11-30_20-15-00-0800",
+			want2: "2026-11-30_23-15-00-0800",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir1, err := sessionDir(root, tt.tmpl, "tiktok", "alice", "S1", first)
+			if err != nil {
+				t.Fatalf("first sessionDir: %v", err)
+			}
+			wantDir(t, root, dir1, tt.want1)
+			// The first session records and produces its video.
+			writeFile(t, filepath.Join(dir1, "vod.mp4"), "first")
+
+			dir2, err := sessionDir(root, tt.tmpl, "tiktok", "alice", "S2", later)
+			if err != nil {
+				t.Fatalf("second sessionDir: %v", err)
+			}
+			wantDir(t, root, dir2, tt.want2)
+			writeFile(t, filepath.Join(dir2, "vod.mp4"), "second")
+			if got := readFile(t, filepath.Join(dir1, "vod.mp4")); got != "first" {
+				t.Errorf("first session's vod.mp4 = %q, want it untouched", got)
+			}
+		})
+	}
+}
+
+// Two Streamers starting in the same second under a template without the
+// Streamer in it would have recorded into one folder at once.
+func TestSessionDirNeverJoinsAnExistingFolder(t *testing.T) {
+	now := time.Date(2026, 11, 30, 20, 15, 0, 0, time.FixedZone("-0800", -8*60*60))
+
+	for tmpl, want := range map[string]string{
+		"{platform}":            "tiktok_2026-11-30_20-15-00-0800",
+		"{platform}/{datetime}": "tiktok/2026-11-30_20-15-00-0800",
+	} {
+		t.Run(tmpl, func(t *testing.T) {
+			root := t.TempDir()
+			alice, err := sessionDir(root, tmpl, "tiktok", "alice", "S1", now)
+			if err != nil {
+				t.Fatalf("alice: %v", err)
+			}
+			bob, err := sessionDir(root, tmpl, "tiktok", "bob", "S2", now)
+			if err != nil {
+				t.Fatalf("bob: %v", err)
+			}
+			wantDir(t, root, alice, want)
+			wantDir(t, root, bob, want+"_S2")
+		})
+	}
+}
+
+// A folder per Streamer that a recorder before this fix recorded straight into
+// is left alone, and the new session is not put inside it either: the VOD
+// Archive would list and delete that folder as one VOD, the new one with it.
+func TestSessionDirLeavesAnOlderSharedFolderAlone(t *testing.T) {
+	root := t.TempDir()
+	older := filepath.Join(root, "tiktok", "alice")
+	writeFile(t, filepath.Join(older, "vod.mp4"), "older")
+
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.FixedZone("-0800", -8*60*60))
+	dir, err := sessionDir(root, "{platform}/{username}", "tiktok", "alice", "S1", now)
+	if err != nil {
+		t.Fatalf("sessionDir: %v", err)
+	}
+	wantDir(t, root, dir, "tiktok/alice_2026-12-01_09-00-00-0800")
+	if got := readFile(t, filepath.Join(older, "vod.mp4")); got != "older" {
+		t.Errorf("older vod.mp4 = %q, want it untouched", got)
+	}
+	if entries, _ := os.ReadDir(older); len(entries) != 1 {
+		t.Errorf("older folder holds %d entries, want only its own vod.mp4", len(entries))
+	}
+}
+
+func TestNamesSessionsApart(t *testing.T) {
+	for tmpl, want := range map[string]bool{
+		vlconfig.DefaultOutputTemplate:                true,
+		"{session_id}":                                true,
+		"{platform}/{timestamp}":                      true,
+		"{date}/{username}_{time}":                    true,
+		"{year}-{month}-{day}_{hour}{minute}{second}": true,
+		"{platform}/{username}":                       false,
+		"{platform}":                                  false,
+		"{username}/{date}":                           false,
+		"{year}/{month}/{day}/{username}":             false,
+		"{username}/{time}":                           false,
+		"{date}_{hour}-{minute}":                      false,
+		"":                                            false,
+	} {
+		if got := namesSessionsApart(tmpl); got != want {
+			t.Errorf("namesSessionsApart(%q) = %v, want %v", tmpl, got, want)
+		}
+	}
+}
+
+func wantDir(t *testing.T, root, got, wantRel string) {
+	t.Helper()
+	if want := filepath.Join(root, filepath.FromSlash(wantRel)); got != want {
+		t.Errorf("session folder = %q, want %q", got, want)
+	}
+	if info, err := os.Stat(got); err != nil || !info.IsDir() {
+		t.Errorf("session folder %q was not created: %v", got, err)
+	}
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
