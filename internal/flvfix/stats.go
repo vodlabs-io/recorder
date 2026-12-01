@@ -28,6 +28,7 @@ type Stats struct {
 	jitterClamps     int64 // small backward video jitter clamped monotonic
 	tsSnapped        int64 // video timestamps moved onto the output grid
 	ctsRepaired      int64 // implausible video composition times replaced
+	paramSetIDTags   int64 // video tags whose H.264 parameter-set ids were renumbered
 
 	configChanges      int64 // codec config changes (each rotates the output)
 	truncatedTailBytes int64 // partial trailing unit dropped at end of input
@@ -58,6 +59,7 @@ func (st Stats) Since(base Stats) Stats {
 		negativeTsTags:     st.negativeTsTags - base.negativeTsTags,
 		jitterClamps:       st.jitterClamps - base.jitterClamps,
 		tsSnapped:          st.tsSnapped - base.tsSnapped,
+		paramSetIDTags:     st.paramSetIDTags - base.paramSetIDTags,
 		ctsRepaired:        st.ctsRepaired - base.ctsRepaired,
 		configChanges:      st.configChanges - base.configChanges,
 		truncatedTailBytes: st.truncatedTailBytes - base.truncatedTailBytes,
@@ -88,6 +90,7 @@ func (st Stats) Attrs() []any {
 		"jitter_clamps", st.jitterClamps,
 		"ts_snapped", st.tsSnapped,
 		"cts_repaired", st.ctsRepaired,
+		"param_set_id_tags", st.paramSetIDTags,
 		"config_changes", st.configChanges,
 		"truncated_tail_bytes", st.truncatedTailBytes,
 	}

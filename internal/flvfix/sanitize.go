@@ -136,6 +136,9 @@ type Sanitizer struct {
 	audioCfgID, audioCfgTag []byte
 	videoCfgEmitted         bool
 	audioCfgEmitted         bool
+	// videoNALLen is the active AVC config's NAL length-field size when its
+	// parameter-set ids are renumbered (see canonicalAVCConfig), else 0.
+	videoNALLen int
 
 	scriptSeen   bool
 	mediaEmitted bool
@@ -188,7 +191,8 @@ func New(out io.Writer, logger *slog.Logger, opts Options) *Sanitizer {
 }
 
 // ConfigKey returns a stable opaque key identifying the codec configuration
-// of the content emitted to the current output (level-insensitive for AVC).
+// of the content emitted to the current output (level-insensitive for AVC, and
+// parameter-set-id-insensitive for CAVLC AVC).
 // Empty until a configuration is known. Outputs with equal keys are
 // stream-copy compatible and may be concatenated.
 func (s *Sanitizer) ConfigKey() string {
@@ -630,11 +634,20 @@ func (s *Sanitizer) handleTag(full []byte) (consumed bool, err error) {
 
 // onConfig handles a sequence-header tag: adopt it (first of its stream),
 // drop it (identical re-send), or trigger an output rotation (real change).
+// An eligible AVC config is adopted and compared with its parameter-set ids
+// renumbered to 0 (see canonicalAVCConfig).
 // Emission is deferred to the stream's first media tag so an output never
 // carries a config that no media used.
 func (s *Sanitizer) onConfig(tag, payload []byte, video bool) (consumed bool, err error) {
 	var id []byte
+	nalLen := 0
 	if video {
+		if c, n, ok := canonicalAVCConfig(payload); ok {
+			if !bytes.Equal(c, payload) {
+				tag = withPayload(tag, c)
+			}
+			payload, nalLen = c, n
+		}
 		id = videoConfigIdentity(payload)
 	} else {
 		id = bytes.Clone(payload)
@@ -666,6 +679,7 @@ func (s *Sanitizer) onConfig(tag, payload []byte, video bool) (consumed bool, er
 	stored := bytes.Clone(tag)
 	if video {
 		s.videoCfgID, s.videoCfgTag = id, stored
+		s.videoNALLen = nalLen
 		s.videoCfgEmitted = false
 		s.videoNeedKeyframe = true
 	} else {
@@ -820,6 +834,13 @@ func (s *Sanitizer) onMedia(full []byte, stream int, keyframe bool) error {
 		s.audioCfgEmitted = true
 	}
 
+	if stream == streamVideo && s.videoNALLen > 0 {
+		if p := canonicalAVCFrame(tag[tagHeaderLen:], s.videoNALLen); p != nil {
+			s.stats.paramSetIDTags++
+			tag = withPayload(tag, p)
+			full = binary.BigEndian.AppendUint32(tag, uint32(len(tag)))
+		}
+	}
 	if err := s.emitTag(full, out); err != nil {
 		return err
 	}
@@ -875,6 +896,15 @@ func (s *Sanitizer) emitTag(full []byte, out int64) error {
 	}
 	s.stats.tagsOut++
 	return nil
+}
+
+// withPayload returns a copy of tag (header+payload) carrying payload instead.
+func withPayload(tag, payload []byte) []byte {
+	b := make([]byte, tagHeaderLen, tagHeaderLen+len(payload)+prevSizeLen)
+	copy(b, tag[:tagHeaderLen])
+	n := len(payload)
+	b[1], b[2], b[3] = byte(n>>16), byte(n>>8), byte(n)
+	return append(b, payload...)
 }
 
 // emitStoredTag emits a retained config tag (header+payload) at timestamp out,
