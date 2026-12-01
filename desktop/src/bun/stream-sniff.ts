@@ -6,12 +6,16 @@
 // the browser's network panel. Most such pages build their player in
 // JavaScript, so the stream's address appears nowhere in the HTML.
 //
-// A script injected at document start into every frame (embedded players are
-// usually another site's iframe) watches fetch, XHR, media element sources and
-// the page's resource timing, nudges paused videos to play, and posts what it
-// sees over Electrobun's event bridge. WebKit plays HLS natively, so there the
-// playlist never passes through fetch; the media element hooks are what catch
-// it.
+// A script injected at document start watches fetch, XHR, media element
+// sources and the page's resource timing, nudges paused videos to play, and
+// posts what it sees over Electrobun's event bridge. WebKit plays HLS natively,
+// so there the playlist never passes through fetch; the media element hooks are
+// what catch it.
+//
+// Embedded players are usually another site's iframe. Windows runs the script
+// in every frame. macOS and Linux run it in the main frame only, so when the
+// page shows no live stream after a few seconds, the sniff opens the iframe
+// most likely to hold its player as the page instead.
 //
 // PRIVACY: the page loads in an in-memory partition of its own, wiped before
 // every sniff, never in a platform login partition. Only stream addresses, the
@@ -36,9 +40,8 @@ import { dirname, join, resolve } from "node:path";
 import { BrowserWindow, BrowserView, Screen, Session } from "electrobun/main";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import { PLATFORM_BROWSERSNIFF_SUBJECT } from "../../../shared/daemon/subjects";
-import { addAllFramesPreload } from "./all-frames-preload";
 import { createPartitionedWindow } from "./partitioned-window";
-import { type Candidate, type Hit, isLiveEnough, rank } from "./stream-sniff-rank";
+import { type Candidate, type Hit, isLiveEnough, pickFrame, rank } from "./stream-sniff-rank";
 import { NUDGE, SNIFFER } from "./stream-sniff-script";
 import { MUTE_MEDIA, muteWebview } from "./webview-mute";
 
@@ -60,15 +63,22 @@ const SETTLE_MS = 2_000;
 const FIRST_NUDGE_MS = 2_500;
 // Cap on hits kept per sniff, against a page that floods the bridge.
 const MAX_HITS = 400;
+// Where the script cannot reach iframes: when to open the page's player iframe
+// if no live stream has turned up, how many frames deep to go, and the least
+// watch time left worth spending on one.
+const FOLLOW_FRAMES = process.platform !== "win32";
+const FOLLOW_AFTER_MS = 5_000;
+const MAX_FOLLOWS = 2;
+const MIN_FOLLOW_MS = 4_000;
 // How long the window outlives its last sniff. An add's preflight and its
 // first check arrive within seconds of each other; nothing else needs it.
 const IDLE_CLOSE_MS = 60_000;
 
-// The sniff in progress, fed by the view's host-message handler.
-type Watch = { hits: Hit[]; title: string; changed: () => void; aborted: string };
+// The sniff in progress, fed by the view's host-message handler. frames maps
+// the current page's iframes to their on-screen area.
+type Watch = { hits: Hit[]; frames: Map<string, number>; title: string; changed: () => void; aborted: string };
 
-// ready settles once SNIFFER reaches every frame the view loads next.
-type SniffContext = { win: BrowserWindow; view: BrowserView; watch: Watch | null; ready: Promise<unknown> };
+type SniffContext = { win: BrowserWindow; view: BrowserView; watch: Watch | null };
 
 let ctx: SniffContext | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -113,7 +123,7 @@ function context(): SniffContext {
   win.setPosition(frame.x, frame.y);
   win.showInactive();
   muteWebview(view);
-  const c: SniffContext = { win, view, watch: null, ready: addAllFramesPreload(view, SNIFFER) };
+  const c: SniffContext = { win, view, watch: null };
   const onDownload = (e: unknown) => {
     const path = (e as { data?: { detail?: unknown } })?.data?.detail;
     const file = typeof path === "string" ? safeParse(path)?.path : (path as { path?: string })?.path;
@@ -131,13 +141,19 @@ function context(): SniffContext {
   }
   (view.on as (name: string, handler: (e: unknown) => void) => void)("host-message", (e) => {
     const detail = (e as { data?: { detail?: unknown } })?.data?.detail as
-      | { vlSniff?: number; hit?: Hit & { title?: string } }
+      | { vlSniff?: number; hit?: Hit & { title?: string; area?: number } }
       | undefined;
     const w = c.watch;
     if (!w || !detail?.vlSniff || !detail.hit) return;
     const hit = detail.hit;
     if (hit.kind === "title") {
-      w.title = String(hit.title ?? "").slice(0, 300);
+      // The first page's title, not that of a player frame opened after it.
+      if (!w.title) w.title = String(hit.title ?? "").slice(0, 300);
+      return;
+    }
+    if (hit.kind === "iframe") {
+      const area = Number(hit.area);
+      if (typeof hit.url === "string" && Number.isFinite(area) && w.frames.size < 50) w.frames.set(hit.url, area);
       return;
     }
     if (typeof hit.url !== "string" || w.hits.length >= MAX_HITS) return;
@@ -172,6 +188,14 @@ function closeWhenIdle(): void {
       /* already gone */
     }
   }, IDLE_CLOSE_MS);
+}
+
+function safeHost(u: string): string {
+  try {
+    return new URL(u).host;
+  } catch {
+    return "?";
+  }
 }
 
 function safeParse(s: string): { path?: string } | null {
@@ -226,12 +250,12 @@ async function sniff(req: SniffRequest): Promise<SniffResponse> {
     /* a fresh partition has nothing to clear */
   }
 
-  await c.ready;
   const start = Date.now();
   let liveAt = 0;
   let wake: () => void = () => {};
   const watch: Watch = {
     hits: [],
+    frames: new Map(),
     title: "",
     aborted: "",
     changed: () => {
@@ -245,14 +269,41 @@ async function sniff(req: SniffRequest): Promise<SniffResponse> {
   console.log(`[stream-sniff] sniffing host=${page.host}`);
   try {
     c.view.loadURL(page.href);
+    // Each page loaded, the first and any player frame opened after it, gets
+    // its own nudges.
+    let pageStart = start;
     let nudged = 0;
-    const halfway = budget / 2;
+    const opened = new Set([page.href]);
     for (;;) {
-      const elapsed = Date.now() - start;
+      const now = Date.now();
+      const elapsed = now - start;
+      const onPage = now - pageStart;
       if (watch.aborted) break;
-      if (liveAt && Date.now() - liveAt >= SETTLE_MS) break;
+      if (liveAt && now - liveAt >= SETTLE_MS) break;
       if (elapsed >= budget) break;
-      if ((nudged === 0 && elapsed >= FIRST_NUDGE_MS) || (nudged === 1 && elapsed >= halfway && !liveAt)) {
+      if (
+        FOLLOW_FRAMES &&
+        !liveAt &&
+        onPage >= FOLLOW_AFTER_MS &&
+        opened.size <= MAX_FOLLOWS &&
+        budget - elapsed >= MIN_FOLLOW_MS
+      ) {
+        const frame = pickFrame([...watch.frames].map(([url, area]) => ({ url, area })), opened);
+        if (frame) {
+          // Take the page's title and any addresses in its HTML first.
+          c.view.executeJavascript("window.__vlSniffFinal && window.__vlSniffFinal()");
+          await sleep(300);
+          console.log(`[stream-sniff] opening the player frame host=${safeHost(frame)}`);
+          opened.add(frame);
+          watch.frames.clear();
+          c.view.loadURL(frame);
+          pageStart = Date.now();
+          nudged = 0;
+          continue;
+        }
+      }
+      const halfway = (budget - (pageStart - start)) / 2;
+      if ((nudged === 0 && onPage >= FIRST_NUDGE_MS) || (nudged === 1 && onPage >= halfway && !liveAt)) {
         nudged++;
         c.view.executeJavascript(NUDGE);
       }

@@ -144,3 +144,37 @@ export function isLiveEnough(hits: Hit[]): boolean {
   }
   return false;
 }
+
+// A Frame is an iframe the page's main document holds, with its on-screen area
+// in CSS pixels.
+export type Frame = { url: string; area: number };
+
+// The smallest iframe taken for a player: a 16:9 frame 320 wide.
+const MIN_PLAYER_AREA = 320 * 180;
+// Words in an iframe's address that name a player.
+const PLAYER_WORDS = /player|embed|live|stream|video|watch|channel|tv/i;
+
+// pickFrame returns the iframe most likely to hold the page's player, or null
+// when none looks like one: the largest frame large enough to be a player,
+// favouring one whose address names a player. Ad frames and frames already
+// opened are skipped.
+export function pickFrame(frames: Frame[], opened: ReadonlySet<string>): string | null {
+  let best: Frame | null = null;
+  let bestScore = 0;
+  for (const f of frames) {
+    if (opened.has(f.url) || f.area < MIN_PLAYER_AREA) continue;
+    let host: string;
+    try {
+      host = new URL(f.url).hostname;
+    } catch {
+      continue;
+    }
+    if (isAd(host)) continue;
+    const score = f.area * (PLAYER_WORDS.test(f.url) ? 4 : 1);
+    if (score > bestScore) {
+      best = f;
+      bestScore = score;
+    }
+  }
+  return best?.url ?? null;
+}

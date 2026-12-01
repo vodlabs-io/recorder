@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isLiveEnough, rank, type Hit } from "./stream-sniff-rank";
+import { isLiveEnough, pickFrame, rank, type Hit } from "./stream-sniff-rank";
 import { NUDGE, SNIFFER } from "./stream-sniff-script";
 
 const page = "https://www.news.example/live";
@@ -94,6 +94,27 @@ describe("isLiveEnough", () => {
     expect(isLiveEnough([once, read, once])).toBe(true);
     expect(isLiveEnough([{ kind: "playing", url: once.url, frame: page }])).toBe(true);
     expect(isLiveEnough([{ kind: "fetch", url: "https://pull.example/a.flv", frame: page }])).toBe(true);
+  });
+});
+
+describe("pickFrame", () => {
+  test("takes the largest player-sized frame, favouring a player address", () => {
+    const frames = [
+      { url: "https://news.example/sidebar.html", area: 960 * 540 },
+      { url: "https://geo.dailymotion.com/player/x1.html?video=x2", area: 640 * 360 },
+      { url: "https://widgets.example/chat", area: 300 * 600 },
+    ];
+    expect(pickFrame(frames, new Set())).toBe("https://geo.dailymotion.com/player/x1.html?video=x2");
+  });
+
+  test("skips small frames, ad frames and frames already opened", () => {
+    const opened = new Set(["https://player.example/embed/1"]);
+    const frames = [
+      { url: "https://player.example/embed/1", area: 1280 * 720 },
+      { url: "https://tpc.googlesyndication.com/safeframe/1.html", area: 970 * 250 },
+      { url: "https://px.example/live-pixel", area: 1 },
+    ];
+    expect(pickFrame(frames, opened)).toBeNull();
   });
 });
 

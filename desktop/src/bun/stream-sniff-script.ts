@@ -1,8 +1,8 @@
 // The scripts the stream sniffer (stream-sniff.ts) runs inside the page.
 
-// SNIFFER is the preload injected into every frame of the sniffing view (see
-// all-frames-preload.ts). It may run twice in the main frame and ignores the
-// second run.
+// SNIFFER is the sniffing view's preload. It runs in the main frame and ignores
+// a second run there. In the main frame it also reports the page's iframes, so
+// the host can open a player that lives in one (stream-sniff.ts).
 export const SNIFFER = `(function () {
   if (window.__vlSniff) return; window.__vlSniff = true;
   var RX = /\\.m3u8|\\.flv|mpegurl/i;
@@ -94,7 +94,23 @@ export const SNIFFER = `(function () {
       l.getEntries().forEach(function (e) { report("resource", e.name); });
     }).observe({ type: "resource", buffered: true });
   } catch (e) {}
+  var frames = {};
+  function scanFrames() {
+    var fs = document.querySelectorAll("iframe");
+    for (var i = 0; i < fs.length && i < 50; i++) {
+      try {
+        var abs = new URL(fs[i].getAttribute("src") || "", location.href).href;
+        if (!/^https?:/i.test(abs)) continue;
+        var r = fs[i].getBoundingClientRect();
+        var area = Math.round(Math.max(0, r.width) * Math.max(0, r.height));
+        if (frames[abs] !== undefined && frames[abs] >= area) continue;
+        frames[abs] = area;
+        post({ kind: "iframe", url: abs, area: area });
+      } catch (e) {}
+    }
+  }
   function scan(final) {
+    if (window === window.top) scanFrames();
     var els = document.querySelectorAll("video,audio,source");
     for (var i = 0; i < els.length; i++) {
       var v = els[i];
