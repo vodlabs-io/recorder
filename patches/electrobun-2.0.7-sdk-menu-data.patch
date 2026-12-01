@@ -1,4 +1,5 @@
 diff --git a/sdks/main/proc/native.ts b/sdks/main/proc/native.ts
+index a8496bec..c98a127c 100644
 --- a/sdks/main/proc/native.ts
 +++ b/sdks/main/proc/native.ts
 @@ -34,6 +34,9 @@ function clearMenuData(id: string): void {

@@ -1,5 +1,5 @@
 diff --git a/sdks/main/events/eventEmitter.ts b/sdks/main/events/eventEmitter.ts
-index 8499d05..9f4678c 100644
+index 8499d05e..9f4678c6 100644
 --- a/sdks/main/events/eventEmitter.ts
 +++ b/sdks/main/events/eventEmitter.ts
 @@ -13,14 +13,21 @@ class ElectrobunEventEmitter extends EventEmitter {
@@ -29,7 +29,7 @@ index 8499d05..9f4678c 100644
  	}
  
 diff --git a/sdks/main/proc/eventBridge.ts b/sdks/main/proc/eventBridge.ts
-index 1602c4c..eb7074e 100644
+index 1602c4c5..eb7074e1 100644
 --- a/sdks/main/proc/eventBridge.ts
 +++ b/sdks/main/proc/eventBridge.ts
 @@ -6,6 +6,16 @@ export type WebviewEventBridgeMessage = {

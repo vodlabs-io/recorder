@@ -1,8 +1,8 @@
 diff --git a/package/src/native/linux/nativeWrapper.cpp b/package/src/native/linux/nativeWrapper.cpp
-index 3ed4aa3e..55a1212e 100644
+index 0758ca4e..52473783 100644
 --- a/package/src/native/linux/nativeWrapper.cpp
 +++ b/package/src/native/linux/nativeWrapper.cpp
-@@ -2823,6 +2823,9 @@ public:
+@@ -2907,6 +2907,9 @@ public:
      virtual void evaluateJavaScriptWithNoCompletion(const char* jsString) = 0;
      virtual void callAsyncJavascript(const char* messageId, const char* jsString, uint32_t webviewId, uint32_t hostWebviewId, void* completionHandler) = 0;
      virtual void addPreloadScriptToWebView(const char* jsString) = 0;
@@ -12,7 +12,7 @@ index 3ed4aa3e..55a1212e 100644
      virtual void updateCustomPreloadScript(const char* jsString) = 0;
      virtual void resize(const GdkRectangle& frame, const char* masksJson) = 0;
      virtual void resizeLogical(const LogicalRect& frame, const char* masksJson) {
-@@ -3045,6 +3048,8 @@ public:
+@@ -3130,6 +3133,8 @@ public:
      bool partitionContextReleased = false;
      bool isTransparent = false;
      bool isHidden = false;
@@ -21,7 +21,7 @@ index 3ed4aa3e..55a1212e 100644
      
      // Navigation state tracking
      bool lastNavigationWasBlocked = false;
-@@ -3245,6 +3250,9 @@ public:
+@@ -3318,6 +3323,9 @@ public:
          // Handle file chooser requests for <input type="file">
          g_signal_connect(webview, "run-file-chooser", G_CALLBACK(onRunFileChooser), this);
  
@@ -31,7 +31,7 @@ index 3ed4aa3e..55a1212e 100644
          // Handle downloads
          WebKitWebContext* defaultContext = webkit_web_view_get_context(WEBKIT_WEB_VIEW(webview));
          if (defaultContext) {
-@@ -3729,6 +3737,60 @@ public:
+@@ -3783,6 +3791,60 @@ public:
          return FALSE;
      }
      
@@ -92,7 +92,7 @@ index 3ed4aa3e..55a1212e 100644
      static void onLoadChanged(WebKitWebView* webview, WebKitLoadEvent event, gpointer user_data) {
          WebKitWebViewImpl* impl = static_cast<WebKitWebViewImpl*>(user_data);
          if (impl->eventHandler) {
-@@ -9923,6 +9985,14 @@ ELECTROBUN_EXPORT void stopWindowMove() {
+@@ -10921,6 +10983,14 @@ ELECTROBUN_EXPORT void stopWindowMove() {
    fflush(stdout);
  }
  
@@ -107,7 +107,7 @@ index 3ed4aa3e..55a1212e 100644
  ELECTROBUN_EXPORT void addPreloadScriptToWebView(AbstractView* abstractView, const char* scriptContent, bool forMainFrameOnly) {
      if (abstractView) {
          dispatch_sync_main_void([&]() {
-@@ -12527,63 +12597,49 @@ ELECTROBUN_EXPORT uint64_t getMouseButtons() {
+@@ -13525,63 +13595,49 @@ ELECTROBUN_EXPORT uint64_t getMouseButtons() {
   * =============================================================================
   */
  
@@ -204,7 +204,7 @@ index 3ed4aa3e..55a1212e 100644
  }
  
  
-@@ -12594,29 +12650,76 @@ struct CookieCallbackData {
+@@ -13592,29 +13648,76 @@ struct CookieCallbackData {
      GMainLoop* loop;
  };
  
@@ -276,12 +276,12 @@ index 3ed4aa3e..55a1212e 100644
 +            const char* name = soup_cookie_get_name(cookie) ?: "";
 +            const char* domain = soup_cookie_get_domain(cookie) ?: "";
 +            const char* path = soup_cookie_get_path(cookie) ?: "";
- 
++
 +            std::string key = std::string(name) + "\n" + domain + "\n" + path;
 +            if (!data->seen->insert(key).second) {
 +                continue;
 +            }
-+
+ 
 +            std::ostringstream json;
              json << "{";
 -            json << "\"name\":\"" << (soup_cookie_get_name(cookie) ?: "") << "\",";
@@ -295,7 +295,7 @@ index 3ed4aa3e..55a1212e 100644
              json << "\"secure\":" << (soup_cookie_get_secure(cookie) ? "true" : "false") << ",";
              json << "\"httpOnly\":" << (soup_cookie_get_http_only(cookie) ? "true" : "false");
  
-@@ -12626,25 +12729,143 @@ static void onGetCookiesFinished(GObject* source, GAsyncResult* result, gpointer
+@@ -13624,25 +13727,143 @@ static void onGetCookiesFinished(GObject* source, GAsyncResult* result, gpointer
              }
  
              json << "}";
@@ -328,7 +328,7 @@ index 3ed4aa3e..55a1212e 100644
 +
 +// How long one cookie query waits before giving up on its callback.
 +static const guint kCookieQueryTimeoutMs = 5000;
- 
++
 +// Runs a nested main loop until `loop` is quit, bounded by a timeout so a
 +// callback that never arrives cannot wedge the caller.
 +static void runBoundedLoop(GMainLoop* loop) {
@@ -373,7 +373,7 @@ index 3ed4aa3e..55a1212e 100644
 +        acc->loop = nullptr;
 +    }
 +}
-+
+ 
 +// Carries the domain list out of the website-data fetch, on the same joint
 +// ownership terms as CookieAccumulator.
 +struct CookieDomainFetch {
@@ -445,15 +445,13 @@ index 3ed4aa3e..55a1212e 100644
  // Get cookies for a partition (WebKit2GTK)
  ELECTROBUN_EXPORT const char* sessionGetCookies(const char* partitionIdentifier, const char* filterJson) {
      // Copy arguments before dispatching to main thread
-@@ -12675,31 +12896,48 @@ ELECTROBUN_EXPORT const char* sessionGetCookies(const char* partitionIdentifier,
+@@ -13673,31 +13894,48 @@ ELECTROBUN_EXPORT const char* sessionGetCookies(const char* partitionIdentifier,
              }
          }
  
 -        std::string result = "[]";
 -        bool done = false;
-+        std::vector<std::string> objects;
-+        std::set<std::string> seen;
- 
+-
 -        CookieCallbackData callbackData;
 -        callbackData.result = &result;
 -        callbackData.done = &done;
@@ -461,7 +459,9 @@ index 3ed4aa3e..55a1212e 100644
 -
 -        const char* uri = filterUrl.empty() ? "https://localhost" : filterUrl.c_str();
 -        webkit_cookie_manager_get_cookies(cookieManager, uri, nullptr, onGetCookiesFinished, &callbackData);
--
++        std::vector<std::string> objects;
++        std::set<std::string> seen;
+ 
 -        // Run main loop until done or timeout
 -        GSource* timeout = g_timeout_source_new(5000);
 -        g_source_set_callback(timeout, [](gpointer data) -> gboolean {
