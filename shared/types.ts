@@ -156,6 +156,9 @@ export type DaemonMeta = {
   // key); null until the daemon has published it, and always on a daemon
   // without cleanup.
   retention: RetentionStatus | null;
+  // Whether this Recorder is signed in to a VodLabs account (rides the
+  // daemon.cloud_account KV key); null until the daemon has written it.
+  cloudLinkStatus: CloudLinkStatus | null;
 };
 
 // RegistrationState mirrors the daemon's registration KV doc. A daemon needs an
@@ -169,6 +172,24 @@ export type RegistrationState = {
   error?: string;
   attempts?: number;
   updated_at: string;
+};
+
+// CloudLinkStatus mirrors account.State, the daemon.cloud_account KV doc and
+// the cloud.link.status answer: whether this Recorder is signed in to a
+// VodLabs account. Signing in only lets it share VODs; nothing reaches the
+// Recorder from the account.
+export type CloudLinkStatus = {
+  linked: boolean;
+  email?: string;
+};
+
+// CloudLinkStart mirrors account.Started (cloud.link.start): the page where
+// the user confirms the sign-in, and the code it shows. The daemon watches
+// for the confirmation, and the result arrives as cloudLinkStatus.
+export type CloudLinkStart = {
+  url: string;
+  code: string;
+  expires_in: number;
 };
 
 // SpaceState is a Storage root's space situation.
@@ -906,4 +927,62 @@ export type VODMarkResult = { dir: string; ok: boolean; error?: string };
 export type VODDeleteOptions = {
   include_protected?: boolean;
   source?: string;
+};
+
+// MARK: Sharing
+
+// ShareExclusion mirrors sharing.Exclusion: a platform, a Streamer or one VOD
+// (by its session ID, which travels with the folder) the user keeps out of
+// Sharing.
+export type ShareExclusion =
+  | { kind: "platform"; platform: string }
+  | { kind: "streamer"; platform: string; username: string }
+  | { kind: "vod"; session_id: string };
+
+// ShareVODState is where one VOD stands: being hashed, hashed but not yet
+// reported, not shared (reason says why), or the backend's answer.
+export type ShareVODState =
+  | "preparing"
+  | "sharing"
+  | "not_shared"
+  | "listed"
+  | "pending"
+  | "refused"
+  | "withdrawn";
+
+// ShareVOD mirrors sharing.VODShare: one VOD the last pass looked at.
+export type ShareVOD = {
+  dir: string;
+  platform: string;
+  username: string;
+  session_id?: string;
+  start?: string;
+  size: number;
+  id?: string;
+  state: ShareVODState;
+  // Why it is not shared: platform, access, adult, excluded, no_manifest,
+  // not_ready, files or copy; or the backend's reason for refusing it.
+  reason?: string;
+};
+
+// ShareStatus mirrors vlapi.ShareStatus (share.status, share.set,
+// share.exclude, share.include): Sharing at a glance, and with vods asked for,
+// every VOD the last pass looked at.
+export type ShareStatus = {
+  enabled: boolean;
+  linked: boolean;
+  // The backend's reason for taking no shares: not_linked, not_enabled (the
+  // closed test) or sharing_suspended.
+  blocked?: string;
+  last_error?: string;
+  last_pass?: string;
+  confirmed_at?: string;
+  counts: Partial<Record<ShareVODState, number>>;
+  // The size of the VODs the backend holds for this Recorder.
+  shared_bytes: number;
+  preparing: { files: number; bytes: number; done_bytes: number };
+  exclusions: ShareExclusion[];
+  // How fast VOD files are read for hashing, in bytes a second.
+  hash_rate: number;
+  vods?: ShareVOD[];
 };

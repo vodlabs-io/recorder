@@ -175,14 +175,15 @@ in `account.json` in its settings folder. A recorder that was never linked
 asks nothing about links when it starts.
 ([internal/account](../internal/account/link.go))
 
-You can unlink at any time, from the recorder (`vod cloud logout`) or from
-your account page. Unlinking stops everything the recorder shared from being
+You can unlink at any time, from the recorder (Sign out in the account menu
+at the bottom of the app's sidebar, or `vod cloud logout`) or from your
+account page. Unlinking stops everything the recorder shared from being
 listed.
 
 ## Sharing
 
-Sharing is off until you turn it on, and works only while your recorder is
-linked to an account. It is in a closed test. When it is on, your recorder
+Sharing is off until you turn it on (Settings › Sharing in the app, or
+`vod share on`), and works only while your recorder is linked to an account. It is in a closed test. When it is on, your recorder
 tells the service which of your VODs it can share, so they can be listed on
 vod.garden. While Sharing is in its closed test, only VodLabs staff see the
 listings. ([internal/sharing](../internal/sharing/service.go))
@@ -212,8 +213,8 @@ when the two have drifted apart. ([wire.go](../internal/sharing/wire.go))
 
 The video itself, your folder names and paths, your logs and your platform
 logins are never sent. To hash your files, the recorder reads them in the
-background, at up to 50 MB/s by default (`vod share status` shows how far it
-has got), and keeps the results in `share-index.json` and `share-pieces/` in
+background, at up to 50 MB/s by default (Settings › Sharing and `vod share status` show
+how far it has got), and keeps the results in `share-index.json` and `share-pieces/` in
 its settings folder.
 
 Turning Sharing off, unlinking, or keeping your recorder out of touch for 30

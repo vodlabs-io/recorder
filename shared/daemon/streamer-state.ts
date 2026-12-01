@@ -1,6 +1,7 @@
 import type {
   PlatformLoginView,
   Activity,
+  CloudLinkStatus,
   DiskStatus,
   DaemonMeta,
   EncodeProgress,
@@ -14,6 +15,7 @@ import type {
   StreamerView,
 } from "../types";
 import {
+  CLOUD_ACCOUNT_KEY,
   ENCODE_PENDING_KEY,
   ENCODE_PROGRESS_KEY,
   ENCODE_QUEUE_REV_KEY,
@@ -133,6 +135,7 @@ export class StreamerState {
       diskStatus: null,
       registration: null,
       retention: null,
+      cloudLinkStatus: null,
     };
     const docs: StreamerDoc[] = [];
     const statsBySession = new Map<string, RecordingStats>();
@@ -223,6 +226,13 @@ export class StreamerState {
           meta.diskStatus = JSON.parse(val) as DiskStatus;
         } catch {
           /* ignore malformed disk status */
+        }
+        break;
+      case CLOUD_ACCOUNT_KEY:
+        try {
+          meta.cloudLinkStatus = JSON.parse(val) as CloudLinkStatus;
+        } catch {
+          /* ignore malformed account state */
         }
         break;
       case "daemon.retention":

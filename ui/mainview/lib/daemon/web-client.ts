@@ -5,6 +5,7 @@ import {
   BUG_REPORT_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
   RETENTION_TIMEOUT_MS,
+  SHARING_TIMEOUT_MS,
   VODS_REV_KEY,
   VODS_PREVIEWS_TIMEOUT_MS,
   VODS_THUMBNAIL_TIMEOUT_MS,
@@ -36,6 +37,7 @@ import type {
 } from "@shared/types"
 import type { DaemonClient } from "./client"
 import { retentionMethods, type RetentionMethods } from "./retention-methods"
+import { sharingMethods, type SharingMethods } from "./sharing-methods"
 import { mediaUrls, type MediaUrls } from "./media-urls"
 
 // A few requests make the daemon wait on a remote answer before it can reply,
@@ -108,9 +110,9 @@ const APP_UPDATE_UNAVAILABLE: UpdateState["app"] = {
   build: null,
 }
 
-// The cleanup calls are mixed in by the constructor.
+// The cleanup, sign-in and Sharing calls are mixed in by the constructor.
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export interface WebDaemonClient extends RetentionMethods {}
+export interface WebDaemonClient extends RetentionMethods, SharingMethods {}
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class WebDaemonClient implements DaemonClient {
@@ -146,6 +148,9 @@ export class WebDaemonClient implements DaemonClient {
       this,
       retentionMethods((subject, payload) =>
         this.session.request(subject, payload ?? {}, RETENTION_TIMEOUT_MS),
+      ),
+      sharingMethods((subject, payload) =>
+        this.session.request(subject, payload ?? {}, SHARING_TIMEOUT_MS),
       ),
     )
     this.urls = webUrls(opts.base)

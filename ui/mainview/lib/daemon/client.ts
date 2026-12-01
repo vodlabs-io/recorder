@@ -10,6 +10,8 @@ export type {
   AppIntent,
   AppUpdateStatus,
   CloudInterval,
+  CloudLinkStart,
+  CloudLinkStatus,
   CloudIntervals,
   ConnectionInfo,
   ConnectionState,
@@ -69,11 +71,16 @@ export type {
   RetentionReason,
   RetentionRun,
   RetentionStatus,
+  ShareExclusion,
+  ShareStatus,
+  ShareVOD,
+  ShareVODState,
   VODDeleteOptions,
   VODMarkResult,
 } from "@shared/types";
 
 import type { RetentionMethods } from "./retention-methods";
+import type { SharingMethods } from "./sharing-methods";
 
 import type {
   VODDeleteOptions,
@@ -149,7 +156,7 @@ export type RecordingStreamUrls = {
   thumbnails: string;
 };
 
-export interface DaemonClient extends RetentionMethods {
+export interface DaemonClient extends RetentionMethods, SharingMethods {
   readonly capabilities: DaemonCapabilities;
 
   // Queries

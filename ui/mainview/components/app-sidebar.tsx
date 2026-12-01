@@ -20,6 +20,8 @@ import { selectUpdateAvailable } from "@/state/update";
 import { selectStorageNeedsAttention } from "@/components/storage-space";
 import { expiredLogins } from "@shared/daemon/logins";
 import { getDaemonClient } from "@/lib/daemon";
+import { NavUser } from "@/components/nav-user";
+import { useSharingVisible } from "@/state/sharing";
 import { LogOut } from "lucide-react";
 
 // AttentionDot marks a tab with something to deal with. Yellow whatever the
@@ -48,6 +50,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const updateItem = sidebarItems.navUpdate;
   const aboutItem = sidebarItems.navAbout;
   const client = getDaemonClient();
+  // Settings › Sharing shows only where sign-in does (see SHARING_OPEN).
+  const sharingVisible = useSharingVisible();
 
   return (
     <Sidebar collapsible="offcanvas" {...props}>
@@ -105,7 +109,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     }
                   />
                   <SidebarMenuSub>
-                    {item.items?.map((subItem) => (
+                    {item.items?.filter((subItem) => sharingVisible || !subItem.url.endsWith("/sharing")).map((subItem) => (
                       <SidebarMenuSubItem key={subItem.title}>
                         <SidebarMenuSubButton
                           className="cursor-default"
@@ -140,6 +144,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
+        <NavUser />
         {client.capabilities.webSession && (
           <SidebarMenu>
             <SidebarMenuItem>

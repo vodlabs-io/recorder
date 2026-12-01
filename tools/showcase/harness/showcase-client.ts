@@ -29,6 +29,7 @@ import type {
 } from "@shared/types"
 import type { DaemonClient } from "@/lib/daemon/client"
 import { retentionMethods, type RetentionMethods } from "@/lib/daemon/retention-methods"
+import { sharingMethods, type SharingMethods } from "@/lib/daemon/sharing-methods"
 
 // A few requests make the daemon wait on a remote answer before it can reply,
 // so they need a ceiling above the daemon's own.
@@ -49,10 +50,11 @@ export interface ShowcaseDaemonClientOptions {
   media?: string
 }
 
-// The cleanup calls are mixed in by the constructor; the demo daemon answers
-// retention.* with "unavailable", which hides the cleanup UI in shots.
+// The cleanup, sign-in and Sharing calls are mixed in by the constructor; the
+// demo daemon answers retention.* with "unavailable", which hides the cleanup
+// UI in shots, and is never signed in, which hides Sharing.
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export interface ShowcaseDaemonClient extends RetentionMethods {}
+export interface ShowcaseDaemonClient extends RetentionMethods, SharingMethods {}
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ShowcaseDaemonClient implements DaemonClient {
@@ -81,6 +83,9 @@ export class ShowcaseDaemonClient implements DaemonClient {
     Object.assign(
       this,
       retentionMethods((subject, payload) => this.session.request(subject, payload ?? {})),
+      sharingMethods((subject, payload) =>
+        this.session.request(subject, payload ?? {}, CLOUD_ROUNDTRIP_TIMEOUT_MS),
+      ),
     )
     this.servers = opts.servers
     this.media = opts.media

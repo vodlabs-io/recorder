@@ -137,6 +137,12 @@ export type AppRPCType = {
         params: { subject: string; payload: unknown };
         response: unknown;
       };
+      // VodLabs sign-in and Sharing: a daemon proxy limited to the
+      // cloud.link.* and share.* subjects (see SHARING_SUBJECTS).
+      sharingRequest: {
+        params: { subject: string; payload: unknown };
+        response: unknown;
+      };
       cancelMoves: {
         params: { platform?: string; username?: string };
         response: VODCancelMovesResponse;

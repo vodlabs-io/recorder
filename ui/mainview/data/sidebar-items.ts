@@ -65,6 +65,11 @@ export const sidebarItems = {
           title: "Cleanup",
           url: "#/settings/cleanup",
         },
+        // Shown only where sign-in is (see SHARING_OPEN in state/sharing).
+        {
+          title: "Sharing",
+          url: "#/settings/sharing",
+        },
         {
           title: "Recording",
           url: "#/settings/recording",

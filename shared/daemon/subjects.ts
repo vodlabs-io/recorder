@@ -10,6 +10,13 @@ export const Subjects = {
   shutdownForce: "shutdown_force",
   platforms: "platforms",
   cloudIntervals: "cloud.intervals",
+  cloudLinkStart: "cloud.link.start",
+  cloudLinkStatus: "cloud.link.status",
+  cloudLinkSignout: "cloud.link.signout",
+  shareStatus: "share.status",
+  shareSet: "share.set",
+  shareExclude: "share.exclude",
+  shareInclude: "share.include",
   configGet: "config.get",
   configSet: "config.set",
   // Folders mounted into a container daemon, for folder settings. Local-only.
@@ -176,3 +183,23 @@ export function refPayload(ref: StreamerRef): StreamerRef {
   if (ref.url) return { url: ref.url };
   return {};
 }
+
+// The KV key holding this Recorder's VodLabs account link (CloudLinkStatus
+// JSON). Rides the "daemon.>" watch like the keys above, so the account menu
+// updates when a sign-in confirmed in the browser completes.
+export const CLOUD_ACCOUNT_KEY = "daemon.cloud_account";
+
+// The subjects a desktop window may reach through the Bun process's sign-in
+// and Sharing proxy, and nothing else.
+export const SHARING_SUBJECTS: ReadonlySet<string> = new Set([
+  Subjects.cloudLinkStart,
+  Subjects.cloudLinkStatus,
+  Subjects.cloudLinkSignout,
+  Subjects.shareStatus,
+  Subjects.shareSet,
+  Subjects.shareExclude,
+  Subjects.shareInclude,
+]);
+
+// The daemon gives the cloud 15 seconds to answer a sign-in call.
+export const SHARING_TIMEOUT_MS = 20_000;

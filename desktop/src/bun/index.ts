@@ -47,6 +47,8 @@ import {
   VODS_DELETE_TIMEOUT_MS,
   RETENTION_SUBJECTS,
   RETENTION_TIMEOUT_MS,
+  SHARING_SUBJECTS,
+  SHARING_TIMEOUT_MS,
   RETENTION_STATUS_KEY,
   VODS_REV_KEY,
   ENCODE_QUEUE_REV_KEY,
@@ -430,6 +432,12 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
           throw new Error(`not a cleanup subject: ${subject}`);
         }
         return session.request(subject, payload ?? {}, RETENTION_TIMEOUT_MS);
+      },
+      sharingRequest: ({ subject, payload }) => {
+        if (!SHARING_SUBJECTS.has(subject)) {
+          throw new Error(`not a sign-in or Sharing subject: ${subject}`);
+        }
+        return session.request(subject, payload ?? {}, SHARING_TIMEOUT_MS);
       },
       cancelMoves: ({ platform, username }) =>
         session.request<VODCancelMovesResponse>(

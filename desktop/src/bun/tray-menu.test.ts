@@ -87,6 +87,7 @@ function snapshot(over: {
       diskStatus: null,
       registration: null,
       retention: null,
+      cloudLinkStatus: null,
       ...over.daemon,
     },
   };

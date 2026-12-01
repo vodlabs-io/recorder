@@ -69,6 +69,22 @@ describe("StreamerState.snapshot", () => {
     expect(snap.daemon.subscriptionCount).toBe(4);
   });
 
+  test("reads the account link", () => {
+    const s = new StreamerState();
+    expect(s.snapshot().daemon.cloudLinkStatus).toBeNull();
+
+    s.applyKvEntry("daemon.cloud_account", "PUT", JSON.stringify({ linked: true, email: "a@example.com" }));
+    expect(s.snapshot().daemon.cloudLinkStatus).toEqual({ linked: true, email: "a@example.com" });
+
+    s.applyKvEntry("daemon.cloud_account", "PUT", JSON.stringify({ linked: false }));
+    expect(s.snapshot().daemon.cloudLinkStatus).toEqual({ linked: false });
+
+    // A malformed value keeps nothing rather than a half-read account.
+    const t = new StreamerState();
+    t.applyKvEntry("daemon.cloud_account", "PUT", "{");
+    expect(t.snapshot().daemon.cloudLinkStatus).toBeNull();
+  });
+
   test("reads a block from the upstream version", () => {
     const s = new StreamerState();
     expect(s.snapshot().daemon.blocked).toBe(false);
