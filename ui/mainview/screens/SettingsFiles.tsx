@@ -232,6 +232,7 @@ export function SettingsFiles() {
 {date} {time} {utc_offset} {timestamp}
 {year} {month} {day} {hour} {minute} {second}`}
               </div>
+              {`Every recording gets a folder of its own: without {session_id}, {datetime} or {timestamp}, the start date & time is added to the last folder's name.`}
             </SettingsHint>
           </SettingsRow>
         </>
