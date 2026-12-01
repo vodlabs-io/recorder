@@ -71,6 +71,10 @@ type Service struct {
 	// retentionCtl serves cleanup, favorites and protection. Installed by the
 	// daemon after startup; nil answers retention.* as unavailable.
 	retentionCtl RetentionController
+	// accountCtl and sharingCtl serve cloud.link.* and share.*. Installed by
+	// the daemon after startup; nil answers them as unavailable.
+	accountCtl AccountController
+	sharingCtl SharingController
 }
 
 // SetDiskStatusProvider installs the function that reports free space per
@@ -128,6 +132,9 @@ func Init(
 	ms.AddEndpoint("platforms", micro.HandlerFunc(vs.handlePlatforms))
 	cloudGroup := ms.AddGroup("cloud")
 	cloudGroup.AddEndpoint("intervals", micro.HandlerFunc(vs.handleCloudIntervals))
+	// Account link and Sharing. LOCAL-ONLY: nothing outside this machine may
+	// sign it in or out, or change what it shares.
+	vs.addSharingEndpoints(ms, cloudGroup)
 	streamersGroup := ms.AddGroup("streamer")
 	streamersGroup.AddEndpoint("list", micro.HandlerFunc(vs.handleListStreamers))
 	streamersGroup.AddEndpoint("add", micro.HandlerFunc(vs.handleAddStreamer))

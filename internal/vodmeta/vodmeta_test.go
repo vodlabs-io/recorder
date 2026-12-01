@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/recording"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 )
 
@@ -162,5 +163,50 @@ func TestResumeLogKeepsReadings(t *testing.T) {
 	// Another session's sidecar is not continued.
 	if got := ResumeLog(dir, "twitch", "alice", "sess2").Snapshot(); len(got.Observations) != 0 {
 		t.Fatalf("continued another session's readings: %+v", got.Observations)
+	}
+}
+
+func TestAccessIsRecordedAndOnlyTightens(t *testing.T) {
+	dir := t.TempDir()
+	l := NewLog(dir, "twitch", "someone", "s1")
+	if err := l.SetAccess(recording.AccessSignedOut); err != nil {
+		t.Fatal(err)
+	}
+	// Written before any reading, so a session with no metadata still says.
+	d, err := Read(dir)
+	if err != nil || d.Access != recording.AccessSignedOut {
+		t.Fatalf("after signed out: %+v, %v", d, err)
+	}
+	if err := l.SetAccess(recording.AccessSignedIn); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.SetAccess(recording.AccessSignedOut); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := Read(dir); d.Access != recording.AccessSignedIn {
+		t.Fatalf("access = %q, want signed in to stick", d.Access)
+	}
+	// A resumed session keeps it, with or without readings.
+	r := ResumeLog(dir, "twitch", "someone", "s1")
+	if err := r.SetAccess(recording.AccessSignedOut); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := Read(dir); d.Access != recording.AccessSignedIn {
+		t.Fatalf("resumed access = %q", d.Access)
+	}
+}
+
+func TestAdultIsAnyReading(t *testing.T) {
+	d := Document{Observations: []Observation{
+		{LiveMetadata: streamer.LiveMetadata{Title: "a"}},
+		{LiveMetadata: streamer.LiveMetadata{Title: "b", Adult: true}},
+		{LiveMetadata: streamer.LiveMetadata{Title: "c"}},
+	}}
+	if !d.Adult() {
+		t.Fatal("a reading marked adult")
+	}
+	d.Observations = d.Observations[:1]
+	if d.Adult() {
+		t.Fatal("no reading marked adult")
 	}
 }

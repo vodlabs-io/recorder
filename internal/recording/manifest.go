@@ -48,7 +48,25 @@ type Manifest struct {
 	TotalBytes  int64          `json:"total_bytes"`
 	DurationSec float64        `json:"duration_sec"`
 	Files       []ManifestFile `json:"files"`
+	// Access is how the Session reached the Broadcast (Access* below). Empty
+	// in manifests written before it was recorded; Sharing then treats the
+	// VOD as signed in when the Platform has a login configured.
+	Access string `json:"access,omitempty"`
 }
+
+// How a Session reached the Broadcast. Sharing reads it: a signed-in VOD is
+// shared only where vod.garden allows it, and paid or age-gated ones never.
+const (
+	// AccessSignedOut: no PlatformLogin was configured for the Platform.
+	AccessSignedOut = "signed_out"
+	// AccessSignedIn: a PlatformLogin was configured, whether or not this
+	// Session needed it.
+	AccessSignedIn = "signed_in"
+	// AccessPaid and AccessAgeGated are for when a Platform's plugin can tell
+	// that a Broadcast was paid for or behind an age check. None can yet.
+	AccessPaid     = "paid"
+	AccessAgeGated = "age_gated"
+)
 
 // WriteManifest atomically writes m as dir/vod.json.
 func WriteManifest(dir string, m Manifest) error {

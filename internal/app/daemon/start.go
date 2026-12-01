@@ -258,6 +258,9 @@ func (a *App) start(ctx context.Context) (err error) {
 	a.startRetention(ctx)
 	go a.runDiskMonitor(ctx)
 
+	// The account link and Sharing, after the API so their endpoints answer.
+	a.startSharing(ctx)
+
 	return nil
 }
 

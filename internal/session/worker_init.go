@@ -92,6 +92,9 @@ func (w *worker) openSession(resumed bool) error {
 	} else {
 		w.metaLog = vodmeta.NewLog(w.output.BaseOutDir, platform, username, sessionID)
 	}
+	if err := w.metaLog.SetAccess(w.access(platform)); err != nil {
+		w.logger.Warn("Could not record the session's access", "error", err)
+	}
 
 	if strings.Contains(w.output.BaseOutDir, "{") {
 		w.logger.Warn("Output directory contains unrecognized template placeholders",
@@ -421,4 +424,15 @@ func (w *worker) logStreamVariants(streams stream.List) {
 			w.logger.Info("Stream variant", logAttrs...)
 		}
 	}
+}
+
+// access is how this Session reaches the Broadcast, for Sharing: signed in
+// when a PlatformLogin is configured for the Platform, since the stream or the
+// cloud's checks may then use it, and signed out otherwise. Whether the login
+// was actually needed is not known here, so this errs toward signed in.
+func (w *worker) access(platform string) string {
+	if w.cookies != nil && w.cookies.Has(platform) {
+		return recording.AccessSignedIn
+	}
+	return recording.AccessSignedOut
 }

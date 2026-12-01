@@ -18,10 +18,9 @@ accounts, retention, your rights and everything else.
 
 ## What stays on your device
 
-- **Your recordings**, and the names and paths of your folders. If you link
-  your recorder to an account, the dashboard shows you your recording list and
-  settings (see [Linking your recorder](#linking-your-recorder-to-an-account)), but the
-  recordings themselves stay on your computer.
+- **Your recordings**, and the names and paths of your folders. If you turn on
+  [Sharing](#sharing), your recorder describes the VODs it shares, but the
+  video and your folders stay on your computer.
 - **Your platform logins.** They are encrypted with a key kept in your
   system's keychain (the macOS Keychain, Windows Credential Manager, or the
   Secret Service on Linux). On a system without a keychain, the key is derived
@@ -159,24 +158,68 @@ All live status checks, including the shared ones, are recorded in scraper.log.
 
 Linking is optional, and needs a VodLabs account; the
 [privacy policy](https://vodlabs.io/privacy#vodlabs-accounts) says what an
-account keeps. To link, your recorder shows a code, and you confirm it on the
-dashboard while signed in. For the few minutes the code is valid, the service holds it with
-your recorder's client ID, computer name and app version, so the dashboard can
-show you which recorder you are linking. Once linked, the service keeps:
+account keeps. You link to use [Sharing](#sharing). To link, your recorder
+shows a code, and you confirm it on the dashboard while signed in. For the few
+minutes the code is valid, the service holds it with your recorder's client
+ID, computer name and app version, so the dashboard can show you which
+recorder you are linking. Once linked, the service keeps:
 
-- the link between your account and your recorder's client ID;
+- the link between your account and your recorder's client ID, with the
+  computer name, so your account page can list your recorders;
 - your account's email address, to show in the recorder which account it is
-  linked to;
-- if you have the service record streamers in the cloud for you, the list of
-  those streamers.
+  linked to.
 
-While you use the dashboard, it shows what the recorder's own screens show:
-your streamers, your recording list, your settings and the recorder's status.
-That passes from your recorder through the service to your browser as you use
-it, and the service doesn't keep it. Your recordings and platform logins are
-never sent: the dashboard lists recordings but can't play or download them.
+Linking gives the service no control over your recorder: nothing in the
+recorder answers requests from the service. Your recorder remembers the link
+in `account.json` in its settings folder. A recorder that was never linked
+asks nothing about links when it starts.
+([internal/account](../internal/account/link.go))
 
-You can unlink at any time, from the recorder or the dashboard.
+You can unlink at any time, from the recorder (`vod cloud logout`) or from
+your account page. Unlinking stops everything the recorder shared from being
+listed.
+
+## Sharing
+
+Sharing is off until you turn it on, and works only while your recorder is
+linked to an account. It is in a closed test. When it is on, your recorder
+tells the service which of your VODs it can share, so they can be listed on
+vod.garden. While Sharing is in its closed test, only VodLabs staff see the
+listings. ([internal/sharing](../internal/sharing/service.go))
+
+A VOD is shared only when it is ready, was recorded on a platform vod.garden
+lists, was recorded signed out (or signed in on a platform where that only
+adds quality), was not marked adult, and you haven't excluded it, its
+streamer or its platform. Your recorder checks this itself and says nothing
+about the VODs that don't qualify.
+([eligibility.go](../internal/sharing/eligibility.go))
+
+For each VOD it shares, your recorder sends:
+
+- the streamer (platform, username and display name), the stream's title and
+  category, and when it started and ended;
+- whether it was recorded signed out or signed in, and whether the stream was
+  marked adult;
+- the video's resolution, frame rate, codecs and container;
+- for each video file: its file name, size, start and end times, and SHA-256
+  hash; and the hashes of each 4 or 8 MiB piece of it, with its BitTorrent v2
+  root, so a copy can be checked against yours piece by piece;
+- the VOD's poster (its thumbnail) and its storyboard (the small preview
+  frames shown while scrubbing), with the times they show.
+
+It also sends a hash of the whole list now and then, so the service can tell
+when the two have drifted apart. ([wire.go](../internal/sharing/wire.go))
+
+The video itself, your folder names and paths, your logs and your platform
+logins are never sent. To hash your files, the recorder reads them in the
+background, at up to 50 MB/s by default (`vod share status` shows how far it
+has got), and keeps the results in `share-index.json` and `share-pieces/` in
+its settings folder.
+
+Turning Sharing off, unlinking, or keeping your recorder out of touch for 30
+days stops your VODs from being listed. The service keeps their descriptions,
+and the record that your recorder held them, until you delete your account;
+after that, a VOD's description is kept without any link to you.
 
 ## Verify it yourself
 
@@ -201,6 +244,9 @@ You can unlink at any time, from the recorder or the dashboard.
     [store_test.go](../internal/platformauth/store_test.go)
   - The client key is generated on your computer:
     [register_key_test.go](../internal/cloud/register_key_test.go)
+  - Sharing sends nothing while it is off, and nothing about VODs that don't
+    qualify, nor any folder or path:
+    [service_test.go](../internal/sharing/service_test.go)
 
 ## Deleting your data
 

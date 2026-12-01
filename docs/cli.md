@@ -82,6 +82,20 @@ See [Automatic cleanup](configuration.md#automatic-cleanup).
 | `vod login remove <platform>` | Delete a stored login. |
 | `vod cloud` | Show how often the VodLabs service is checking each platform. |
 
+## Sharing (closed test)
+
+These commands are left out of `vod --help` while [Sharing](data.md#sharing)
+is in its closed test.
+
+| Command | What it does |
+| --- | --- |
+| `vod cloud login` | Link this recorder to your VodLabs account: opens a page where you confirm the code it shows. |
+| `vod cloud logout` | Unlink it. Anything it shared stops being listed. |
+| `vod cloud status` | Show which account the recorder is linked to. `--json`. |
+| `vod share status` | Show whether Sharing is on, what is shared, what is being prepared and why the rest isn't shared. `--vods` lists every VOD; `--json`. |
+| `vod share on`<br>`vod share off` | Turn Sharing on or off. On shares every VOD that qualifies, the archive included; off stops all of them being listed. |
+| `vod share exclude platform <platform>`<br>`vod share exclude streamer <platform> <username>`<br>`vod share exclude vod <folder or session id>` | Keep a platform, a streamer or one VOD from being shared. `vod share include` takes the same arguments and removes only that exclusion. |
+
 ## Settings and the daemon
 
 | Command | What it does |

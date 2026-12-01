@@ -16,6 +16,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/platformauth"
 	"github.com/vodlabs-io/recorder/internal/processing"
 	"github.com/vodlabs-io/recorder/internal/session"
+	"github.com/vodlabs-io/recorder/internal/sharing"
 	"github.com/vodlabs-io/recorder/internal/streamerdb"
 	"github.com/vodlabs-io/recorder/internal/thumbcache"
 	"github.com/vodlabs-io/recorder/internal/vlapi"
@@ -59,9 +60,10 @@ type App struct {
 	mediaMu     sync.Mutex        // Guards localMedia
 	localMedia  *webui.LocalMedia // Desktop player's loopback listener, once asked for
 	sessionReg  *session.Registry
-	strFile     *vlconfig.StreamersFile // streamers.toml
-	cookieStore *platformauth.Store     // Local, encrypted third-party platform logins
-	errCh       chan error              // Fatal error channel
+	strFile     *vlconfig.StreamersFile         // streamers.toml
+	cookieStore *platformauth.Store             // Local, encrypted third-party platform logins
+	shareSvc    atomic.Pointer[sharing.Service] // Sharing, once started; nil if unavailable
+	errCh       chan error                      // Fatal error channel
 	// flushReports sends queued error reports; set by startErrorReports.
 	flushReports func()
 }

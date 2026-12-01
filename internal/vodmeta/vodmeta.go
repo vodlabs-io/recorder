@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/recording"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 )
 
@@ -50,8 +51,21 @@ type Document struct {
 	Platform  string `json:"platform"`
 	Username  string `json:"username"`
 	SessionID string `json:"session_id"`
+	// Access is how the Session reached the Broadcast (recording.Access*). Processing copies it into
+	// vod.json. Empty in sidecars written before it was recorded.
+	Access string `json:"access,omitempty"`
 	// Observations are in the order they were seen, oldest first.
 	Observations []Observation `json:"observations"`
+}
+
+// Adult says whether any reading marked the Broadcast adult.
+func (d Document) Adult() bool {
+	for _, o := range d.Observations {
+		if o.LiveMetadata.Adult {
+			return true
+		}
+	}
+	return false
 }
 
 // TimedString is one value the platform reported, with when it started being
@@ -149,8 +163,8 @@ type Log struct {
 }
 
 // NewLog starts a metadata log for a session recording into dir. Nothing is
-// written until the first reading arrives, so a session on a platform that
-// reports no metadata leaves no sidecar.
+// written until the first reading arrives or SetAccess records the session's
+// access, which sessions do as they start.
 func NewLog(dir, platform, username, sessionID string) *Log {
 	return &Log{
 		dir: dir,
@@ -169,7 +183,11 @@ func NewLog(dir, platform, username, sessionID string) *Log {
 func ResumeLog(dir, platform, username, sessionID string) *Log {
 	l := NewLog(dir, platform, username, sessionID)
 	d, err := Read(dir)
-	if err != nil || d.SessionID != sessionID || len(d.Observations) == 0 {
+	if err != nil || d.SessionID != sessionID {
+		return l
+	}
+	l.doc.Access = d.Access
+	if len(d.Observations) == 0 {
 		return l
 	}
 	l.doc.Observations = d.Observations
@@ -195,6 +213,22 @@ func (l *Log) Observe(m streamer.LiveMetadata, at time.Time) (recorded bool, err
 	l.last = m
 	l.doc.Observations = append(l.doc.Observations, Observation{At: at, LiveMetadata: m})
 	return true, Write(l.dir, l.doc)
+}
+
+// SetAccess records how the Session reached the Broadcast and writes the
+// sidecar, readings or not. A Session that was signed in at any point stays
+// signed in: access only ever goes from signed out to something stricter.
+func (l *Log) SetAccess(access string) error {
+	if l == nil || access == "" {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.doc.Access == access || (l.doc.Access != "" && access == recording.AccessSignedOut) {
+		return nil
+	}
+	l.doc.Access = access
+	return Write(l.dir, l.doc)
 }
 
 // Snapshot returns the document as it stands.

@@ -87,6 +87,7 @@ func (a *App) initVODIndex() {
 		a.putVODsRev(context.Background(), rev)
 		a.migrateLayouts()
 		go a.onArchiveScanned(context.Background())
+		a.pokeSharing()
 	})
 	// Moves are the work that competes with a walk: both read and write the
 	// archive volume. Recordings write to the download folder instead, so they

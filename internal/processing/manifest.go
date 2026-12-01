@@ -13,6 +13,7 @@ import (
 
 	"github.com/vodlabs-io/recorder/internal/ffmpeg"
 	"github.com/vodlabs-io/recorder/internal/recording"
+	"github.com/vodlabs-io/recorder/internal/vodmeta"
 )
 
 // writeManifest assembles and writes the session's vod.json at finalize time,
@@ -40,6 +41,10 @@ func (j *job) writeManifest(ctx context.Context, logger *slog.Logger, s *Service
 		Writer:      j.vod.WriterName,
 		TotalBytes:  j.vod.Stats.TotalBytes,
 		DurationSec: 0,
+	}
+	// The session recorded its access in metadata.json as it started.
+	if d, err := vodmeta.Read(j.vod.BaseOutDir); err == nil && d.SessionID == j.vod.SessionID {
+		m.Access = d.Access
 	}
 
 	for _, g := range groups {
