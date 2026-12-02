@@ -3,12 +3,16 @@ package processing
 import (
 	"bytes"
 	"io"
+	"regexp"
+	"strings"
 )
 
-// filterWriter wraps an io.Writer and drops lines containing noisy ffmpeg messages.
+// filterWriter wraps an io.Writer and drops lines containing noisy ffmpeg
+// messages. It also keeps ffmpeg's first complaint, for the job's error report.
 type filterWriter struct {
-	w   io.Writer
-	buf []byte // partial line buffer
+	w    io.Writer
+	buf  []byte // partial line buffer
+	said string // first complaint, shortened by complaint
 }
 
 func (fw *filterWriter) Write(p []byte) (int, error) {
@@ -23,6 +27,7 @@ func (fw *filterWriter) Write(p []byte) (int, error) {
 		if bytes.Contains(line, []byte("Non-monotonic DTS")) {
 			continue
 		}
+		fw.note(line)
 		if _, err := fw.w.Write(line); err != nil {
 			return len(p), err
 		}
@@ -33,9 +38,74 @@ func (fw *filterWriter) Write(p []byte) (int, error) {
 // flush writes any remaining partial line in the buffer.
 func (fw *filterWriter) flush() error {
 	if len(fw.buf) > 0 {
+		fw.note(fw.buf)
 		_, err := fw.w.Write(fw.buf)
 		fw.buf = nil
 		return err
 	}
 	return nil
+}
+
+// note keeps the line's complaint when none is kept yet. Progress lines end in
+// a carriage return, so each piece of the line is looked at on its own.
+func (fw *filterWriter) note(line []byte) {
+	if fw.said != "" {
+		return
+	}
+	for _, piece := range strings.Split(string(line), "\r") {
+		if s := complaint(piece); s != "" {
+			fw.said = s
+			return
+		}
+	}
+}
+
+var (
+	complaintRe   = regexp.MustCompile(`(?i)error|invalid|corrupt|impossible|failed|truncat`)
+	logContextRe  = regexp.MustCompile(`\[([^\]@]+?) @ 0x[0-9a-fA-F]+\]`)
+	quotedRe      = regexp.MustCompile(`'[^']*'`)
+	leadContextRe = regexp.MustCompile(`^(\[[^\]]*\]\s*)*`)
+)
+
+// complaint returns an ffmpeg log line shortened for an error report when it
+// reads as a complaint, else "". The address in a "[mov @ 0x…]" prefix goes,
+// and every path keeps only its file name: the folders name the streamer, and
+// sometimes the user.
+func complaint(line string) string {
+	line = strings.TrimSpace(line)
+	// The banner's build flags can hold "-Werror".
+	if line == "" || strings.HasPrefix(line, "configuration:") || !complaintRe.MatchString(line) {
+		return ""
+	}
+	line = logContextRe.ReplaceAllString(line, "[$1]")
+	line = quotedRe.ReplaceAllStringFunc(line, func(q string) string {
+		return "'" + baseName(strings.Trim(q, "'")) + "'"
+	})
+	// "[in#0/concat]" is a log context, not a path.
+	ctx := leadContextRe.FindString(line)
+	line = ctx + stripFolders(line[len(ctx):])
+	if len(line) > 200 {
+		line = strings.ToValidUTF8(line[:200], "") + "…"
+	}
+	return line
+}
+
+// stripFolders removes the folders of an unquoted path in s: everything from
+// the start of the word holding the first separator to the last separator.
+func stripFolders(s string) string {
+	first := strings.IndexAny(s, `/\`)
+	if first < 0 {
+		return s
+	}
+	last := strings.LastIndexAny(s, `/\`)
+	start := strings.LastIndexAny(s[:first], " '") + 1
+	return s[:start] + s[last+1:]
+}
+
+// baseName is the last element of a slash- or backslash-separated path.
+func baseName(p string) string {
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		return p[i+1:]
+	}
+	return p
 }
