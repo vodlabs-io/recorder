@@ -435,6 +435,46 @@ export default interface Resources {
 		  "search": "Search streamers..."
 	  }
   },
+  "encoding": {
+	  "actions": {
+		  "cancel": "Cancel",
+		  "down": "Move down",
+		  "remove": "Remove from list",
+		  "retry": "Retry",
+		  "top": "Move to top",
+		  "up": "Move up",
+		  "watch": "Watch"
+	  },
+	  "empty": "No encoding jobs. Use \"Merge parts\" on a multi-part VOD in the Archive to queue one.",
+	  "error": "{{error}}<muted> — details in {{path}}</muted>",
+	  "file": "{{from}} → {{to}}",
+	  "loading": "Loading queue…",
+	  "parts_one": "{{count}} part → {{to}}",
+	  "parts_other": "{{count}} parts → {{to}}",
+	  "pause": "Pause queue",
+	  "paused": "The queue is paused — a running job finishes, but no new jobs start until you resume.",
+	  "progress": {
+		  "copying": "Copying to storage…",
+		  "copyingPercent": "Copying to storage… {{percent}}",
+		  "encoding": "Encoding…",
+		  "left": "{{time}} left",
+		  "speed": "{{speed}}× speed",
+		  "starting": "Starting…"
+	  },
+	  "resume": "Resume queue",
+	  "stage": {
+		  "copy": "Copying",
+		  "encode": "Encoding",
+		  "finalize": "Finalizing"
+	  },
+	  "status": {
+		  "cancelled": "Cancelled",
+		  "done": "Done",
+		  "failed": "Failed",
+		  "queued": "Queued"
+	  },
+	  "title": "Encoding queue"
+  },
   "settings": {
 	  "files": {
 		  "archiveContainerHint": "In Docker this must be a path inside a volume you mount in {{file}}, e.g. add <code>{{mount}}</code> and set this to <code>{{path}}</code>. The folder picker is disabled because it would pick a host path the container can't write. A path that isn't writable in the container is rejected on save. See the Docker guide ({{guide}} in the recorder repository).",

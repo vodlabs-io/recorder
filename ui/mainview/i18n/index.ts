@@ -17,12 +17,13 @@ import about from "@shared/i18n/locales/en/about.json";
 import cleanup from "@shared/i18n/locales/en/cleanup.json";
 import common from "@shared/i18n/locales/en/common.json";
 import dashboard from "@shared/i18n/locales/en/dashboard.json";
+import encoding from "@shared/i18n/locales/en/encoding.json";
 import settings from "@shared/i18n/locales/en/settings.json";
 import sharing from "@shared/i18n/locales/en/sharing.json";
 import vods from "@shared/i18n/locales/en/vods.json";
 
 // English is bundled, so the first render never waits on a catalog.
-const resources = { en: { common, about, cleanup, dashboard, settings, sharing, vods } };
+const resources = { en: { common, about, cleanup, dashboard, encoding, settings, sharing, vods } };
 
 // The languages the user's browser or OS prefers, most preferred first.
 function preferredLanguages(): readonly string[] {

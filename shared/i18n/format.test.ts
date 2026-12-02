@@ -10,6 +10,7 @@ import {
 	formatList,
 	formatMediaLength,
 	formatNumber,
+	formatPercent,
 	formatSpeed,
 	type DateStyle,
 } from "./format";
@@ -46,6 +47,8 @@ describe("formatMediaLength", () => {
 		expect(formatMediaLength(5 * 60 + 7, "en")).toBe("5m 07s");
 		expect(formatMediaLength(45.4, "en")).toBe("45s");
 		expect(formatMediaLength(59.6, "en")).toBe("1m 00s");
+		expect(formatMediaLength(5 * 60 + 7, "en", false)).toBe("5m 7s");
+		expect(formatMediaLength(3600 + 5 * 60, "en", false)).toBe("1h 5m");
 	});
 });
 
@@ -113,6 +116,13 @@ describe("formatSpeed", () => {
 		expect(formatSpeed(0, "en")).toBe("0 B/s");
 		expect(formatSpeed(2.5 * 1024 ** 2, "en")).toBe("2.5 MB/s");
 		expect(formatSpeed(300 * 1024, "en")).toBe("300 KB/s");
+	});
+});
+
+describe("formatPercent", () => {
+	test("whole percent, rounded down", () => {
+		expect(formatPercent(45.9, "en")).toBe("45%");
+		expect(formatPercent(100, "en")).toBe("100%");
 	});
 });
 

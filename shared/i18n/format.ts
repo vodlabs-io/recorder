@@ -62,15 +62,22 @@ function unitList(locale: string, parts: string[]): string {
 // formatMediaLength renders a recording's length to the second where that
 // matters: "1h 05m", "5m 07s", "45s". The second unit is zero-padded so a
 // column of lengths lines up.
-export function formatMediaLength(totalSec: number, locale: string): string {
+// Unpadded ("5m 7s") with pad false.
+export function formatMediaLength(totalSec: number, locale: string, pad = true): string {
 	const s = Math.max(0, Math.round(totalSec));
 	const h = Math.floor(s / 3600);
 	const m = Math.floor((s % 3600) / 60);
 	const padded = (unit: DurationUnit, n: number) =>
-		unitFormat(locale, unit, { minimumIntegerDigits: 2 }).format(n);
+		unitFormat(locale, unit, pad ? { minimumIntegerDigits: 2 } : {}).format(n);
 	if (h > 0) return unitList(locale, [unitFormat(locale, "hour").format(h), padded("minute", m)]);
 	if (m > 0) return unitList(locale, [unitFormat(locale, "minute").format(m), padded("second", s % 60)]);
 	return unitFormat(locale, "second").format(s);
+}
+
+// formatPercent renders a percentage given from 0 to 100, without decimals:
+// "45%".
+export function formatPercent(percent: number, locale: string): string {
+	return numberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(Math.floor(percent) / 100);
 }
 
 // formatElapsed renders a running time as a clock: "1:02:03", "0:00:45".

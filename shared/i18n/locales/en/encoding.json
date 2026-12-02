@@ -1,0 +1,40 @@
+{
+	"stage": {
+		"copy": "Copying",
+		"finalize": "Finalizing",
+		"encode": "Encoding"
+	},
+	"status": {
+		"queued": "Queued",
+		"done": "Done",
+		"failed": "Failed",
+		"cancelled": "Cancelled"
+	},
+	"progress": {
+		"starting": "Starting…",
+		"copying": "Copying to storage…",
+		"copyingPercent": "Copying to storage… {{percent}}",
+		"left": "{{time}} left",
+		"speed": "{{speed}}× speed",
+		"encoding": "Encoding…"
+	},
+	"title": "Encoding queue",
+	"resume": "Resume queue",
+	"pause": "Pause queue",
+	"paused": "The queue is paused — a running job finishes, but no new jobs start until you resume.",
+	"loading": "Loading queue…",
+	"empty": "No encoding jobs. Use \"Merge parts\" on a multi-part VOD in the Archive to queue one.",
+	"file": "{{from}} → {{to}}",
+	"parts_one": "{{count}} part → {{to}}",
+	"parts_other": "{{count}} parts → {{to}}",
+	"actions": {
+		"watch": "Watch",
+		"top": "Move to top",
+		"up": "Move up",
+		"down": "Move down",
+		"cancel": "Cancel",
+		"retry": "Retry",
+		"remove": "Remove from list"
+	},
+	"error": "{{error}}<muted> — details in {{path}}</muted>"
+}

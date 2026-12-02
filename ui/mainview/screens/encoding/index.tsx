@@ -1,3 +1,6 @@
+import { Trans, useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
+import { formatMediaLength, formatNumber, formatPercent } from "@/i18n/format"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -45,49 +48,41 @@ function jobLabel(j: EncodeJob): string {
   return basename(j.dir)
 }
 
-function formatEta(sec: number): string {
-  if (sec <= 0) return ""
-  if (sec < 60) return `${sec}s`
-  const m = Math.floor(sec / 60)
-  if (m < 60) return `${m}m ${sec % 60}s`
-  return `${Math.floor(m / 60)}h ${m % 60}m`
-}
-
-function statusBadge(j: EncodeJob) {
+function statusBadge(j: EncodeJob, t: TFunction<"encoding">) {
   switch (j.status) {
     case "running":
       return (
         <Badge variant="secondary" className="font-normal">
           <Loader2 className="mr-1 h-3 w-3 animate-spin" />
           {j.stage === "copy"
-            ? "Copying"
+            ? t("stage.copy")
             : j.stage === "finalize"
-              ? "Finalizing"
-              : "Encoding"}
+              ? t("stage.finalize")
+              : t("stage.encode")}
         </Badge>
       )
     case "queued":
       return (
         <Badge variant="outline" className="font-normal">
-          Queued
+          {t("status.queued")}
         </Badge>
       )
     case "done":
       return (
         <Badge variant="secondary" className="font-normal">
-          Done
+          {t("status.done")}
         </Badge>
       )
     case "failed":
       return (
         <Badge variant="destructive" className="font-normal">
-          Failed
+          {t("status.failed")}
         </Badge>
       )
     default:
       return (
         <Badge variant="outline" className="font-normal">
-          Cancelled
+          {t("status.cancelled")}
         </Badge>
       )
   }
@@ -96,20 +91,23 @@ function statusBadge(j: EncodeJob) {
 // RunningProgress renders the live bar for the running job: encode-stage
 // percent/ETA/speed, or copy-stage byte percent ("Copying to storage").
 function RunningProgress({ progress }: { progress: EncodeProgress | null }) {
+  const { t } = useTranslation("encoding", { keyPrefix: "progress" })
   const indeterminate = !progress || progress.percent < 0
   const value = indeterminate ? null : Math.min(progress.percent, 100)
   const detail = (() => {
-    if (!progress) return "Starting…"
+    if (!progress) return t("starting")
     if (progress.stage === "copy") {
       return indeterminate
-        ? "Copying to storage…"
-        : `Copying to storage… ${Math.floor(progress.percent)}%`
+        ? t("copying")
+        : t("copyingPercent", { percent: formatPercent(progress.percent) })
     }
     const bits: string[] = []
-    if (!indeterminate) bits.push(`${Math.floor(progress.percent)}%`)
-    if (progress.eta_sec) bits.push(`${formatEta(progress.eta_sec)} left`)
-    if (progress.speed) bits.push(`${progress.speed.toFixed(1)}× speed`)
-    return bits.length > 0 ? bits.join(" • ") : "Encoding…"
+    if (!indeterminate) bits.push(formatPercent(progress.percent))
+    if (progress.eta_sec && progress.eta_sec > 0) {
+      bits.push(t("left", { time: formatMediaLength(progress.eta_sec, false) }))
+    }
+    if (progress.speed) bits.push(t("speed", { speed: formatNumber(progress.speed, { fractionDigits: 1 }) }))
+    return bits.length > 0 ? bits.join(" • ") : t("encoding")
   })()
 
   return (
@@ -121,6 +119,8 @@ function RunningProgress({ progress }: { progress: EncodeProgress | null }) {
 }
 
 export default function Encoding() {
+  const { t } = useTranslation("encoding")
+  const { t: tc } = useTranslation("common")
   const connection = appStore((s) => s.connection)
   const connected = connection.state === "connected"
   const encode = appStore((s) => s.encode)
@@ -182,7 +182,7 @@ export default function Encoding() {
       <ConnectionBanner />
       <div className="mx-auto my-4 flex w-full max-w-table flex-col gap-4 px-4">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-medium">Encoding queue</h2>
+          <h2 className="text-sm font-medium">{t("title")}</h2>
           <Button
             variant="outline"
             size="sm"
@@ -191,28 +191,22 @@ export default function Encoding() {
             disabled={!connected || jobs === null}
           >
             {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-            {paused ? "Resume queue" : "Pause queue"}
+            {paused ? t("resume") : t("pause")}
           </Button>
         </div>
 
         {paused && (
-          <Banner icon={Pause}>
-            The queue is paused — a running job finishes, but no new jobs start
-            until you resume.
-          </Banner>
+          <Banner icon={Pause}>{t("paused")}</Banner>
         )}
 
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         {!connected ? (
-          <p className="text-sm text-muted-foreground">Daemon not connected.</p>
+          <p className="text-sm text-muted-foreground">{tc("daemonNotConnected")}</p>
         ) : jobs === null ? (
-          <p className="text-sm text-muted-foreground">Loading queue…</p>
+          <p className="text-sm text-muted-foreground">{t("loading")}</p>
         ) : jobs.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No encoding jobs. Use "Merge parts" on a multi-part VOD in the
-            Archive to queue one.
-          </p>
+          <p className="text-sm text-muted-foreground">{t("empty")}</p>
         ) : (
           <div className="flex flex-col gap-2">
             {jobs.map((j) => {
@@ -228,8 +222,8 @@ export default function Encoding() {
                       <span className="truncate text-xs text-muted-foreground">
                         {basename(j.dir)} •{" "}
                         {j.type === "convert"
-                          ? `${j.inputs[0]} → ${j.output}`
-                          : `${j.inputs.length} parts → ${j.output}`}
+                          ? t("file", { from: j.inputs[0], to: j.output })
+                          : t("parts", { count: j.inputs.length, to: j.output })}
                         {!j.delete_parts &&
                           (j.type === "convert" ? " (keeping original)" : " (keeping originals)")}
                       </span>
@@ -246,14 +240,14 @@ export default function Encoding() {
                             </TooltipContent>
                           </Tooltip>
                         )}
-                        {statusBadge(j)}
+                        {statusBadge(j, t)}
 
                         {j.status === "done" && canPlay && (
                           <Button
                             variant="ghost"
                             size="icon"
                             className="h-6 w-6"
-                            title="Watch"
+                            title={t("actions.watch")}
                             onClick={() => playVOD(j.dir, j.output, { title: recordingName(j), subtitle: j.output })}
                           >
                             <Play className="h-4 w-4" />
@@ -266,7 +260,7 @@ export default function Encoding() {
                               variant="ghost"
                               size="icon"
                               className="h-6 w-6"
-                              title="Move to top"
+                              title={t("actions.top")}
                               disabled={busy || qIdx <= 0}
                               onClick={() =>
                                 void act(j.id, () =>
@@ -280,7 +274,7 @@ export default function Encoding() {
                               variant="ghost"
                               size="icon"
                               className="h-6 w-6"
-                              title="Move up"
+                              title={t("actions.up")}
                               disabled={busy || qIdx <= 0}
                               onClick={() =>
                                 void act(j.id, () =>
@@ -294,7 +288,7 @@ export default function Encoding() {
                               variant="ghost"
                               size="icon"
                               className="h-6 w-6"
-                              title="Move down"
+                              title={t("actions.down")}
                               disabled={busy || qIdx === queuedIds.length - 1}
                               onClick={() =>
                                 void act(j.id, () =>
@@ -311,7 +305,7 @@ export default function Encoding() {
                             variant="ghost"
                             size="icon"
                             className="h-6 w-6"
-                            title="Cancel"
+                            title={t("actions.cancel")}
                             disabled={busy}
                             onClick={() =>
                               void act(j.id, () => client.cancelEncodeJob(j.id))
@@ -325,7 +319,7 @@ export default function Encoding() {
                             variant="ghost"
                             size="icon"
                             className="h-6 w-6"
-                            title="Retry"
+                            title={t("actions.retry")}
                             disabled={busy}
                             onClick={() =>
                               void act(j.id, () => client.retryEncodeJob(j.id))
@@ -339,7 +333,7 @@ export default function Encoding() {
                             variant="ghost"
                             size="icon"
                             className="h-6 w-6"
-                            title="Remove from list"
+                            title={t("actions.remove")}
                             disabled={busy}
                             onClick={() =>
                               void act(j.id, () => client.removeEncodeJob(j.id))
@@ -363,12 +357,15 @@ export default function Encoding() {
 
                     {j.status === "failed" && j.error && (
                       <p className="text-xs text-destructive">
-                        {j.error}
-                        {j.log_path && (
-                          <span className="text-muted-foreground">
-                            {" "}
-                            — details in {j.log_path}
-                          </span>
+                        {j.log_path ? (
+                          <Trans
+                            t={t}
+                            i18nKey="error"
+                            values={{ error: j.error, path: j.log_path }}
+                            components={{ muted: <span className="text-muted-foreground" /> }}
+                          />
+                        ) : (
+                          j.error
                         )}
                       </p>
                     )}
