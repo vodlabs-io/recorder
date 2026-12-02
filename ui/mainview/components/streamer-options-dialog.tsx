@@ -19,7 +19,7 @@ import {
   type UserConfig,
 } from "@/lib/daemon"
 import {
-  NO_MONITOR_REASON,
+  noMonitorReason,
   platformDisplayName,
   platformNoMonitor,
 } from "@/data/supported-platforms"
@@ -166,7 +166,7 @@ export function StreamerOptionsDialog({
               streamer && streamer.monitor && !oneShotEligible(streamer)
                 ? oneShotBlockedReason(streamer)
                 : streamer && !streamer.monitor && platformNoMonitor(streamer.platform)
-                  ? NO_MONITOR_REASON
+                  ? noMonitorReason()
                   : undefined
             }
             variant={variant}

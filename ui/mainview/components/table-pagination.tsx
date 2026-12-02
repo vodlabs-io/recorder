@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import {
   Pagination,
   PaginationContent,
@@ -52,27 +53,21 @@ export function TablePagination({
   pageCount,
   pageSize,
   rowCount,
-  totalCount,
-  noun,
+  summary,
   onPageChange,
   onPageSizeChange,
 }: {
   pageIndex: number
   pageCount: number
   pageSize: number
-  // Rows left after filtering, and before it.
+  // Rows left after filtering, and what the footer says of them.
   rowCount: number
-  totalCount: number
-  noun: string
+  summary: string
   onPageChange: (pageIndex: number) => void
   onPageSizeChange: (pageSize: number) => void
 }) {
+  const { t } = useTranslation("common", { keyPrefix: "pagination" })
   const page = pageIndex + 1
-  const label = `${noun}${totalCount === 1 ? "" : "s"}`
-  const summary =
-    rowCount === totalCount
-      ? `${totalCount} ${label}`
-      : `${rowCount} of ${totalCount} ${label}`
 
   return (
     <div className="flex items-center gap-4 py-4">
@@ -83,7 +78,7 @@ export function TablePagination({
             htmlFor="rows-per-page"
             className="whitespace-nowrap text-muted-foreground"
           >
-            Rows per page
+            {t("rowsPerPage")}
           </label>
           <Select
             value={String(pageSize)}
@@ -107,6 +102,8 @@ export function TablePagination({
           <PaginationContent>
             <PaginationItem>
               <PaginationPrevious
+                text={t("previous")}
+                aria-label={t("previousPage")}
                 onClick={() => onPageChange(pageIndex - 1)}
                 disabled={page <= 1}
               />
@@ -116,7 +113,7 @@ export function TablePagination({
                 <PaginationItem key={item}>
                   <PaginationLink
                     isActive={item === page}
-                    aria-label={`Page ${item}`}
+                    aria-label={t("page", { page: item })}
                     onClick={() => onPageChange(item - 1)}
                   >
                     {item}
@@ -130,6 +127,8 @@ export function TablePagination({
             )}
             <PaginationItem>
               <PaginationNext
+                text={t("next")}
+                aria-label={t("nextPage")}
                 onClick={() => onPageChange(pageIndex + 1)}
                 disabled={page >= pageCount}
               />

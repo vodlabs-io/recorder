@@ -1,5 +1,6 @@
 import { streamerChannelURL as buildChannelURL } from "@shared/channel-url"
 import type { PlatformInfo } from "@shared/types"
+import { i18n } from "@/i18n"
 
 // The daemon is the source of truth for the supported-platform list (fetched via
 // the `platforms` endpoint and refreshed from the cloud heartbeat). Each entry
@@ -118,5 +119,7 @@ export function platformNoMonitor(name: string): boolean {
   return p ? p.no_monitor === true : name === "generic"
 }
 
-// NO_MONITOR_REASON explains a Monitor switch locked for such a platform.
-export const NO_MONITOR_REASON = "Sites without their own support can only be recorded once"
+// noMonitorReason explains a Monitor switch locked for such a platform.
+export function noMonitorReason(): string {
+  return i18n.t("common:noMonitorReason")
+}

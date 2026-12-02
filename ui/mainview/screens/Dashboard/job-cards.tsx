@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Accordion,
@@ -12,7 +13,7 @@ import { Card } from "@/components/ui/card"
 import RecordingTimer from "@/components/recording-timer"
 import { STATUS_BADGE_CLASSES } from "@/components/ui/status-indicator"
 import { cn } from "@/lib/utils"
-import { formatBytes, formatElapsed, formatSpeed } from "@/i18n/format"
+import { formatBytes, formatCountdown, formatElapsed, formatSpeed } from "@/i18n/format"
 import { streamerInitials, streamerLabel } from "@shared/streamer-label"
 import { platformDisplayName } from "@/data/supported-platforms"
 import { getDaemonClient, type Activity, type StreamerView } from "@/lib/daemon"
@@ -109,18 +110,11 @@ function RecordingTime({ id, frozen }: { id: string; frozen?: boolean }) {
   )
 }
 
-// formatCountdown renders seconds as M:SS, or H:MM:SS from an hour up.
-function formatCountdown(totalSeconds: number): string {
-  if (totalSeconds >= 3600) return formatElapsed(totalSeconds)
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  return `${minutes}:${seconds.toString().padStart(2, "0")}`
-}
-
 // ResumeLine stands in for the stats line on an interrupted recording: how long
 // it waits for recording to restart before it is finished as it stands, and a
 // way to finish it now.
 function ResumeLine({ s }: { s: StreamerView }) {
+  const { t } = useTranslation("dashboard", { keyPrefix: "jobs" })
   const [now, setNow] = useState(() => Date.now() / 1000)
   const [finishing, setFinishing] = useState(false)
   useEffect(() => {
@@ -132,15 +126,15 @@ function ResumeLine({ s }: { s: StreamerView }) {
     <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
       <span
         className="truncate tabular-nums"
-        title="Recording that restarts in time continues in the same VOD. After that, the VOD is finished as it stands."
+        title={t("resumeHint")}
       >
-        {left != null ? `Resumes within ${formatCountdown(left)}` : "Waiting to resume"}
+        {left != null ? t("resumesWithin", { time: formatCountdown(left) }) : t("waiting")}
       </span>
       <Button
         variant="outline"
         size="xs"
         disabled={finishing}
-        title="Finish this VOD now instead of waiting for recording to restart"
+        title={t("finishHint")}
         onClick={() => {
           setFinishing(true)
           getDaemonClient()
@@ -148,7 +142,7 @@ function ResumeLine({ s }: { s: StreamerView }) {
             .catch(() => setFinishing(false))
         }}
       >
-        Finish
+        {t("finish")}
       </Button>
     </div>
   )
@@ -216,6 +210,7 @@ function JobCard({
   filtering: boolean
   onUsernameClick: (username: string, platform: string) => void
 }) {
+  const { t } = useTranslation("dashboard", { keyPrefix: "jobs" })
   const recording = s.activity === "recording"
   const lagging = s.activity === "lagging"
   const live_paused = s.activity === "paused"
@@ -241,9 +236,7 @@ function JobCard({
           <button
             type="button"
             title={
-              filtering
-                ? "Clear the table filter"
-                : `Show only ${label} in the table`
+              filtering ? t("clearFilter") : t("showOnly", { name: label })
             }
             className="block w-full truncate text-left font-medium leading-tight hover:underline"
             onClick={() =>
@@ -269,29 +262,29 @@ function JobCard({
           // to repeat across a full grid; solid under reduced motion.
           <Badge variant="outline" className="gap-1.5">
             <span className="size-2 rounded-full bg-red-500 motion-safe:animate-rec-breathe" />
-            REC
+            {t("rec")}
           </Badge>
         )}
-        {lagging && <ActivityBadge activity="lagging">Lagging</ActivityBadge>}
+        {lagging && <ActivityBadge activity="lagging">{t("lagging")}</ActivityBadge>}
         {live_paused && (
-          <ActivityBadge activity="paused">Live Paused</ActivityBadge>
+          <ActivityBadge activity="paused">{t("paused")}</ActivityBadge>
         )}
         {processing && (
-          <ActivityBadge activity="processing">Processing</ActivityBadge>
+          <ActivityBadge activity="processing">{t("processing")}</ActivityBadge>
         )}
-        {moving && <ActivityBadge activity="moving">Moving</ActivityBadge>}
+        {moving && <ActivityBadge activity="moving">{t("moving")}</ActivityBadge>}
         {movingRetry && (
           <ActivityBadge activity="moving_retrying">
-            Moving (retrying)
+            {t("movingRetrying")}
           </ActivityBadge>
         )}
         {blockedNoSpace && (
           <ActivityBadge activity="blocked_no_space">
-            No disk space
+            {t("noSpace")}
           </ActivityBadge>
         )}
         {interrupted && (
-          <ActivityBadge activity="interrupted">Interrupted</ActivityBadge>
+          <ActivityBadge activity="interrupted">{t("interrupted")}</ActivityBadge>
         )}
       </div>
 
@@ -324,6 +317,7 @@ export function JobCards({
   usernameFilter: string
   onUsernameClick: (username: string, platform: string) => void
 }) {
+  const { t } = useTranslation("dashboard", { keyPrefix: "jobs" })
   const [expanded, setExpanded] = useState(
     () => localStorage.getItem(EXPAND_KEY) !== "collapsed",
   )
@@ -356,7 +350,7 @@ export function JobCards({
         <AccordionTrigger className="hover:no-underline">
           <span className="flex items-center gap-2.5">
             <span className="group-hover/accordion-trigger:underline">
-              Active Jobs
+              {t("title")}
             </span>
             <Badge variant="secondary" className="tabular-nums">
               {recording.length}
@@ -368,9 +362,9 @@ export function JobCards({
               <span className="flex items-center gap-1 text-xs font-medium text-amber-500">
                 <TriangleAlert className="size-3.5" />
                 {[
-                  laggingCount > 0 && `${laggingCount} lagging`,
-                  interruptedCount > 0 && `${interruptedCount} interrupted`,
-                  retryingCount > 0 && `${retryingCount} move retrying`,
+                  laggingCount > 0 && t("laggingCount", { count: laggingCount }),
+                  interruptedCount > 0 && t("interruptedCount", { count: interruptedCount }),
+                  retryingCount > 0 && t("retryingCount", { count: retryingCount }),
                 ]
                   .filter(Boolean)
                   .join(" · ")}

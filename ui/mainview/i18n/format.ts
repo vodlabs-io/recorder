@@ -11,6 +11,7 @@ export const formatSpeed = (bytesPerSec: number) => f.formatSpeed(bytesPerSec, l
 export const formatDuration = (sec: number) => f.formatDuration(sec, locale());
 export const formatMediaLength = (sec: number) => f.formatMediaLength(sec, locale());
 export const formatElapsed = (sec: number) => f.formatElapsed(sec, locale());
+export const formatCountdown = (sec: number) => f.formatCountdown(sec, locale());
 // formatAge renders how long ago something was as narrow as a table cell
 // wants: "3y", "2mo", "1w", "4d", "5h", "3m", "10s". The units are catalog
 // messages, not Intl's narrow units, which differ between ICU builds (a month

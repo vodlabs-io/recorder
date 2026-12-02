@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
 import * as React from "react"
 import {
   flexRender,
@@ -72,18 +74,27 @@ let sessionSorting: SortingState | null = null
 let sessionPageIndex = 0
 const DEFAULT_SORTING: SortingState = [{ id: "added", desc: true }]
 
-function columnTitleForId(columnId: string): string {
+function columnTitleForId(columnId: string, t: TFunction<"dashboard">): string {
   switch (columnId) {
+    case "platform":
+      return t("columns.platform")
     case "last_live":
-      return "Last Live"
+      return t("columns.last_live")
     case "vods":
-      return "VODs"
+      return t("columns.vods")
+    case "added":
+      return t("columns.added")
+    case "monitor":
+      return t("columns.monitor")
+    case "record":
+      return t("columns.record")
     default:
       return columnId
   }
 }
 
 function Dashboard() {
+  const { t } = useTranslation("dashboard")
   const streamerList = appStore((state) => state.streamers)
   const connection = appStore((state) => state.connection)
   const disabled = connection.state !== "connected"
@@ -303,7 +314,7 @@ function Dashboard() {
             <div className="flex items-center gap-2 py-4">
               <InputGroup className="max-w-50">
                 <InputGroupInput
-                  placeholder="Search streamers..."
+                  placeholder={t("toolbar.search")}
                   value={usernameFilter}
                   onChange={(event) =>
                     applyFilter("username", event.target.value)
@@ -313,7 +324,7 @@ function Dashboard() {
                   <InputGroupAddon align="inline-end">
                     <InputGroupButton
                       size="icon-xs"
-                      aria-label="Clear filters"
+                      aria-label={t("toolbar.clear")}
                       onClick={clearFilters}
                     >
                       <X />
@@ -331,16 +342,16 @@ function Dashboard() {
                 }
               >
                 <SelectTrigger className="w-36">
-                  <SelectValue placeholder="Platform">
+                  <SelectValue placeholder={t("toolbar.platform")}>
                     {(value: string | null) =>
                       !value || value === "all"
-                        ? "All platforms"
+                        ? t("toolbar.allPlatforms")
                         : platformDisplayName(value)
                     }
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All platforms</SelectItem>
+                  <SelectItem value="all">{t("toolbar.allPlatforms")}</SelectItem>
                   {platforms.map((p) => (
                     <SelectItem key={p} value={p}>
                       {platformDisplayName(p)}
@@ -353,7 +364,7 @@ function Dashboard() {
                   <DropdownMenuTrigger
                     render={
                       <Button variant="outline" className="ml-auto">
-                        Columns <ChevronDown />
+                        {t("toolbar.columns")} <ChevronDown />
                       </Button>
                     }
                   />
@@ -364,13 +375,12 @@ function Dashboard() {
                       .map((column) => (
                         <DropdownMenuCheckboxItem
                           key={column.id}
-                          className="capitalize"
                           checked={column.getIsVisible()}
                           onCheckedChange={(value) =>
                             column.toggleVisibility(!!value)
                           }
                         >
-                          {columnTitleForId(column.id)}
+                          {columnTitleForId(column.id, t)}
                         </DropdownMenuCheckboxItem>
                       ))}
                   </DropdownMenuContent>
@@ -380,18 +390,18 @@ function Dashboard() {
                   <DropdownMenuTrigger
                     render={
                       <Button variant="outline" className="ml-auto" disabled={disabled}>
-                        Actions <ChevronDown />
+                        {t("toolbar.actions")} <ChevronDown />
                       </Button>
                     }
                   />
                   <DropdownMenuContent>
                     <DropdownMenuItem onClick={handleDisableAllClicked}>
                       <CircleSlash />
-                      <span>Disable All</span>
+                      <span>{t("toolbar.disableAll")}</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={handleEnableAllClicked}>
                       <CirclePlay />
-                      <span>Enable All</span>
+                      <span>{t("toolbar.enableAll")}</span>
                     </DropdownMenuItem>
                     {anyMoving && (
                       <DropdownMenuItem
@@ -402,7 +412,7 @@ function Dashboard() {
                         }}
                       >
                         <CircleSlash />
-                        <span>Cancel All Moves</span>
+                        <span>{t("toolbar.cancelAllMoves")}</span>
                       </DropdownMenuItem>
                     )}
                     <DropdownMenuItem
@@ -410,7 +420,7 @@ function Dashboard() {
                       onClick={handleRemoveAllClicked}
                     >
                       <Trash2 />
-                      <span>Remove All</span>
+                      <span>{t("toolbar.removeAll")}</span>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -423,14 +433,13 @@ function Dashboard() {
                 >
                   <AlertDialogContent>
                     <AlertDialogHeader>
-                      <AlertDialogTitle>Remove all streamers?</AlertDialogTitle>
+                      <AlertDialogTitle>{t("removeAll.title")}</AlertDialogTitle>
                       <AlertDialogDescription>
-                        This will remove {streamerList.length} streamer
-                        {streamerList.length === 1 ? "" : "s"}. Are you sure?
+                        {t("removeAll.description", { count: streamerList.length })}
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogCancel>{t("removeAll.cancel")}</AlertDialogCancel>
                       <AlertDialogAction
                         onClick={() => {
                           client.removeAllStreamers()
@@ -438,7 +447,7 @@ function Dashboard() {
                         }}
                         className="bg-destructive"
                       >
-                        Yes, remove all
+                        {t("removeAll.confirm")}
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -454,24 +463,22 @@ function Dashboard() {
                     <AlertDialogHeader>
                       <AlertDialogTitle>
                         {cancelMoveTarget === "all"
-                          ? "Cancel all moves?"
-                          : `Cancel move for ${cancelMoveTarget?.username ?? ""}?`}
+                          ? t("cancelMove.titleAll")
+                          : t("cancelMove.title", { name: cancelMoveTarget?.username ?? "" })}
                       </AlertDialogTitle>
                       <AlertDialogDescription>
-                        Stop automatically moving their recordings to the archive 
-                        folder. You'll need to manually transfer any partially-moved 
-                        files yourself.
+                        {t("cancelMove.description")}
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                      <AlertDialogCancel>Keep moving</AlertDialogCancel>
+                      <AlertDialogCancel>{t("cancelMove.keep")}</AlertDialogCancel>
                       <AlertDialogAction
                         onClick={confirmCancelMoves}
                         className="bg-destructive"
                       >
                         {cancelMoveTarget === "all"
-                          ? "Yes, cancel all"
-                          : "Yes, cancel"}
+                          ? t("cancelMove.confirmAll")
+                          : t("cancelMove.confirm")}
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -519,7 +526,7 @@ function Dashboard() {
                         colSpan={columns.length}
                         className="h-24 text-center text-muted-foreground"
                       >
-                        {disabled ? "Not connected to daemon" : "No streamers"}
+                        {disabled ? t("table.notConnected") : t("table.empty")}
                       </TableCell>
                     </TableRow>
                   )}
@@ -532,8 +539,11 @@ function Dashboard() {
               pageCount={pageCount}
               pageSize={pagination.pageSize}
               rowCount={table.getRowCount()}
-              totalCount={rows.length}
-              noun="streamer"
+              summary={
+                table.getRowCount() === rows.length
+                  ? t("count", { count: rows.length })
+                  : t("countFiltered", { count: rows.length, shown: table.getRowCount() })
+              }
               onPageChange={(pageIndex) => table.setPageIndex(pageIndex)}
               onPageSizeChange={changePageSize}
             />

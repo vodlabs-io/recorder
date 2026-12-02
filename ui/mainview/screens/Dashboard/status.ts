@@ -1,5 +1,8 @@
 import type { Activity, StreamerView } from "@/lib/daemon"
 import type { IndicatorState } from "@/components/ui/status-indicator"
+import { i18n } from "@/i18n"
+
+const t = i18n.getFixedT(null, "dashboard", "status")
 
 export type StatusKey =
   | "blocked_no_space"
@@ -80,26 +83,41 @@ export function oneShotEligible(s: StreamerView): boolean {
 // oneShotBlockedReason explains a locked Monitor switch, in the terms of what
 // the user has to do to unlock it.
 export function oneShotBlockedReason(s: StreamerView): string {
-  return s.record
-    ? "Only while they're live"
-    : "Enable recording first"
+  return s.record ? t("oneShotOnlyLive") : t("oneShotEnableRecording")
 }
 
-export const STATUS_LABELS: Record<StatusKey, string> = {
-  blocked_no_space: "No Disk Space",
-  recording: "Recording",
-  lagging: "Lagging",
-  live_paused: "Live Paused",
-  processing: "Processing",
-  moving: "Moving",
-  restricted: "Restricted",
-  live: "Live",
-  disabled: "Disabled",
-  monitoring: "Monitoring",
-  idle: "Idle",
-  unavailable: "Unavailable",
-  defunct: "Defunct",
-  invalid: "Invalid",
+// statusLabel names a status as the Status column shows it.
+export function statusLabel(key: StatusKey): string {
+  switch (key) {
+    case "blocked_no_space":
+      return t("label.blocked_no_space")
+    case "recording":
+      return t("label.recording")
+    case "lagging":
+      return t("label.lagging")
+    case "live_paused":
+      return t("label.live_paused")
+    case "processing":
+      return t("label.processing")
+    case "moving":
+      return t("label.moving")
+    case "restricted":
+      return t("label.restricted")
+    case "live":
+      return t("label.live")
+    case "disabled":
+      return t("label.disabled")
+    case "monitoring":
+      return t("label.monitoring")
+    case "idle":
+      return t("label.idle")
+    case "unavailable":
+      return t("label.unavailable")
+    case "defunct":
+      return t("label.defunct")
+    case "invalid":
+      return t("label.invalid")
+  }
 }
 
 // STATUS_SORT_ORDER lists status keys from highest to lowest sort priority.
@@ -139,30 +157,30 @@ export function activityIndicator(activity: Activity): {
     case "blocked_no_space":
       return {
         state: "error",
-        tooltip: "Not recording: the download folder is out of space",
+        tooltip: t("tooltip.noSpace"),
       }
     case "recording":
-      return { state: "ok", tooltip: "Recording" }
+      return { state: "ok", tooltip: t("tooltip.recording") }
     case "monitoring":
-      return { state: "info", tooltip: "Monitoring" }
+      return { state: "info", tooltip: t("tooltip.monitoring") }
     case "processing":
-      return { state: "info", tooltip: "Processing" }
+      return { state: "info", tooltip: t("tooltip.processing") }
     case "moving":
-      return { state: "info", tooltip: "Moving to destination" }
+      return { state: "info", tooltip: t("tooltip.moving") }
     case "lagging":
-      return { state: "degraded", tooltip: "Lagging" }
+      return { state: "degraded", tooltip: t("tooltip.lagging") }
     case "paused":
-      return { state: "degraded", tooltip: "Live Paused" }
+      return { state: "degraded", tooltip: t("tooltip.paused") }
     case "moving_retrying":
-      return { state: "degraded", tooltip: "Moving to destination (retrying)" }
+      return { state: "degraded", tooltip: t("tooltip.movingRetrying") }
     case "interrupted":
       return {
         state: "degraded",
-        tooltip: "Recording interrupted; it resumes if recording restarts in time",
+        tooltip: t("tooltip.interrupted"),
       }
     case "idle":
     default:
-      return { state: "idle", tooltip: "Idle" }
+      return { state: "idle", tooltip: t("tooltip.idle") }
   }
 }
 
@@ -181,30 +199,30 @@ export function streamerIndicator(s: StreamerView): {
     // Live still reads as blue here — the label says Live, so a grey dot
     // beside it would contradict the row.
     if (s.monitor && s.liveStatus === "live") {
-      return { state: "info", tooltip: "Live (recording disabled)" }
+      return { state: "info", tooltip: t("tooltip.liveNotRecording") }
     }
-    return { state: "idle", tooltip: "Recording Disabled" }
+    return { state: "idle", tooltip: t("tooltip.disabled") }
   }
   if (s.liveStatus === "invalid") {
-    return { state: "error", tooltip: "Invalid" }
+    return { state: "error", tooltip: t("tooltip.invalid") }
   }
   if (s.liveStatus === "unavailable") {
-    return { state: "degraded", pulse: false, tooltip: "Account unavailable" }
+    return { state: "degraded", pulse: false, tooltip: t("tooltip.unavailable") }
   }
   if (s.liveStatus === "defunct") {
-    return { state: "idle", tooltip: "Account gone; no longer checked" }
+    return { state: "idle", tooltip: t("tooltip.defunct") }
   }
   if (sessionActive(s)) return activityIndicator(s.activity)
   // Persistent degraded states: solid (no pulse) since nothing is actively
   // happening — they hold until a login/re-check clears them.
   if (s.liveStatus === "restricted") {
-    return { state: "degraded", pulse: false, tooltip: "Restricted" }
+    return { state: "degraded", pulse: false, tooltip: t("tooltip.restricted") }
   }
   if (s.liveStatus === "auth_required") {
-    return { state: "degraded", pulse: false, tooltip: "Sign-in required" }
+    return { state: "degraded", pulse: false, tooltip: t("tooltip.signIn") }
   }
   if (s.activity === "monitoring" && s.liveStatus === "live") {
-    return { state: "info", tooltip: "Live" }
+    return { state: "info", tooltip: t("tooltip.live") }
   }
   return activityIndicator(s.activity)
 }

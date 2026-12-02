@@ -1,3 +1,4 @@
+import { Trans, useTranslation } from "react-i18next"
 import * as React from "react"
 import {
   columnFilteringFeature,
@@ -61,7 +62,7 @@ import { formatAge } from "@/i18n/format"
 import { streamerInitials, streamerLabel } from "@shared/streamer-label"
 import { refPayload } from "@shared/daemon/subjects"
 import {
-  NO_MONITOR_REASON,
+  noMonitorReason,
   platformDisplayName,
   platformNoMonitor,
   streamerChannelURL,
@@ -72,14 +73,17 @@ import {
   type StreamerView,
 } from "@/lib/daemon"
 import {
-  STATUS_LABELS,
   STATUS_SORT_ORDER,
   isMoving,
   oneShotBlockedReason,
   oneShotEligible,
   statusKey,
+  statusLabel,
   streamerIndicator,
 } from "./status"
+import { i18n } from "@/i18n"
+
+const t = i18n.getFixedT(null, "dashboard")
 
 // dashboardFeatures is the dashboard table's feature set. Filter and sort
 // functions resolve only if registered here, including the ones "auto" picks:
@@ -139,7 +143,8 @@ function columnSortChevron(sorted: false | SortDirection): React.ReactNode {
   )
 }
 
-function sortableHeader(label: string) {
+// sortableHeader takes its label as a function, so it follows the language.
+function sortableHeader(label: () => string) {
   return ({ column }: any) => {
     const sorted = column.getIsSorted()
     return (
@@ -151,7 +156,7 @@ function sortableHeader(label: string) {
         )}
         onClick={() => column.toggleSorting(sorted === "asc")}
       >
-        {label}
+        {label()}
         {columnSortChevron(sorted)}
       </button>
     )
@@ -179,7 +184,7 @@ function StatusCell({ s }: { s: StreamerView }) {
       variant="secondary"
       className={cn("font-normal", STATUS_BADGE_CLASSES[state])}
     >
-      {STATUS_LABELS[statusKey(s)]}
+      {statusLabel(statusKey(s))}
     </Badge>
   )
 }
@@ -192,6 +197,7 @@ function RemoveStreamerButton({
   s: StreamerView
   disabled: boolean
 }) {
+  const { t } = useTranslation("dashboard", { keyPrefix: "remove" })
   const [open, setOpen] = React.useState(false)
   // Focused on open, so Return confirms.
   const confirmRef = React.useRef<HTMLButtonElement>(null)
@@ -207,25 +213,29 @@ function RemoveStreamerButton({
                   className="h-8 w-8 p-0 text-destructive hover:text-destructive"
                   disabled={disabled}
                 >
-                  <span className="sr-only">Remove</span>
+                  <span className="sr-only">{t("tooltip")}</span>
                   <Trash2 />
                 </Button>
               }
             />
           }
         />
-        <TooltipContent>Remove</TooltipContent>
+        <TooltipContent>{t("tooltip")}</TooltipContent>
       </Tooltip>
       <AlertDialogContent initialFocus={confirmRef}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Remove streamer?</AlertDialogTitle>
+          <AlertDialogTitle>{t("title")}</AlertDialogTitle>
           <AlertDialogDescription>
-            This will stop recording <bdi>{streamerLabel(s)}</bdi>. Are you
-            sure?
+            <Trans
+              t={t}
+              i18nKey="description"
+              values={{ name: streamerLabel(s) }}
+              components={{ name: <bdi /> }}
+            />
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
           <AlertDialogAction
             ref={confirmRef}
             className="bg-destructive"
@@ -234,7 +244,7 @@ function RemoveStreamerButton({
               setOpen(false)
             }}
           >
-            Yes, remove
+            {t("confirm")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -308,7 +318,7 @@ export function buildColumns({
       accessorFn: (row) => [row.displayName, row.username].filter(Boolean).join(" "),
       enableHiding: false,
       meta: { cellClassName: "w-full max-w-0" },
-      header: sortableHeader("Streamer"),
+      header: sortableHeader(() => t("columns.streamer")),
       cell: ({ row }) => {
         const s = row.original
         const label = streamerLabel(s)
@@ -338,14 +348,14 @@ export function buildColumns({
       // The platform dropdown picks one exact platform; the default substring
       // match would let "tiktok" also select a future "tiktok-live".
       filterFn: "equalsString",
-      header: sortableHeader("Platform"),
+      header: sortableHeader(() => t("columns.platform")),
       cell: ({ row }) => <div>{platformDisplayName(row.original.platform)}</div>,
     },
     {
       id: "status",
       accessorFn: (row) => statusKey(row),
       enableHiding: false,
-      header: sortableHeader("Status"),
+      header: sortableHeader(() => t("columns.status")),
       sortFn: (a, b) =>
         STATUS_SORT_ORDER.indexOf(statusKey(a.original)) -
         STATUS_SORT_ORDER.indexOf(statusKey(b.original)),
@@ -354,7 +364,7 @@ export function buildColumns({
     {
       id: "last_live",
       accessorFn: (row) => row.lastLiveStart ?? 0,
-      header: sortableHeader("Last Live"),
+      header: sortableHeader(() => t("columns.last_live")),
       // Blank only when the time is genuinely unknown — a live streamer's
       // current run is the last time it went live, recording or not.
       cell: ({ row }) => <RelativeTime unixSec={row.original.lastLiveStart} />,
@@ -362,7 +372,7 @@ export function buildColumns({
     {
       id: "vods",
       accessorFn: (row) => row.vodCount,
-      header: sortableHeader("VODs"),
+      header: sortableHeader(() => t("columns.vods")),
       cell: ({ row }) => {
         const s = row.original
         const count = s.vodCount
@@ -392,13 +402,13 @@ export function buildColumns({
     {
       id: "added",
       accessorFn: (row) => row.addedAt ?? 0,
-      header: sortableHeader("Added"),
+      header: sortableHeader(() => t("columns.added")),
       cell: ({ row }) => <RelativeTime unixSec={row.original.addedAt} />,
     },
     {
       id: "monitor",
       accessorFn: (row) => row.monitor,
-      header: sortableHeader("Monitor"),
+      header: sortableHeader(() => t("columns.monitor")),
       cell: ({ row }) => {
         const s = row.original
         // Switching monitoring off turns the streamer into a one-shot, which
@@ -426,7 +436,7 @@ export function buildColumns({
               <Tooltip>
                 <TooltipTrigger render={<span>{toggle}</span>} />
                 <TooltipContent>
-                  {s.monitor ? oneShotBlockedReason(s) : NO_MONITOR_REASON}
+                  {s.monitor ? oneShotBlockedReason(s) : noMonitorReason()}
                 </TooltipContent>
               </Tooltip>
             ) : (
@@ -439,7 +449,7 @@ export function buildColumns({
     {
       id: "record",
       accessorFn: (row) => row.record,
-      header: sortableHeader("Record"),
+      header: sortableHeader(() => t("columns.record")),
       cell: ({ row }) => {
         const s = row.original
         // Recording only switches for a monitored streamer: a one-shot
@@ -466,9 +476,7 @@ export function buildColumns({
               <Tooltip>
                 <TooltipTrigger render={<span>{toggle}</span>} />
                 <TooltipContent>
-                  {platformNoMonitor(s.platform)
-                    ? "Recorded once. Remove it to stop recording."
-                    : "Recorded once. Remove it to stop recording, or enable monitoring first."}
+                  {platformNoMonitor(s.platform) ? t("recordedOnce") : t("recordedOnceMonitor")}
                 </TooltipContent>
               </Tooltip>
             )}
@@ -479,7 +487,7 @@ export function buildColumns({
     {
       id: "actions",
       enableHiding: false,
-      header: "Actions",
+      header: () => t("columns.actions"),
       cell: ({ row }) => {
         const s = row.original
         const channelURL = streamerChannelURL(s.platform, s.username)
@@ -495,7 +503,7 @@ export function buildColumns({
                     className="h-8 w-10 p-0"
                     disabled={disabled}
                   >
-                    <span className="sr-only">Open menu</span>
+                    <span className="sr-only">{t("menu.open")}</span>
                     <MoreHorizontal />
                   </Button>
                 }
@@ -503,7 +511,7 @@ export function buildColumns({
               <DropdownMenuContent align="end" className="min-w-44">
                 <DropdownMenuItem onClick={() => onEditOptions(s)}>
                   <SlidersHorizontal />
-                  <span>Edit options</span>
+                  <span>{t("menu.edit")}</span>
                 </DropdownMenuItem>
                 {/* On a retired streamer the daemon turns this into a re-check
                     that also clears the retirement — the only way back from
@@ -514,7 +522,7 @@ export function buildColumns({
                   onClick={() => client.checkStreamer(streamerRef(s))}
                 >
                   <RefreshCw />
-                  <span>Check now</span>
+                  <span>{t("menu.check")}</span>
                 </DropdownMenuItem>
                 {/* The streamer's own page URL is not stored anywhere: an add
                     resolves a pasted URL to platform/username and discards it.
@@ -525,7 +533,7 @@ export function buildColumns({
                     onClick={() => client.openExternal(channelURL)}
                   >
                     <Eye />
-                    <span>Open in browser</span>
+                    <span>{t("menu.browser")}</span>
                   </DropdownMenuItem>
                 )}
                 {/* Only while something is actually on its way to the archive
@@ -538,7 +546,7 @@ export function buildColumns({
                     onClick={() => onCancelMove(s)}
                   >
                     <CircleSlash />
-                    <span>Cancel move</span>
+                    <span>{t("menu.cancelMove")}</span>
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>

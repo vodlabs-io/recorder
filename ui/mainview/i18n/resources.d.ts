@@ -290,8 +290,150 @@ export default interface Resources {
 		  "minutes_one": "{{count}} minute",
 		  "minutes_other": "{{count}} minutes"
 	  },
+	  "noMonitorReason": "Sites without their own support can only be recorded once",
 	  "open": "Open",
+	  "pagination": {
+		  "next": "Next",
+		  "nextPage": "Go to next page",
+		  "page": "Page {{page}}",
+		  "previous": "Previous",
+		  "previousPage": "Go to previous page",
+		  "rowsPerPage": "Rows per page"
+	  },
 	  "unknownStreamer": "Unknown streamer"
+  },
+  "dashboard": {
+	  "cancelMove": {
+		  "confirm": "Yes, cancel",
+		  "confirmAll": "Yes, cancel all",
+		  "description": "Stop automatically moving their recordings to the archive folder. You'll need to manually transfer any partially-moved files yourself.",
+		  "keep": "Keep moving",
+		  "title": "Cancel move for {{name}}?",
+		  "titleAll": "Cancel all moves?"
+	  },
+	  "columns": {
+		  "actions": "Actions",
+		  "added": "Added",
+		  "last_live": "Last Live",
+		  "monitor": "Monitor",
+		  "platform": "Platform",
+		  "record": "Record",
+		  "status": "Status",
+		  "streamer": "Streamer",
+		  "vods": "VODs"
+	  },
+	  "countFiltered_one": "{{shown}} of {{count}} streamer",
+	  "countFiltered_other": "{{shown}} of {{count}} streamers",
+	  "count_one": "{{count}} streamer",
+	  "count_other": "{{count}} streamers",
+	  "empty": {
+		  "add": "Add Streamer",
+		  "description": "Add a streamer to start monitoring their channel. Recording starts automatically whenever they go live.",
+		  "title": "No streamers yet"
+	  },
+	  "jobs": {
+		  "clearFilter": "Clear the table filter",
+		  "finish": "Finish",
+		  "finishHint": "Finish this VOD now instead of waiting for recording to restart",
+		  "interrupted": "Interrupted",
+		  "interruptedCount_one": "{{count}} interrupted",
+		  "interruptedCount_other": "{{count}} interrupted",
+		  "lagging": "Lagging",
+		  "laggingCount_one": "{{count}} lagging",
+		  "laggingCount_other": "{{count}} lagging",
+		  "moving": "Moving",
+		  "movingRetrying": "Moving (retrying)",
+		  "noSpace": "No disk space",
+		  "paused": "Live Paused",
+		  "processing": "Processing",
+		  "rec": "REC",
+		  "resumeHint": "Recording that restarts in time continues in the same VOD. After that, the VOD is finished as it stands.",
+		  "resumesWithin": "Resumes within {{time}}",
+		  "retryingCount_one": "{{count}} move retrying",
+		  "retryingCount_other": "{{count}} move retrying",
+		  "showOnly": "Show only {{name}} in the table",
+		  "title": "Active Jobs",
+		  "waiting": "Waiting to resume"
+	  },
+	  "menu": {
+		  "browser": "Open in browser",
+		  "cancelMove": "Cancel move",
+		  "check": "Check now",
+		  "edit": "Edit options",
+		  "open": "Open menu"
+	  },
+	  "recordedOnce": "Recorded once. Remove it to stop recording.",
+	  "recordedOnceMonitor": "Recorded once. Remove it to stop recording, or enable monitoring first.",
+	  "remove": {
+		  "cancel": "Cancel",
+		  "confirm": "Yes, remove",
+		  "description": "This will stop recording <name>{{name}}</name>. Are you sure?",
+		  "title": "Remove streamer?",
+		  "tooltip": "Remove"
+	  },
+	  "removeAll": {
+		  "cancel": "Cancel",
+		  "confirm": "Yes, remove all",
+		  "description_one": "This will remove {{count}} streamer. Are you sure?",
+		  "description_other": "This will remove {{count}} streamers. Are you sure?",
+		  "title": "Remove all streamers?"
+	  },
+	  "status": {
+		  "label": {
+			  "blocked_no_space": "No Disk Space",
+			  "defunct": "Defunct",
+			  "disabled": "Disabled",
+			  "idle": "Idle",
+			  "invalid": "Invalid",
+			  "lagging": "Lagging",
+			  "live": "Live",
+			  "live_paused": "Live Paused",
+			  "monitoring": "Monitoring",
+			  "moving": "Moving",
+			  "processing": "Processing",
+			  "recording": "Recording",
+			  "restricted": "Restricted",
+			  "unavailable": "Unavailable"
+		  },
+		  "oneShotEnableRecording": "Enable recording first",
+		  "oneShotOnlyLive": "Only while they're live",
+		  "tooltip": {
+			  "defunct": "Account gone; no longer checked",
+			  "disabled": "Recording Disabled",
+			  "idle": "Idle",
+			  "interrupted": "Recording interrupted; it resumes if recording restarts in time",
+			  "invalid": "Invalid",
+			  "lagging": "Lagging",
+			  "live": "Live",
+			  "liveNotRecording": "Live (recording disabled)",
+			  "monitoring": "Monitoring",
+			  "moving": "Moving to destination",
+			  "movingRetrying": "Moving to destination (retrying)",
+			  "noSpace": "Not recording: the download folder is out of space",
+			  "paused": "Live Paused",
+			  "processing": "Processing",
+			  "recording": "Recording",
+			  "restricted": "Restricted",
+			  "signIn": "Sign-in required",
+			  "unavailable": "Account unavailable"
+		  }
+	  },
+	  "table": {
+		  "empty": "No streamers",
+		  "notConnected": "Not connected to daemon"
+	  },
+	  "toolbar": {
+		  "actions": "Actions",
+		  "allPlatforms": "All platforms",
+		  "cancelAllMoves": "Cancel All Moves",
+		  "clear": "Clear filters",
+		  "columns": "Columns",
+		  "disableAll": "Disable All",
+		  "enableAll": "Enable All",
+		  "platform": "Platform",
+		  "removeAll": "Remove All",
+		  "search": "Search streamers..."
+	  }
   },
   "settings": {
 	  "files": {

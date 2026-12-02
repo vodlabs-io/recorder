@@ -81,6 +81,15 @@ export function formatElapsed(totalSec: number, locale: string): string {
 	return `${hours}:${two.format(Math.floor((s % 3600) / 60))}:${two.format(s % 60)}`;
 }
 
+// formatCountdown renders time left as a clock without empty hours: "5:07",
+// or "1:02:03" from an hour up.
+export function formatCountdown(totalSec: number, locale: string): string {
+	const s = Math.max(0, Math.floor(totalSec));
+	if (s >= 3600) return formatElapsed(s, locale);
+	const two = numberFormat(locale, { minimumIntegerDigits: 2, useGrouping: false });
+	return `${numberFormat(locale, { useGrouping: false }).format(Math.floor(s / 60))}:${two.format(s % 60)}`;
+}
+
 export type AgeUnit = "year" | "month" | "week" | "day" | "hour" | "minute" | "second";
 
 // ageUnit picks how long ago something was in its one coarsest unit. Months

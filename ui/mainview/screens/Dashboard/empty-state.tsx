@@ -1,4 +1,5 @@
 import { Plus, Users } from "lucide-react"
+import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
@@ -14,6 +15,7 @@ import AddStreamer from "../AddStreamer"
 // nothing to search, filter or paginate yet, so the only thing worth offering
 // is the Add dialog the toolbar would otherwise hold.
 export function DashboardEmpty() {
+  const { t } = useTranslation("dashboard", { keyPrefix: "empty" })
   return (
     // max-w-table keeps the panel on the same column as the table it replaces.
     <div className="mx-auto flex w-full max-w-table flex-col px-4 py-16">
@@ -22,18 +24,15 @@ export function DashboardEmpty() {
           <EmptyMedia variant="icon">
             <Users />
           </EmptyMedia>
-          <EmptyTitle>No streamers yet</EmptyTitle>
-          <EmptyDescription>
-            Add a streamer to start monitoring their channel. Recording starts
-            automatically whenever they go live.
-          </EmptyDescription>
+          <EmptyTitle>{t("title")}</EmptyTitle>
+          <EmptyDescription>{t("description")}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <AddStreamer
             trigger={
               <Button>
                 <Plus />
-                Add Streamer
+                {t("add")}
               </Button>
             }
           />

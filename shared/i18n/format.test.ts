@@ -3,6 +3,7 @@ import {
 	dateStyles,
 	ageUnit,
 	formatBytes,
+	formatCountdown,
 	formatDate,
 	formatDuration,
 	formatElapsed,
@@ -54,6 +55,14 @@ describe("formatElapsed", () => {
 		expect(formatElapsed(3723, "en")).toBe("1:02:03");
 		expect(formatElapsed(100 * 3600, "en")).toBe("100:00:00");
 		expect(formatElapsed(-3, "en")).toBe("0:00:00");
+	});
+});
+
+describe("formatCountdown", () => {
+	test("English drops empty hours", () => {
+		expect(formatCountdown(307, "en")).toBe("5:07");
+		expect(formatCountdown(0, "en")).toBe("0:00");
+		expect(formatCountdown(3723, "en")).toBe("1:02:03");
 	});
 });
 

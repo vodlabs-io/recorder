@@ -8,6 +8,15 @@
 		"hours_other": "{{count}} hours"
 	},
 	"unknownStreamer": "Unknown streamer",
+	"noMonitorReason": "Sites without their own support can only be recorded once",
+	"pagination": {
+		"rowsPerPage": "Rows per page",
+		"page": "Page {{page}}",
+		"previous": "Previous",
+		"next": "Next",
+		"previousPage": "Go to previous page",
+		"nextPage": "Go to next page"
+	},
 	"age": {
 		"year_one": "{{count}}y",
 		"year_other": "{{count}}y",

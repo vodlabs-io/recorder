@@ -16,11 +16,12 @@ import { pseudoCatalog } from "@shared/i18n/pseudo";
 import about from "@shared/i18n/locales/en/about.json";
 import cleanup from "@shared/i18n/locales/en/cleanup.json";
 import common from "@shared/i18n/locales/en/common.json";
+import dashboard from "@shared/i18n/locales/en/dashboard.json";
 import settings from "@shared/i18n/locales/en/settings.json";
 import sharing from "@shared/i18n/locales/en/sharing.json";
 
 // English is bundled, so the first render never waits on a catalog.
-const resources = { en: { common, about, cleanup, settings, sharing } };
+const resources = { en: { common, about, cleanup, dashboard, settings, sharing } };
 
 // The languages the user's browser or OS prefers, most preferred first.
 function preferredLanguages(): readonly string[] {

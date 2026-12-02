@@ -1,0 +1,133 @@
+{
+	"status": {
+		"label": {
+			"blocked_no_space": "No Disk Space",
+			"recording": "Recording",
+			"lagging": "Lagging",
+			"live_paused": "Live Paused",
+			"processing": "Processing",
+			"moving": "Moving",
+			"restricted": "Restricted",
+			"live": "Live",
+			"disabled": "Disabled",
+			"monitoring": "Monitoring",
+			"idle": "Idle",
+			"unavailable": "Unavailable",
+			"defunct": "Defunct",
+			"invalid": "Invalid"
+		},
+		"oneShotOnlyLive": "Only while they're live",
+		"oneShotEnableRecording": "Enable recording first",
+		"tooltip": {
+			"noSpace": "Not recording: the download folder is out of space",
+			"recording": "Recording",
+			"monitoring": "Monitoring",
+			"processing": "Processing",
+			"moving": "Moving to destination",
+			"lagging": "Lagging",
+			"paused": "Live Paused",
+			"movingRetrying": "Moving to destination (retrying)",
+			"interrupted": "Recording interrupted; it resumes if recording restarts in time",
+			"idle": "Idle",
+			"liveNotRecording": "Live (recording disabled)",
+			"disabled": "Recording Disabled",
+			"invalid": "Invalid",
+			"unavailable": "Account unavailable",
+			"defunct": "Account gone; no longer checked",
+			"restricted": "Restricted",
+			"signIn": "Sign-in required",
+			"live": "Live"
+		}
+	},
+	"empty": {
+		"title": "No streamers yet",
+		"description": "Add a streamer to start monitoring their channel. Recording starts automatically whenever they go live.",
+		"add": "Add Streamer"
+	},
+	"columns": {
+		"streamer": "Streamer",
+		"platform": "Platform",
+		"status": "Status",
+		"last_live": "Last Live",
+		"vods": "VODs",
+		"added": "Added",
+		"monitor": "Monitor",
+		"record": "Record",
+		"actions": "Actions"
+	},
+	"remove": {
+		"tooltip": "Remove",
+		"title": "Remove streamer?",
+		"description": "This will stop recording <name>{{name}}</name>. Are you sure?",
+		"cancel": "Cancel",
+		"confirm": "Yes, remove"
+	},
+	"recordedOnce": "Recorded once. Remove it to stop recording.",
+	"recordedOnceMonitor": "Recorded once. Remove it to stop recording, or enable monitoring first.",
+	"menu": {
+		"open": "Open menu",
+		"edit": "Edit options",
+		"check": "Check now",
+		"browser": "Open in browser",
+		"cancelMove": "Cancel move"
+	},
+	"toolbar": {
+		"search": "Search streamers...",
+		"clear": "Clear filters",
+		"platform": "Platform",
+		"allPlatforms": "All platforms",
+		"columns": "Columns",
+		"actions": "Actions",
+		"disableAll": "Disable All",
+		"enableAll": "Enable All",
+		"cancelAllMoves": "Cancel All Moves",
+		"removeAll": "Remove All"
+	},
+	"removeAll": {
+		"title": "Remove all streamers?",
+		"description_one": "This will remove {{count}} streamer. Are you sure?",
+		"description_other": "This will remove {{count}} streamers. Are you sure?",
+		"cancel": "Cancel",
+		"confirm": "Yes, remove all"
+	},
+	"cancelMove": {
+		"titleAll": "Cancel all moves?",
+		"title": "Cancel move for {{name}}?",
+		"description": "Stop automatically moving their recordings to the archive folder. You'll need to manually transfer any partially-moved files yourself.",
+		"keep": "Keep moving",
+		"confirmAll": "Yes, cancel all",
+		"confirm": "Yes, cancel"
+	},
+	"table": {
+		"notConnected": "Not connected to daemon",
+		"empty": "No streamers"
+	},
+	"count_one": "{{count}} streamer",
+	"count_other": "{{count}} streamers",
+	"countFiltered_one": "{{shown}} of {{count}} streamer",
+	"countFiltered_other": "{{shown}} of {{count}} streamers",
+	"jobs": {
+		"title": "Active Jobs",
+		"laggingCount_one": "{{count}} lagging",
+		"laggingCount_other": "{{count}} lagging",
+		"interruptedCount_one": "{{count}} interrupted",
+		"interruptedCount_other": "{{count}} interrupted",
+		"retryingCount_one": "{{count}} move retrying",
+		"retryingCount_other": "{{count}} move retrying",
+		"resumeHint": "Recording that restarts in time continues in the same VOD. After that, the VOD is finished as it stands.",
+		"resumesWithin": "Resumes within {{time}}",
+		"waiting": "Waiting to resume",
+		"finishHint": "Finish this VOD now instead of waiting for recording to restart",
+		"finish": "Finish",
+		"clearFilter": "Clear the table filter",
+		"showOnly": "Show only {{name}} in the table",
+		"rec": "REC",
+		"lagging": "Lagging",
+		"paused": "Live Paused",
+		"processing": "Processing",
+		"moving": "Moving",
+		"movingRetrying": "Moving (retrying)",
+		"noSpace": "No disk space",
+		"interrupted": "Interrupted"
+	}
+}
