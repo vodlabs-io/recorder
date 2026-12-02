@@ -40,6 +40,10 @@ type job struct {
 	archiveDir   string
 	moveRel      string
 	moveResolved bool
+	// ffmpegSaid is the first complaint of the job's latest ffmpeg run, with
+	// folders left out, for its error report: ffmpeg.log stays on the user's
+	// machine.
+	ffmpegSaid string
 }
 
 type jobStage string
@@ -197,6 +201,7 @@ func (j *job) runFFmpeg(ctx context.Context, args []string, outputPath string, l
 
 	err = cmd.Run()
 	fw.flush()
+	j.ffmpegSaid = fw.said
 
 	if ctx.Err() != nil {
 		logger.Info("Context cancelled, cleaning up partial output", "output_path", outputPath)
@@ -212,6 +217,9 @@ func (j *job) runFFmpeg(ctx context.Context, args []string, outputPath string, l
 		}
 		if ffmpegNoSpace(err) {
 			return fmt.Errorf("ffmpeg failed: %w (%w)", errDiskFull, err)
+		}
+		if fw.said != "" {
+			return fmt.Errorf("ffmpeg failed: %w (ffmpeg said: %s)", err, fw.said)
 		}
 		return fmt.Errorf("ffmpeg failed: %w", err)
 	}
