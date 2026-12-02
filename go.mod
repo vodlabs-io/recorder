@@ -10,7 +10,7 @@ toolchain go1.26.11
 require (
 	github.com/DeRuina/timberjack v1.4.10
 	github.com/Eyevinn/hls-m3u8 v0.6.5
-	github.com/Eyevinn/mp4ff v0.63.0
+	github.com/Eyevinn/mp4ff v0.64.0
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/coder/websocket v1.8.15
 	github.com/dustin/go-humanize v1.1.0
@@ -33,12 +33,12 @@ require (
 	github.com/pion/webrtc/v4 v4.2.29
 	github.com/sgtdi/fswatcher v1.3.0
 	github.com/spf13/pflag v1.1.0
-	github.com/tidwall/gjson v1.20.6
+	github.com/tidwall/gjson v1.20.7
 	github.com/urfave/cli/v3 v3.14.0
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/image v0.48.0
 	golang.org/x/sys v0.50.0
-	modernc.org/sqlite v1.62.0
+	modernc.org/sqlite v1.63.0
 )
 
 require (
