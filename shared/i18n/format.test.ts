@@ -50,6 +50,8 @@ describe("formatMediaLength", () => {
 		expect(formatMediaLength(59.6, "en")).toBe("1m 00s");
 		expect(formatMediaLength(5 * 60 + 7, "en", false)).toBe("5m 7s");
 		expect(formatMediaLength(3600 + 5 * 60, "en", false)).toBe("1h 5m");
+		expect(formatMediaLength(3600 + 5 * 60, "en", "seconds")).toBe("1h 5m");
+		expect(formatMediaLength(5 * 60 + 7, "en", "seconds")).toBe("5m 07s");
 	});
 });
 

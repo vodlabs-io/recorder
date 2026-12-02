@@ -39,6 +39,7 @@ import type { DaemonClient } from "./client"
 import { retentionMethods, type RetentionMethods } from "./retention-methods"
 import { sharingMethods, type SharingMethods } from "./sharing-methods"
 import { mediaUrls, type MediaUrls } from "./media-urls"
+import { i18n } from "@/i18n"
 
 // A few requests make the daemon wait on a remote answer before it can reply,
 // so they need a ceiling above the daemon's own. Time out below it and the user
@@ -159,6 +160,7 @@ export class WebDaemonClient implements DaemonClient {
       connectOptions: {
         name: opts.name ?? "vodlabs-web",
       },
+      reconnectingMessage: () => i18n.t("banners:connection.reconnecting"),
       events: {
         onSnapshot: (snap) => {
           for (const cb of this.streamerListeners) cb(snap)
@@ -213,7 +215,7 @@ export class WebDaemonClient implements DaemonClient {
       if (await this.redirectIfSignedOut()) return
       this.setConnection({
         state: "disconnected",
-        message: "Can't reach the recorder daemon. Is it still running?",
+        message: i18n.t("banners:connection.unreachable"),
       })
     }
   }
@@ -456,8 +458,8 @@ export class WebDaemonClient implements DaemonClient {
         progress: null,
         message: behind
           ? this.container
-            ? "Update the container with `docker compose pull && docker compose up -d`."
-            : "Install it from the desktop app, or run `vod update`."
+            ? i18n.t("update:howTo.container", { command: "docker compose pull && docker compose up -d" })
+            : i18n.t("update:howTo.desktop", { command: "vod update" })
           : null,
         container: this.container,
       },

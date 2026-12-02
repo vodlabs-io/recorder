@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next"
+import { formatMediaLength } from "@/i18n/format"
 import { useCallback, useEffect, useState } from "react"
 import {
   Table,
@@ -21,16 +23,6 @@ import { appStore } from "@/state/app-state"
 import { getDaemonClient, type CloudIntervals } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
 
-// formatDuration renders seconds as a compact "Xm YYs" / "Xh Ym" / "Xs" string.
-function formatDuration(totalSec: number): string {
-  if (totalSec < 60) return `${totalSec}s`
-  const h = Math.floor(totalSec / 3600)
-  const m = Math.floor((totalSec % 3600) / 60)
-  const s = totalSec % 60
-  if (h > 0) return `${h}h ${m}m`
-  return `${m}m ${s.toString().padStart(2, "0")}s`
-}
-
 // healthColor maps an estimate against the target to a dot color: green when at
 // or under target, yellow above it, slate when unknown.
 function healthColor(estSec: number | null, targetSec: number): string {
@@ -39,6 +31,8 @@ function healthColor(estSec: number | null, targetSec: number): string {
 }
 
 export function PollingIntervals() {
+  const { t } = useTranslation("common", { keyPrefix: "polling" })
+  const { t: tc } = useTranslation("common")
   const connection = appStore((s) => s.connection)
   const connected = connection.state === "connected"
 
@@ -71,22 +65,18 @@ export function PollingIntervals() {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-4 text-sm">
         <div className="flex flex-col gap-0.5">
-          <span className="font-medium">How often streamers are checked</span>
-          <span className="text-xs text-muted-foreground">
-            Estimated polling interval for each platform.
-          </span>
+          <span className="font-medium">{t("title")}</span>
+          <span className="text-xs text-muted-foreground">{t("summary")}</span>
         </div>
 
         <Sheet onOpenChange={(open) => open && connected && fetchIntervals()}>
           <SheetTrigger render={<Button size="sm" variant="outline" />}>
-            View
+            {t("view")}
           </SheetTrigger>
           <SheetContent className="sm:max-w-md">
             <SheetHeader>
-              <SheetTitle>How often streamers are checked</SheetTitle>
-              <SheetDescription>
-                Estimated time between checks for each platform.
-              </SheetDescription>
+              <SheetTitle>{t("title")}</SheetTitle>
+              <SheetDescription>{t("description")}</SheetDescription>
             </SheetHeader>
 
             <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 pb-4">
@@ -94,8 +84,8 @@ export function PollingIntervals() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Platform</TableHead>
-                      <TableHead className="text-right">Interval</TableHead>
+                      <TableHead>{t("platform")}</TableHead>
+                      <TableHead className="text-right">{t("interval")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -106,8 +96,8 @@ export function PollingIntervals() {
                           className="h-24 text-center text-muted-foreground"
                         >
                           {!data
-                            ? `${connected ? "Loading polling intervals…" : "Daemon not connected."}${error ? ` ${error}` : ""}`
-                            : "No platforms reported."}
+                            ? [connected ? t("loading") : tc("daemonNotConnected"), error].filter(Boolean).join(" ")
+                            : t("none")}
                         </TableCell>
                       </TableRow>
                     ) : (
@@ -128,8 +118,8 @@ export function PollingIntervals() {
                           </TableCell>
                           <TableCell className="text-right font-mono tabular-nums">
                             {pi.estimated_seconds === null
-                              ? "unknown"
-                              : formatDuration(pi.estimated_seconds)}
+                              ? t("unknown")
+                              : formatMediaLength(pi.estimated_seconds, "seconds")}
                           </TableCell>
                         </TableRow>
                       ))
@@ -139,9 +129,7 @@ export function PollingIntervals() {
               </div>
 
               {data && error && (
-                <p className="text-xs text-destructive">
-                  Failed to refresh: {error}
-                </p>
+                <p className="text-xs text-destructive">{t("refreshFailed", { error })}</p>
               )}
             </div>
           </SheetContent>

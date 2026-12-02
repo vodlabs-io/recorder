@@ -1,25 +1,28 @@
+import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
 import { AlertTriangle, Loader2 } from "lucide-react"
 import { Banner, PAGE_BANNER } from "@/components/banner"
 import { Button } from "@/components/ui/button"
 import { appStore } from "@/state/app-state"
 import type { ConnectionState } from "@/lib/daemon"
 
-function labelFor(state: ConnectionState): string {
+function labelFor(state: ConnectionState, t: TFunction<"banners", "connection">): string {
   switch (state) {
     case "connecting":
-      return "Connecting to the recorder…"
+      return t("connecting")
     case "downloading":
-      return "Setting up…"
+      return t("downloading")
     case "disconnected":
-      return "Recorder disconnected"
+      return t("disconnected")
     case "no-binary":
-      return "Recorder unavailable"
+      return t("unavailable")
     default:
-      return "Connected"
+      return t("connected")
   }
 }
 
 export function ConnectionBanner() {
+  const { t } = useTranslation("banners", { keyPrefix: "connection" })
   const connection = appStore((s) => s.connection)
   const retryConnect = appStore((s) => s.retryConnect)
 
@@ -37,12 +40,12 @@ export function ConnectionBanner() {
       action={
         connecting ? undefined : (
           <Button size="sm" variant="outline" onClick={() => retryConnect()}>
-            Retry
+            {t("retry")}
           </Button>
         )
       }
     >
-      <span className="font-medium">{labelFor(connection.state)}</span>
+      <span className="font-medium">{labelFor(connection.state, t)}</span>
       {connection.message ? (
         <span className="text-muted-foreground"> {connection.message}</span>
       ) : null}

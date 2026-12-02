@@ -14,6 +14,7 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar"
 import { useLocation } from 'react-router-dom'
+import { useTranslation } from "react-i18next"
 import { sidebarItems } from "@/data/sidebar-items";
 import { appStore } from "@/state/app-state";
 import { selectUpdateAvailable } from "@/state/update";
@@ -31,6 +32,9 @@ function AttentionDot() {
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+  // Subscribes the sidebar to language changes; the item titles read the
+  // active language themselves.
+  const { t } = useTranslation()
 
   const location = useLocation();
 
@@ -59,7 +63,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <SidebarGroup>
           <SidebarMenu>
             {sidebarItems.navMain.map((item) => (
-              <SidebarMenuItem key={item.title}>
+              <SidebarMenuItem key={item.url}>
                   <SidebarMenuButton
                     className="cursor-default"
                     tooltip={item.title}
@@ -82,7 +86,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   )}
               </SidebarMenuItem>
             ))}
-            <SidebarMenuItem key={updateItem.title}>
+            <SidebarMenuItem key={updateItem.url}>
               <SidebarMenuButton
                 className="cursor-default"
                 tooltip={updateItem.title}
@@ -97,7 +101,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               />
             </SidebarMenuItem>
             {sidebarItems.navSettings.map((item) => (
-              <SidebarMenuItem key={item.title}>
+              <SidebarMenuItem key={item.url}>
                   <SidebarMenuButton
                     className="cursor-default"
                     tooltip={item.title}
@@ -110,7 +114,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   />
                   <SidebarMenuSub>
                     {item.items?.filter((subItem) => sharingVisible || !subItem.url.endsWith("/sharing")).map((subItem) => (
-                      <SidebarMenuSubItem key={subItem.title}>
+                      <SidebarMenuSubItem key={subItem.url}>
                         <SidebarMenuSubButton
                           className="cursor-default"
                           isActive = {location.pathname == subItem.url.substring(1)}
@@ -127,7 +131,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   </SidebarMenuSub>
               </SidebarMenuItem>
             ))}
-            <SidebarMenuItem key={aboutItem.title}>
+            <SidebarMenuItem key={aboutItem.url}>
               <SidebarMenuButton
                 className="cursor-default"
                 tooltip={aboutItem.title}
@@ -150,11 +154,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuItem>
               <SidebarMenuButton
                 className="cursor-default"
-                tooltip="Sign out"
+                tooltip={t("nav.signOut")}
                 onClick={() => void client.signOut()}
               >
                 <LogOut />
-                <span>Sign out</span>
+                <span>{t("nav.signOut")}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>

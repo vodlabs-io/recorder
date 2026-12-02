@@ -17,6 +17,61 @@
 		"previousPage": "Go to previous page",
 		"nextPage": "Go to next page"
 	},
+	"nav": {
+		"dashboard": "Dashboard",
+		"vods": "VOD Archive",
+		"encoding": "Encoding",
+		"accounts": "Accounts",
+		"update": "Update",
+		"settings": "Settings",
+		"general": "General",
+		"files": "Files",
+		"cleanup": "Cleanup",
+		"sharing": "Sharing",
+		"recording": "Recording",
+		"processing": "Processing",
+		"about": "About",
+		"signOut": "Sign out"
+	},
+	"polling": {
+		"title": "How often streamers are checked",
+		"summary": "Estimated polling interval for each platform.",
+		"view": "View",
+		"description": "Estimated time between checks for each platform.",
+		"platform": "Platform",
+		"interval": "Interval",
+		"loading": "Loading polling intervals…",
+		"none": "No platforms reported.",
+		"unknown": "unknown",
+		"refreshFailed": "Failed to refresh: {{error}}"
+	},
+	"folderSuggestion": {
+		"writable": "mounted volume",
+		"readOnly": "mounted volume, read-only"
+	},
+	"ui": {
+		"close": "Close",
+		"pagination": "pagination",
+		"morePages": "More pages",
+		"sidebar": "Sidebar",
+		"sidebarDescription": "Displays the mobile sidebar.",
+		"toggleSidebar": "Toggle Sidebar"
+	},
+	"breadcrumb": {
+		"dashboard": "Dashboard",
+		"vods": "Vods",
+		"encoding": "Encoding",
+		"accounts": "Accounts",
+		"update": "Update",
+		"settings": "Settings",
+		"general": "General",
+		"files": "Files",
+		"cleanup": "Cleanup",
+		"sharing": "Sharing",
+		"recording": "Recording",
+		"processing": "Processing",
+		"about": "About"
+	},
 	"age": {
 		"year_one": "{{count}}y",
 		"year_other": "{{count}}y",

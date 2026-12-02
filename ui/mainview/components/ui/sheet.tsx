@@ -1,3 +1,4 @@
+import { i18n } from "@/i18n"
 import * as React from "react"
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 
@@ -70,7 +71,7 @@ function SheetContent({
           >
             <XIcon
             />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{i18n.t("common:ui.close")}</span>
           </SheetPrimitive.Close>
         )}
       </SheetPrimitive.Popup>

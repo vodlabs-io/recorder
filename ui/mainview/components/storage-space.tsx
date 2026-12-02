@@ -1,3 +1,5 @@
+import { Trans, useTranslation } from "react-i18next"
+import { i18n } from "@/i18n"
 import { AlertTriangle, HardDrive, HelpCircle } from "lucide-react"
 import { Banner, PAGE_BANNER } from "@/components/banner"
 import {
@@ -33,7 +35,7 @@ function barClass(state: SpaceState): string {
 }
 
 function rootLabel(root: StorageRoot): string {
-  return root.paths[0] ?? "(unset)"
+  return root.paths[0] ?? i18n.t("banners:storage.unset")
 }
 
 // StorageBars renders one bar per Storage root. Returns null until the daemon
@@ -52,6 +54,7 @@ export function StorageBars({ className }: { className?: string }) {
 }
 
 function StorageBar({ root }: { root: StorageRoot }) {
+  const { t } = useTranslation("banners", { keyPrefix: "storage" })
   const label = rootLabel(root)
   const extra = root.paths.length - 1
 
@@ -65,7 +68,7 @@ function StorageBar({ root }: { root: StorageRoot }) {
         <span className="truncate" title={label}>
           {label}
         </span>
-        <span className="text-muted-foreground">unavailable</span>
+        <span className="text-muted-foreground">{t("unavailable")}</span>
       </div>
     )
   }
@@ -80,12 +83,11 @@ function StorageBar({ root }: { root: StorageRoot }) {
         </span>
         {extra > 0 && (
           <span className="text-muted-foreground">
-            +{extra} more folder{extra > 1 ? "s" : ""}
+            {t("more", { count: extra })}
           </span>
         )}
         <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
-          {formatBytes(root.usage.free_bytes)} free of{" "}
-          {formatBytes(root.usage.total_bytes)}
+          {t("free", { free: formatBytes(root.usage.free_bytes), total: formatBytes(root.usage.total_bytes) })}
         </span>
       </div>
       <div
@@ -94,7 +96,7 @@ function StorageBar({ root }: { root: StorageRoot }) {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(used * 100)}
-        aria-label={`${label} disk usage`}
+        aria-label={t("usage", { label })}
       >
         <div
           className={`h-full ${barClass(root.state)}`}
@@ -118,13 +120,14 @@ export function selectStorageNeedsAttention(s: {
 // renders nothing until the daemon has published a sample, so a cold start
 // leaves no empty card behind.
 export function StorageCard() {
+  const { t } = useTranslation("banners", { keyPrefix: "storage" })
   const diskStatus = appStore((s) => s.daemon.diskStatus)
   if (!diskStatus || diskStatus.roots.length === 0) return null
 
   return (
     <Card className="w-full">
       <CardHeader>
-        <CardTitle className="text-sm">Disk space</CardTitle>
+        <CardTitle className="text-sm">{t("title")}</CardTitle>
       </CardHeader>
       <CardContent>
         <StorageBars />
@@ -138,6 +141,7 @@ export function StorageCard() {
 // The condition belongs to the folder, not to any one VOD: twenty wedged VODs
 // are one problem, so this is shown once rather than repeated on every row.
 export function LowSpaceBanner() {
+  const { t } = useTranslation("banners", { keyPrefix: "storage" })
   const diskStatus = appStore((s) => s.daemon.diskStatus)
   const retention = appStore((s) => s.daemon.retention)
   if (!diskStatus) return null
@@ -158,25 +162,31 @@ export function LowSpaceBanner() {
       <div className="space-y-0.5">
         {full.map((r) => (
           <div key={rootLabel(r)}>
-            <span className="font-medium">Out of space:</span>{" "}
-            <span className="break-all">{rootLabel(r)}</span> has only{" "}
-            {formatBytes(r.usage.free_bytes)} free. Recordings will not start and
-            finished ones cannot be moved until you free some space.
+            <Trans
+              t={t}
+              i18nKey="full"
+              values={{ path: rootLabel(r), free: formatBytes(r.usage.free_bytes) }}
+              components={{ strong: <span className="font-medium" />, path: <span className="break-all" /> }}
+            />
           </div>
         ))}
         {low.map((r) => (
           <div key={rootLabel(r)}>
-            <span className="font-medium">Running low:</span>{" "}
-            <span className="break-all">{rootLabel(r)}</span> has{" "}
-            {formatBytes(r.usage.free_bytes)} free.
+            <Trans
+              t={t}
+              i18nKey="low"
+              values={{ path: rootLabel(r), free: formatBytes(r.usage.free_bytes) }}
+              components={{ strong: <span className="font-medium" />, path: <span className="break-all" /> }}
+            />
           </div>
         ))}
         {retention && !retention.active && (
           <div>
-            <a className="underline underline-offset-2" href="#/settings/cleanup">
-              Set up automatic cleanup
-            </a>{" "}
-            to delete old recordings before the disk fills.
+            <Trans
+              t={t}
+              i18nKey="cleanup"
+              components={{ a: <a className="underline underline-offset-2" href="#/settings/cleanup" /> }}
+            />
           </div>
         )}
       </div>

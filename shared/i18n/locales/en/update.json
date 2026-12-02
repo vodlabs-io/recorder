@@ -24,5 +24,9 @@
 		"description": "{{pending}}. Installing restarts the recorder. It stops recording and saves what it has so far.",
 		"cancel": "Cancel",
 		"install": "Install"
+	},
+	"howTo": {
+		"container": "Update the container with `{{command}}`.",
+		"desktop": "Install it from the desktop app, or run `{{command}}`."
 	}
 }

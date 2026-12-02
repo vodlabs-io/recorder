@@ -1,3 +1,6 @@
+import { Trans, useTranslation } from "react-i18next"
+import { locale } from "@/i18n"
+import { formatDate } from "@/i18n/format"
 import { Ban, Clock, CloudOff, ListX } from "lucide-react"
 import { Banner, PAGE_BANNER } from "@/components/banner"
 import { appStore } from "@/state/app-state"
@@ -13,6 +16,7 @@ import type { ServiceState } from "@shared/types"
 // already running carry on. Without this the app just shows everyone as they
 // were last seen, which reads as a quiet evening rather than an outage.
 export function ServiceBanner() {
+  const { t } = useTranslation("banners")
   const service = appStore((s) => s.daemon.service)
   const registration = appStore((s) => s.daemon.registration)
   const blocked = appStore((s) => s.daemon.blocked)
@@ -32,15 +36,11 @@ export function ServiceBanner() {
 
   return (
     <Banner className={PAGE_BANNER} icon={CloudOff} align="start">
-      <span className="font-medium">Can't reach the VodLabs service</span>
-      <span className="text-muted-foreground">
-        {" "}
-        It keeps retrying. Recordings already running continue, but nothing can
-        be checked and no new recording starts until it's back.
-      </span>
+      <span className="font-medium">{t("service.unreachableTitle")}</span>
+      <span className="text-muted-foreground"> {t("service.unreachableText")}</span>
       {service.error ? (
         <span className="mt-1 block text-xs text-muted-foreground">
-          Last error: {service.error}
+          {t("lastError", { error: service.error })}
         </span>
       ) : null}
     </Banner>
@@ -50,17 +50,23 @@ export function ServiceBanner() {
 // BlockedBanner explains a recorder the service refuses outright. Nothing is
 // checked meanwhile; the daemon asks again hourly and when the block ends.
 function BlockedBanner({ until }: { until: number | null }) {
-  const ends = until
-    ? new Date(until * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
-    : null
+  const { t } = useTranslation("banners", { keyPrefix: "service" })
+  const components = {
+    title: <span className="font-medium" />,
+    muted: <span className="text-muted-foreground" />,
+  }
   return (
     <Banner tone="danger" className={PAGE_BANNER} icon={Ban} align="start">
-      <span className="font-medium">This recorder is blocked from VodLabs cloud services</span>
-      <span className="text-muted-foreground">
-        {" "}
-        {ends ? `until ${ends}.` : "with no set end."} Nothing is checked and no
-        new recording starts meanwhile; recordings already running continue.
-      </span>
+      {until ? (
+        <Trans
+          t={t}
+          i18nKey="blocked"
+          values={{ date: formatDate(until * 1000, "dateTimeMedium") }}
+          components={components}
+        />
+      ) : (
+        <Trans t={t} i18nKey="blockedOpen" components={components} />
+      )}
     </Banner>
   )
 }
@@ -71,16 +77,13 @@ function BlockedBanner({ until }: { until: number | null }) {
 // and the app would otherwise just look empty. It clears on its own within a
 // minute of the fix.
 function ClockBanner({ skewSec }: { skewSec: number }) {
+  const { t } = useTranslation("banners", { keyPrefix: "service" })
   return (
     <Banner tone="danger" className={PAGE_BANNER} icon={Clock} align="start">
-      <span className="font-medium">This computer's clock is wrong</span>
+      <span className="font-medium">{t("clockTitle")}</span>
       <span className="text-muted-foreground">
         {" "}
-        It is {describeClockSkew(skewSec)} off, so the VodLabs service refuses
-        every request: no streamer can be added or checked, and no new
-        recording starts. Set this computer's date, time and time zone
-        correctly; turning on automatic time in the system settings usually
-        does it. This clears within a minute of the fix.
+        {t("clockText", { skew: describeClockSkew(skewSec, locale()) })}
       </span>
     </Banner>
   )
@@ -90,25 +93,21 @@ function ClockBanner({ skewSec }: { skewSec: number }) {
 // Rows added since the last good subscribe would otherwise read "Monitoring"
 // while nothing checks them.
 function SubscribeBanner({ service }: { service: ServiceState }) {
+  const { t } = useTranslation("banners")
   const retryAt = service.subscribe_retry_at ? new Date(service.subscribe_retry_at) : null
-  const retry =
-    retryAt && retryAt.getTime() > Date.now()
-      ? ` It retries at ${retryAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`
-      : " It keeps retrying."
   return (
     <Banner className={PAGE_BANNER} icon={ListX} align="start">
       <span className="font-medium">
-        {service.rate_limited
-          ? "Streamer list changed too often"
-          : "Couldn't update your streamers with the VodLabs service"}
+        {service.rate_limited ? t("service.rateLimited") : t("service.subscribeFailed")}
       </span>
       <span className="text-muted-foreground">
         {" "}
-        Streamers added since the last update aren't checked yet, so they can't
-        start recording.{retry}
+        {retryAt && retryAt.getTime() > Date.now()
+          ? t("service.subscribeRetryAt", { time: formatDate(retryAt, "time") })
+          : t("service.subscribeText")}
       </span>
       <span className="mt-1 block text-xs text-muted-foreground">
-        Last error: {service.subscribe_error}
+        {t("lastError", { error: service.subscribe_error ?? "" })}
       </span>
     </Banner>
   )

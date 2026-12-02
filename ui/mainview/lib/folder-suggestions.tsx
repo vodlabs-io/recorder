@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import { useEffect, useState } from "react"
 import { getDaemonClient, type FolderSuggestion } from "@/lib/daemon"
 
@@ -38,13 +39,14 @@ export function FolderDatalist({
   folders: FolderSuggestion[]
   writableOnly?: boolean
 }) {
+  const { t } = useTranslation("common", { keyPrefix: "folderSuggestion" })
   return (
     <datalist id={id}>
       {folders
         .filter((f) => f.writable || !writableOnly)
         .map((f) => (
           <option key={f.path} value={f.path}>
-            {f.writable ? "mounted volume" : "mounted volume, read-only"}
+            {f.writable ? t("writable") : t("readOnly")}
           </option>
         ))}
     </datalist>

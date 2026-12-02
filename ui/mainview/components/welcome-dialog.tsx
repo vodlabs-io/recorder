@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import { useEffect, useState } from "react"
 import { ExternalLink, FolderOpen, Users } from "lucide-react"
 import {
@@ -26,6 +27,7 @@ import { refreshErrorReports, setErrorReports, useErrorReports } from "@/lib/err
 type Step = 0 | 1 | 2
 
 export function WelcomeDialog() {
+  const { t } = useTranslation("dialogs", { keyPrefix: "welcome" })
   const prefsHydrated = appStore((s) => s.prefsHydrated)
   const seen = appStore((s) => s.prefs.welcome_seen)
   const connection = appStore((s) => s.connection)
@@ -84,22 +86,12 @@ export function WelcomeDialog() {
         {step === 0 && (
           <>
             <DialogHeader>
-              <DialogTitle>Welcome to VodLabs Recorder</DialogTitle>
-              <DialogDescription>
-                Add the streamers you follow, and their broadcasts are automatically recorded
-                as they go live.
-              </DialogDescription>
+              <DialogTitle>{t("title")}</DialogTitle>
+              <DialogDescription>{t("description")}</DialogDescription>
             </DialogHeader>
             <div className="space-y-3 text-sm text-muted-foreground">
-              <p>
-                Recording happens locally on this machine. The
-                VodLabs Cloud service monitors streamers and notifies you when 
-                they're live.
-              </p>
-              <p>
-                If you sign in to a platform on the Accounts page, that login is stored on this
-                device, encrypted, and is never sent to VodLabs.
-              </p>
+              <p>{t("local")}</p>
+              <p>{t("logins")}</p>
               <p>
                 <Button
                   variant="link"
@@ -108,19 +100,15 @@ export function WelcomeDialog() {
                     getDaemonClient().openExternal("https://vodlabs.io/privacy")
                   }
                 >
-                  Privacy Policy
+                  {t("privacy")}
                   <ExternalLink className="ml-1 h-3 w-3" />
                 </Button>
               </p>
               {reports?.available && reports.enabled === null && (
                 <div className="flex items-start justify-between gap-4 rounded-md border p-3">
                   <div className="space-y-1">
-                    <p className="font-medium text-foreground">Send error reports</p>
-                    <p>
-                      When the recorder hits an error or crashes, it tells VodLabs what went
-                      wrong so it can be fixed. Reports can name streamers and folders, never
-                      your logins. You can change this later in Settings.
-                    </p>
+                    <p className="font-medium text-foreground">{t("reports")}</p>
+                    <p>{t("reportsText")}</p>
                   </div>
                   <Switch checked={sendReports} onCheckedChange={setSendReports} />
                 </div>
@@ -132,11 +120,8 @@ export function WelcomeDialog() {
         {step === 1 && (
           <>
             <DialogHeader>
-              <DialogTitle>Where recordings go</DialogTitle>
-              <DialogDescription>
-                Recordings are written here as they are captured. A local disk
-                with room to spare works best.
-              </DialogDescription>
+              <DialogTitle>{t("whereTitle")}</DialogTitle>
+              <DialogDescription>{t("whereText")}</DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <p className="wrap-break-word rounded-md border bg-muted/40 p-3 font-mono text-xs">
@@ -145,12 +130,10 @@ export function WelcomeDialog() {
               {getDaemonClient().capabilities.chooseDirectory && (
                 <Button variant="outline" size="sm" onClick={chooseFolder}>
                   <FolderOpen className="mr-1 h-4 w-4" />
-                  Choose a different folder
+                  {t("chooseFolder")}
                 </Button>
               )}
-              <p className="text-sm text-muted-foreground">
-                You can change this later in Settings.
-              </p>
+              <p className="text-sm text-muted-foreground">{t("changeLater")}</p>
             </div>
           </>
         )}
@@ -158,19 +141,15 @@ export function WelcomeDialog() {
         {step === 2 && (
           <>
             <DialogHeader>
-              <DialogTitle>Catching streams</DialogTitle>
-              <DialogDescription>
-                Turn this on to auto-resume recordings after a reboot.
-              </DialogDescription>
+              <DialogTitle>{t("catchingTitle")}</DialogTitle>
+              <DialogDescription>{t("catchingText")}</DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
               {loginSupported && (
                 <div className="flex items-start justify-between gap-4 rounded-md border p-3">
                   <div className="space-y-1 text-sm">
-                    <p className="font-medium">Start at login</p>
-                    <p className="text-muted-foreground">
-                      Launches VodLabs Recorder minimized to the system tray when you log in to your computer.
-                    </p>
+                    <p className="font-medium">{t("startAtLogin")}</p>
+                    <p className="text-muted-foreground">{t("startAtLoginText")}</p>
                   </div>
                   <Switch
                     checked={startAtLogin ?? false}
@@ -185,7 +164,7 @@ export function WelcomeDialog() {
 
         <DialogFooter className="sm:justify-between">
           <Button variant="ghost" size="sm" onClick={finish}>
-            Skip
+            {t("skip")}
           </Button>
           <div className="flex gap-2">
             {step > 0 && (
@@ -194,16 +173,16 @@ export function WelcomeDialog() {
                 size="sm"
                 onClick={() => setStep((step - 1) as Step)}
               >
-                Back
+                {t("back")}
               </Button>
             )}
             {step < 2 ? (
               <Button size="sm" onClick={() => setStep((step + 1) as Step)}>
-                Next
+                {t("next")}
               </Button>
             ) : (
               <Button size="sm" onClick={finish}>
-                Add your first streamer
+                {t("finish")}
               </Button>
             )}
           </div>

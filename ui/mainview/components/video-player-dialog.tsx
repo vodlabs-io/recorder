@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { Download, ExternalLink, Loader2 } from "lucide-react"
 import {
@@ -22,6 +23,7 @@ type Source = { stream: RecordingStreamUrls } | { file: true }
 // recording holds a file that can't be streamed (WebM). The daemon serves
 // files with Range support, so seeking works either way.
 export function VideoPlayerDialog() {
+  const { t } = useTranslation("dialogs", { keyPrefix: "player" })
   const { dir, file, title, subtitle, open } = playerStore()
   const client = getDaemonClient()
   const [source, setSource] = useState<Source | null>(null)
@@ -81,13 +83,13 @@ export function VideoPlayerDialog() {
               }}
             >
               <ExternalLink className="h-4 w-4" />
-              Open {file} in system player
+              {t("openSystem", { file })}
             </Button>
           )}
           {canDownloadVODs() && (
             <Button variant="outline" onClick={() => downloadVOD(dir, file)}>
               <Download className="h-4 w-4" />
-              Download {file}
+              {t("download", { file })}
             </Button>
           )}
         </div>

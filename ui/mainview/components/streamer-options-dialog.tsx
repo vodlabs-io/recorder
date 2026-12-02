@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import { useEffect, useState } from "react"
 import {
   Dialog,
@@ -38,6 +39,7 @@ export function StreamerOptionsDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation("streamer")
   const [monitor, setMonitor] = useState(true)
   const [variant, setVariant] = useState("")
   const [outputTemplate, setOutputTemplate] = useState("")
@@ -146,7 +148,7 @@ export function StreamerOptionsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Streamer options</DialogTitle>
+          <DialogTitle>{t("dialog.title")}</DialogTitle>
           <DialogDescription>
             {streamer
               ? `${platformDisplayName(streamer.platform)} · ${streamer.username}`
@@ -177,9 +179,9 @@ export function StreamerOptionsDialog({
             onDeletePartFilesChange={setDeletePartFiles}
             variantPlaceholder={defaults?.variant ?? ""}
             outputTemplatePlaceholder={defaults?.output_template}
-            splitSizePlaceholder={defaults?.split_size || "Off"}
-            splitDurationPlaceholder={defaults?.split_duration || "Off"}
-            archiveDirPlaceholder={defaults?.archive_dir || "Off"}
+            splitSizePlaceholder={defaults?.split_size || t("off")}
+            splitDurationPlaceholder={defaults?.split_duration || t("off")}
+            archiveDirPlaceholder={defaults?.archive_dir || t("off")}
             splitSize={splitSize}
             onSplitSizeChange={setSplitSize}
             splitDuration={splitDuration}
@@ -193,10 +195,8 @@ export function StreamerOptionsDialog({
             <label className="flex items-start gap-2 text-sm">
               <Checkbox checked={protect} onCheckedChange={(v) => setProtect(v === true)} />
               <span>
-                Protect this streamer's recordings from cleanup
-                <span className="block text-xs text-muted-foreground">
-                  Automatic cleanup never deletes them, including future ones.
-                </span>
+                {t("dialog.protect")}
+                <span className="block text-xs text-muted-foreground">{t("dialog.protectHint")}</span>
               </span>
             </label>
           )}
@@ -206,10 +206,10 @@ export function StreamerOptionsDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("dialog.cancel")}
           </Button>
           <Button onClick={save} disabled={saving}>
-            {saving ? "Saving…" : "Save"}
+            {saving ? t("dialog.saving") : t("dialog.save")}
           </Button>
         </DialogFooter>
       </DialogContent>

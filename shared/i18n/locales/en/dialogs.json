@@ -13,5 +13,56 @@
 		"descriptionPending": "{{pending}}. Quitting stops recording and finishes saving your files in the background before the app closes.",
 		"cancel": "Cancel",
 		"quit": "Quit"
+	},
+	"welcome": {
+		"title": "Welcome to {{app}}",
+		"description": "Add the streamers you follow, and their broadcasts are automatically recorded as they go live.",
+		"local": "Recording happens locally on this machine. The {{brand}} Cloud service monitors streamers and notifies you when they're live.",
+		"logins": "If you sign in to a platform on the Accounts page, that login is stored on this device, encrypted, and is never sent to {{brand}}.",
+		"privacy": "Privacy Policy",
+		"reports": "Send error reports",
+		"reportsText": "When the recorder hits an error or crashes, it tells {{brand}} what went wrong so it can be fixed. Reports can name streamers and folders, never your logins. You can change this later in Settings.",
+		"whereTitle": "Where recordings go",
+		"whereText": "Recordings are written here as they are captured. A local disk with room to spare works best.",
+		"chooseFolder": "Choose a different folder",
+		"changeLater": "You can change this later in Settings.",
+		"catchingTitle": "Catching streams",
+		"catchingText": "Turn this on to auto-resume recordings after a reboot.",
+		"startAtLogin": "Start at login",
+		"startAtLoginText": "Launches {{app}} minimized to the system tray when you log in to your computer.",
+		"skip": "Skip",
+		"back": "Back",
+		"next": "Next",
+		"finish": "Add your first streamer"
+	},
+	"bug": {
+		"title": "Report a bug",
+		"thanks": "Thanks. The report reached {{brand}}.",
+		"intro": "Tell {{brand}} what went wrong. Your recorder's version, client ID and operating system are sent with it.",
+		"reportId": "Report ID",
+		"noReply": "Reports don't get a reply. To follow up, or to discuss it in public, open a GitHub issue: it will name this report.",
+		"placeholder": "What happened, and what did you expect? Which streamer or platform, if it's about a recording.",
+		"logs": "Attach recent logs",
+		"logsHint": "The end of each log file. Logs can name the streamers you follow, your folders and the addresses the recorder connected to, with your user name, emails and tokens taken out. Never your logins.",
+		"failed": "Could not send: {{error}}",
+		"unavailable": "This build can't send bug reports. Open a GitHub issue instead.",
+		"issue": "Open a GitHub issue",
+		"done": "Done",
+		"sending": "Sending…",
+		"send": "Send report"
+	},
+	"player": {
+		"openSystem": "Open {{file}} in system player",
+		"download": "Download {{file}}"
+	},
+	"cookies": {
+		"required": "Paste your Cookie header first.",
+		"title": "Add {{platform}} cookies",
+		"description": "Paste the <code>{{header}}</code> header from a signed-in {{platform}} tab in your browser (DevTools → Network → a request → Request Headers → Cookie). It stays on this device and is never uploaded.",
+		"insecure": "This page isn't on HTTPS, so the cookies you paste cross your network unencrypted and anyone on it could sign in as you. Open the Web UI over HTTPS, or from the recorder's own machine at localhost, before pasting a login.",
+		"placeholder": "name=value; name2=value2; …",
+		"cancel": "Cancel",
+		"saving": "Saving…",
+		"save": "Save login"
 	}
 }

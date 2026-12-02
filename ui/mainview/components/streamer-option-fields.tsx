@@ -1,3 +1,5 @@
+import { Trans, useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
 import { useState } from "react"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -17,10 +19,15 @@ import { FolderDatalist, useFolderSuggestions } from "@/lib/folder-suggestions"
 // Per-streamer overrides that can be left to inherit the global default.
 export type TriState = "inherit" | "on" | "off"
 
-const DELETE_PART_FILES_LABELS: Record<TriState, string> = {
-  inherit: "Inherit global default",
-  on: "Delete after processing",
-  off: "Keep raw parts",
+function deletePartFilesLabel(value: TriState, t: TFunction<"streamer", "options">): string {
+  switch (value) {
+    case "inherit":
+      return t("deleteParts.inherit")
+    case "on":
+      return t("deleteParts.on")
+    case "off":
+      return t("deleteParts.off")
+  }
 }
 
 // The set of per-streamer recording options shared by the "Add streamer" and
@@ -48,9 +55,9 @@ export function StreamerOptionFields({
   onArchiveDirChange,
   variantPlaceholder = "",
   outputTemplatePlaceholder,
-  splitSizePlaceholder = "Off",
-  splitDurationPlaceholder = "Off",
-  archiveDirPlaceholder = "Global default",
+  splitSizePlaceholder,
+  splitDurationPlaceholder,
+  archiveDirPlaceholder,
   collapsibleAdvanced = false,
   container = false,
   monitorLockedReason,
@@ -83,6 +90,8 @@ export function StreamerOptionFields({
   // live and recording; the edit dialog passes a reason when it isn't.
   monitorLockedReason?: string
 }) {
+  const { t } = useTranslation("streamer", { keyPrefix: "options" })
+  const { t: ts } = useTranslation("streamer")
   const [showAdvanced, setShowAdvanced] = useState(false)
   const folders = useFolderSuggestions()
 
@@ -90,7 +99,7 @@ export function StreamerOptionFields({
     <>
       {/* Variant */}
       <div className="grid grid-cols-3 items-center gap-x-4 gap-y-1">
-        <Label className="justify-end text-right">Variant</Label>
+        <Label className="justify-end text-right">{t("variant")}</Label>
         <Input
           className="col-span-2"
           placeholder={variantPlaceholder}
@@ -98,13 +107,13 @@ export function StreamerOptionFields({
           onChange={(e) => onVariantChange(e.target.value)}
         />
         <div className="col-span-2 col-start-2 text-xs text-muted-foreground">
-          Quality to record (e.g. best, worst, 720p). Empty = global default.
+          {t("variantHint")}
         </div>
       </div>
 
       {/* Output template */}
       <div className="grid grid-cols-3 items-center gap-x-4 gap-y-1">
-        <Label className="justify-end text-right">Output template</Label>
+        <Label className="justify-end text-right">{t("template")}</Label>
         <OutputTemplateInput
           className="col-span-2"
           value={outputTemplate}
@@ -112,81 +121,79 @@ export function StreamerOptionFields({
           placeholder={outputTemplatePlaceholder}
         />
         <div className="col-span-2 col-start-2 text-xs text-muted-foreground">
-          Per-streamer folder layout override. Empty = global default.
+          {t("templateHint")}
         </div>
       </div>
 
       {/* Delete part files */}
       <div className="grid grid-cols-3 items-center gap-x-4">
-        <Label className="justify-end text-right">Delete part files</Label>
+        <Label className="justify-end text-right">{t("deletePartsLabel")}</Label>
         <Select
           value={deletePartFiles}
           onValueChange={(v) => onDeletePartFilesChange(v as TriState)}
         >
           <SelectTrigger className="col-span-2">
             <SelectValue>
-              {(value: TriState) => DELETE_PART_FILES_LABELS[value]}
+              {(value: TriState) => deletePartFilesLabel(value, t)}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="inherit">Inherit global default</SelectItem>
-            <SelectItem value="on">Delete after processing</SelectItem>
-            <SelectItem value="off">Keep raw parts</SelectItem>
+            <SelectItem value="inherit">{t("deleteParts.inherit")}</SelectItem>
+            <SelectItem value="on">{t("deleteParts.on")}</SelectItem>
+            <SelectItem value="off">{t("deleteParts.off")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
 
       {/* Max file size */}
       <div className="grid grid-cols-3 items-center gap-x-4 gap-y-1">
-        <Label className="justify-end text-right">Max file size</Label>
+        <Label className="justify-end text-right">{t("splitSize")}</Label>
         <Input
           className="col-span-2"
-          placeholder={splitSizePlaceholder}
+          placeholder={splitSizePlaceholder ?? ts("off")}
           value={splitSize}
           onChange={(e) => onSplitSizeChange(e.target.value)}
         />
         <div className="col-span-2 col-start-2 text-xs text-muted-foreground">
-          Split VOD at this raw size (e.g. "2GB"). Empty = global default; "off" = no limit.
+          {t("splitSizeHint")}
         </div>
       </div>
 
       {/* Max duration */}
       <div className="grid grid-cols-3 items-center gap-x-4 gap-y-1">
-        <Label className="justify-end text-right">Max duration</Label>
+        <Label className="justify-end text-right">{t("splitDuration")}</Label>
         <Input
           className="col-span-2"
-          placeholder={splitDurationPlaceholder}
+          placeholder={splitDurationPlaceholder ?? ts("off")}
           value={splitDuration}
           onChange={(e) => onSplitDurationChange(e.target.value)}
         />
         <div className="col-span-2 col-start-2 text-xs text-muted-foreground">
-          Split VOD at this duration (e.g. "1h30m"). Empty = global default; "off" = no limit.
+          {t("splitDurationHint")}
         </div>
       </div>
 
       {/* Archive folder */}
       <div className="grid grid-cols-3 items-center gap-x-4 gap-y-1">
-        <Label className="justify-end text-right">Archive folder</Label>
+        <Label className="justify-end text-right">{t("archive")}</Label>
         <Input
           className="col-span-2"
-          placeholder={archiveDirPlaceholder}
+          placeholder={archiveDirPlaceholder ?? t("globalDefault")}
           value={archiveDir}
           onChange={(e) => onArchiveDirChange(e.target.value)}
           list="streamer-archive-dir-folders"
         />
         <FolderDatalist id="streamer-archive-dir-folders" folders={folders} writableOnly />
         <div className="col-span-2 col-start-2 text-xs text-muted-foreground">
-          Move this streamer's finished recordings out of the download folder to
-          here. Empty = global default; "off" = keep them in the download folder.
-          {container && (
-            <>
-              {" "}
-              In Docker, use a container path inside a mounted volume (e.g. a
-              subdirectory of the archive volume like{" "}
-              <code className="font-mono">/archive/name</code>); host paths are
-              rejected. See the Docker guide (docs/docker.md in the recorder
-              repository).
-            </>
+          {container ? (
+            <Trans
+              t={t}
+              i18nKey="archiveHintContainer"
+              values={{ path: "/archive/name", guide: "docs/docker.md" }}
+              components={{ code: <code className="font-mono" /> }}
+            />
+          ) : (
+            t("archiveHint")
           )}
         </div>
       </div>
@@ -197,7 +204,7 @@ export function StreamerOptionFields({
     <>
       {/* Monitor */}
       <div className="grid grid-cols-3 items-start gap-x-4">
-        <Label className="justify-end pt-0.5 text-right">Monitor</Label>
+        <Label className="justify-end pt-0.5 text-right">{t("monitor")}</Label>
         <div className="col-span-2 flex flex-col gap-1">
           <div className="flex items-center gap-3">
             <Checkbox
@@ -206,9 +213,7 @@ export function StreamerOptionFields({
               onCheckedChange={(v) => onMonitorChange(v === true)}
             />
             <span className="text-sm text-muted-foreground">
-              {monitor
-                ? "Record every time streamer goes live"
-                : "Record current live only (one-shot)"}
+              {monitor ? t("monitorOn") : t("monitorOff")}
             </span>
           </div>
           {monitorLockedReason && (
@@ -229,7 +234,7 @@ export function StreamerOptionFields({
             onClick={() => setShowAdvanced((v) => !v)}
           >
             {showAdvanced ? <ChevronDown /> : <ChevronRight />}
-            Advanced options
+            {t("advanced")}
           </Button>
 
           {showAdvanced && (

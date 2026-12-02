@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next"
+import { defaultVariables } from "@shared/i18n/languages"
 import { useState } from "react"
 import { ChevronsUpDown, ExternalLink, LogIn, LogOut, Share2, User } from "lucide-react"
 
@@ -48,6 +50,7 @@ function errorText(err: unknown): string {
 // account. While Sharing is a closed test, a Recorder that isn't signed in
 // shows nothing here (see SHARING_OPEN).
 export function NavUser() {
+  const { t } = useTranslation("sharing")
   const { isMobile } = useSidebar()
   const account = useCloudAccount()
   const visible = useSharingVisible()
@@ -103,12 +106,12 @@ export function NavUser() {
             >
               <LogIn className="size-4" />
               <span className="group-data-[collapsible=icon]:hidden">
-                {busy ? "Opening browser…" : "Sign in to VodLabs"}
+                {busy ? t("signIn.opening") : t("signIn.button")}
               </span>
             </Button>
             {waiting && !error && (
               <span className="px-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-                Confirm in your browser to finish.
+                {t("signIn.confirm")}
               </span>
             )}
             {error && (
@@ -122,7 +125,7 @@ export function NavUser() {
     )
   }
 
-  const email = account.email || "Signed in"
+  const email = account.email || t("account.signedIn")
   const initial = email.charAt(0).toUpperCase()
 
   return (
@@ -139,7 +142,7 @@ export function NavUser() {
                   <AvatarFallback className="rounded-lg">{initial}</AvatarFallback>
                 </Avatar>
                 <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-medium">VodLabs</span>
+                  <span className="truncate font-medium">{defaultVariables.brand}</span>
                   <span className="truncate text-xs">{email}</span>
                 </div>
                 <ChevronsUpDown className="ml-auto size-4" />
@@ -167,16 +170,16 @@ export function NavUser() {
               }}
             >
               <Share2 />
-              Sharing
+              {t("account.menu")}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => getDaemonClient().openExternal(DASHBOARD_URL)}>
               <ExternalLink />
-              Your account
+              {t("account.yourAccount")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={busy} onClick={() => setConfirmSignOut(true)}>
               <LogOut />
-              Sign out
+              {t("account.signOut")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -184,14 +187,11 @@ export function NavUser() {
         <AlertDialog open={confirmSignOut} onOpenChange={(o) => !o && !busy && setConfirmSignOut(false)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Sign out of {email}?</AlertDialogTitle>
-              <AlertDialogDescription>
-                The VODs this Recorder shares are withdrawn from vod.garden. Your recordings stay
-                where they are, and you can sign in again at any time.
-              </AlertDialogDescription>
+              <AlertDialogTitle>{t("account.signOutTitle", { email })}</AlertDialogTitle>
+              <AlertDialogDescription>{t("account.signOutText")}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+              <AlertDialogCancel disabled={busy}>{t("account.cancel")}</AlertDialogCancel>
               <AlertDialogAction
                 disabled={busy}
                 onClick={(e) => {
@@ -199,7 +199,7 @@ export function NavUser() {
                   void signOut()
                 }}
               >
-                Sign out
+                {t("account.signOut")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

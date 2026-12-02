@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
 import React from 'react'
 import { AppSidebar } from "@/components/app-sidebar"
 import {
@@ -34,20 +36,53 @@ import Encoding from './screens/encoding'
 import { appStore } from './state/app-state'
 import { getDaemonClient } from '@/lib/daemon'
 
+// breadcrumbLabel names a route segment; one without a name shows capitalized.
+function breadcrumbLabel(segment: string, t: TFunction<"common", "breadcrumb">): string {
+  switch (segment) {
+    case "dashboard":
+      return t("dashboard")
+    case "vods":
+      return t("vods")
+    case "encoding":
+      return t("encoding")
+    case "accounts":
+      return t("accounts")
+    case "update":
+      return t("update")
+    case "settings":
+      return t("settings")
+    case "general":
+      return t("general")
+    case "files":
+      return t("files")
+    case "cleanup":
+      return t("cleanup")
+    case "sharing":
+      return t("sharing")
+    case "recording":
+      return t("recording")
+    case "processing":
+      return t("processing")
+    case "about":
+      return t("about")
+  }
+  return segment.charAt(0).toUpperCase() + segment.slice(1)
+}
+
 const DynamicHashBreadcrumbs = () => {
+  const { t } = useTranslation("common", { keyPrefix: "breadcrumb" })
   const location = useLocation();
   const pathSegments = location.pathname.substring(1).split('/').filter(Boolean);
 
   const breadcrumbItems = pathSegments.map((segment, index) => {
     const href = '#' + pathSegments.slice(0, index + 1).join('/');
     const isLast = index === pathSegments.length - 1;
-    const capitalizedSegment = segment.charAt(0).toUpperCase() + segment.slice(1);
 
     return (
       <React.Fragment key={href}>
         <BreadcrumbItem>
           <BreadcrumbPage>
-            {capitalizedSegment}
+            {breadcrumbLabel(segment, t)}
           </BreadcrumbPage>
         </BreadcrumbItem>
         {!isLast && <BreadcrumbSeparator />}

@@ -80,6 +80,62 @@ export default interface Resources {
 		  "signedOut": "Not signed in"
 	  }
   },
+  "banners": {
+	  "connection": {
+		  "connected": "Connected",
+		  "connecting": "Connecting to the recorder…",
+		  "disconnected": "Recorder disconnected",
+		  "downloading": "Setting up…",
+		  "reconnecting": "Reconnecting to daemon…",
+		  "retry": "Retry",
+		  "unavailable": "Recorder unavailable",
+		  "unreachable": "Can't reach the recorder daemon. Is it still running?"
+	  },
+	  "errorReports": {
+		  "no": "No thanks",
+		  "privacy": "What's in a report",
+		  "text": "When the recorder hits an error or crashes, it tells {{brand}} what went wrong. Reports can name streamers and folders, never your logins. You can change this in Settings.",
+		  "title": "Help fix bugs by sending error reports?",
+		  "yes": "Send reports"
+	  },
+	  "lastError": "Last error: {{error}}",
+	  "registration": {
+		  "text": "It keeps retrying in the background, and everything here starts working once it succeeds. Until then it cannot tell whether anyone is live. Check this machine's internet connection.",
+		  "title": "This recorder could not reach the {{brand}} service to set itself up"
+	  },
+	  "roots_one": "{{count}} storage root is unavailable: {{path}}",
+	  "roots_other": "{{count}} storage roots are unavailable (offline drive?).",
+	  "service": {
+		  "blocked": "<title>This recorder is blocked from {{brand}} cloud services</title> <muted>until {{date}}. Nothing is checked and no new recording starts meanwhile; recordings already running continue.</muted>",
+		  "blockedOpen": "<title>This recorder is blocked from {{brand}} cloud services</title> <muted>with no set end. Nothing is checked and no new recording starts meanwhile; recordings already running continue.</muted>",
+		  "clockText": "It is {{skew}} off, so the {{brand}} service refuses every request: no streamer can be added or checked, and no new recording starts. Set this computer's date, time and time zone correctly; turning on automatic time in the system settings usually does it. This clears within a minute of the fix.",
+		  "clockTitle": "This computer's clock is wrong",
+		  "rateLimited": "Streamer list changed too often",
+		  "subscribeFailed": "Couldn't update your streamers with the {{brand}} service",
+		  "subscribeRetryAt": "Streamers added since the last update aren't checked yet, so they can't start recording. It retries at {{time}}.",
+		  "subscribeText": "Streamers added since the last update aren't checked yet, so they can't start recording. It keeps retrying.",
+		  "unreachableText": "It keeps retrying. Recordings already running continue, but nothing can be checked and no new recording starts until it's back.",
+		  "unreachableTitle": "Can't reach the {{brand}} service"
+	  },
+	  "storage": {
+		  "cleanup": "<a>Set up automatic cleanup</a> to delete old recordings before the disk fills.",
+		  "free": "{{free}} free of {{total}}",
+		  "full": "<strong>Out of space:</strong> <path>{{path}}</path> has only {{free}} free. Recordings will not start and finished ones cannot be moved until you free some space.",
+		  "low": "<strong>Running low:</strong> <path>{{path}}</path> has {{free}} free.",
+		  "more_one": "+{{count}} more folder",
+		  "more_other": "+{{count}} more folders",
+		  "title": "Disk space",
+		  "unavailable": "unavailable",
+		  "unset": "(unset)",
+		  "usage": "{{label}} disk usage"
+	  },
+	  "updateRequired": {
+		  "text": "Nothing can be checked or recorded until it updates.",
+		  "textVersion": "Nothing can be checked or recorded until it updates to {{version}}.",
+		  "title": "This recorder is too old to use the {{brand}} service",
+		  "update": "Update"
+	  }
+  },
   "cleanup": {
 	  "apply": {
 		  "cleanUpNow": "Clean up now",
@@ -315,12 +371,47 @@ export default interface Resources {
 		  "year_one": "{{count}}y",
 		  "year_other": "{{count}}y"
 	  },
+	  "breadcrumb": {
+		  "about": "About",
+		  "accounts": "Accounts",
+		  "cleanup": "Cleanup",
+		  "dashboard": "Dashboard",
+		  "encoding": "Encoding",
+		  "files": "Files",
+		  "general": "General",
+		  "processing": "Processing",
+		  "recording": "Recording",
+		  "settings": "Settings",
+		  "sharing": "Sharing",
+		  "update": "Update",
+		  "vods": "Vods"
+	  },
 	  "daemonNotConnected": "Daemon not connected.",
 	  "duration": {
 		  "hours_one": "{{count}} hour",
 		  "hours_other": "{{count}} hours",
 		  "minutes_one": "{{count}} minute",
 		  "minutes_other": "{{count}} minutes"
+	  },
+	  "folderSuggestion": {
+		  "readOnly": "mounted volume, read-only",
+		  "writable": "mounted volume"
+	  },
+	  "nav": {
+		  "about": "About",
+		  "accounts": "Accounts",
+		  "cleanup": "Cleanup",
+		  "dashboard": "Dashboard",
+		  "encoding": "Encoding",
+		  "files": "Files",
+		  "general": "General",
+		  "processing": "Processing",
+		  "recording": "Recording",
+		  "settings": "Settings",
+		  "sharing": "Sharing",
+		  "signOut": "Sign out",
+		  "update": "Update",
+		  "vods": "VOD Archive"
 	  },
 	  "noMonitorReason": "Sites without their own support can only be recorded once",
 	  "open": "Open",
@@ -331,6 +422,26 @@ export default interface Resources {
 		  "previous": "Previous",
 		  "previousPage": "Go to previous page",
 		  "rowsPerPage": "Rows per page"
+	  },
+	  "polling": {
+		  "description": "Estimated time between checks for each platform.",
+		  "interval": "Interval",
+		  "loading": "Loading polling intervals…",
+		  "none": "No platforms reported.",
+		  "platform": "Platform",
+		  "refreshFailed": "Failed to refresh: {{error}}",
+		  "summary": "Estimated polling interval for each platform.",
+		  "title": "How often streamers are checked",
+		  "unknown": "unknown",
+		  "view": "View"
+	  },
+	  "ui": {
+		  "close": "Close",
+		  "morePages": "More pages",
+		  "pagination": "pagination",
+		  "sidebar": "Sidebar",
+		  "sidebarDescription": "Displays the mobile sidebar.",
+		  "toggleSidebar": "Toggle Sidebar"
 	  },
 	  "unknownStreamer": "Unknown streamer"
   },
@@ -468,6 +579,36 @@ export default interface Resources {
 	  }
   },
   "dialogs": {
+	  "bug": {
+		  "done": "Done",
+		  "failed": "Could not send: {{error}}",
+		  "intro": "Tell {{brand}} what went wrong. Your recorder's version, client ID and operating system are sent with it.",
+		  "issue": "Open a GitHub issue",
+		  "logs": "Attach recent logs",
+		  "logsHint": "The end of each log file. Logs can name the streamers you follow, your folders and the addresses the recorder connected to, with your user name, emails and tokens taken out. Never your logins.",
+		  "noReply": "Reports don't get a reply. To follow up, or to discuss it in public, open a GitHub issue: it will name this report.",
+		  "placeholder": "What happened, and what did you expect? Which streamer or platform, if it's about a recording.",
+		  "reportId": "Report ID",
+		  "send": "Send report",
+		  "sending": "Sending…",
+		  "thanks": "Thanks. The report reached {{brand}}.",
+		  "title": "Report a bug",
+		  "unavailable": "This build can't send bug reports. Open a GitHub issue instead."
+	  },
+	  "cookies": {
+		  "cancel": "Cancel",
+		  "description": "Paste the <code>{{header}}</code> header from a signed-in {{platform}} tab in your browser (DevTools → Network → a request → Request Headers → Cookie). It stays on this device and is never uploaded.",
+		  "insecure": "This page isn't on HTTPS, so the cookies you paste cross your network unencrypted and anyone on it could sign in as you. Open the Web UI over HTTPS, or from the recorder's own machine at localhost, before pasting a login.",
+		  "placeholder": "name=value; name2=value2; …",
+		  "required": "Paste your Cookie header first.",
+		  "save": "Save login",
+		  "saving": "Saving…",
+		  "title": "Add {{platform}} cookies"
+	  },
+	  "player": {
+		  "download": "Download {{file}}",
+		  "openSystem": "Open {{file}} in system player"
+	  },
 	  "quit": {
 		  "cancel": "Cancel",
 		  "description": "Quitting stops recording and finishes saving your files in the background before the app closes.",
@@ -482,6 +623,27 @@ export default interface Resources {
 		  "saving_other": "{{count}} recordings still saving",
 		  "title": "Quit {{app}}?",
 		  "working": "Working…"
+	  },
+	  "welcome": {
+		  "back": "Back",
+		  "catchingText": "Turn this on to auto-resume recordings after a reboot.",
+		  "catchingTitle": "Catching streams",
+		  "changeLater": "You can change this later in Settings.",
+		  "chooseFolder": "Choose a different folder",
+		  "description": "Add the streamers you follow, and their broadcasts are automatically recorded as they go live.",
+		  "finish": "Add your first streamer",
+		  "local": "Recording happens locally on this machine. The {{brand}} Cloud service monitors streamers and notifies you when they're live.",
+		  "logins": "If you sign in to a platform on the Accounts page, that login is stored on this device, encrypted, and is never sent to {{brand}}.",
+		  "next": "Next",
+		  "privacy": "Privacy Policy",
+		  "reports": "Send error reports",
+		  "reportsText": "When the recorder hits an error or crashes, it tells {{brand}} what went wrong so it can be fixed. Reports can name streamers and folders, never your logins. You can change this later in Settings.",
+		  "skip": "Skip",
+		  "startAtLogin": "Start at login",
+		  "startAtLoginText": "Launches {{app}} minimized to the system tray when you log in to your computer.",
+		  "title": "Welcome to {{app}}",
+		  "whereText": "Recordings are written here as they are captured. A local disk with room to spare works best.",
+		  "whereTitle": "Where recordings go"
 	  }
   },
   "encoding": {
@@ -602,6 +764,15 @@ export default interface Resources {
 	  }
   },
   "sharing": {
+	  "account": {
+		  "cancel": "Cancel",
+		  "menu": "Sharing",
+		  "signOut": "Sign out",
+		  "signOutText": "The VODs this Recorder shares are withdrawn from {{site}}. Your recordings stay where they are, and you can sign in again at any time.",
+		  "signOutTitle": "Sign out of {{email}}?",
+		  "signedIn": "Signed in",
+		  "yourAccount": "Your account"
+	  },
 	  "blocked": {
 		  "not_enabled": "Sharing is a closed test, and your account isn't in it yet. Nothing is shared until it is.",
 		  "not_linked": "This Recorder isn't signed in to a {{brand}} account any more. Sign in again to share.",
@@ -712,7 +883,39 @@ export default interface Resources {
 		  "urlRequired": "URL is required.",
 		  "username": "Username"
 	  },
-	  "off": "Off"
+	  "dialog": {
+		  "cancel": "Cancel",
+		  "protect": "Protect this streamer's recordings from cleanup",
+		  "protectHint": "Automatic cleanup never deletes them, including future ones.",
+		  "save": "Save",
+		  "saving": "Saving…",
+		  "title": "Streamer options"
+	  },
+	  "off": "Off",
+	  "options": {
+		  "advanced": "Advanced options",
+		  "archive": "Archive folder",
+		  "archiveHint": "Move this streamer's finished recordings out of the download folder to here. Empty = global default; \"off\" = keep them in the download folder.",
+		  "archiveHintContainer": "Move this streamer's finished recordings out of the download folder to here. Empty = global default; \"off\" = keep them in the download folder. In Docker, use a container path inside a mounted volume (e.g. a subdirectory of the archive volume like <code>{{path}}</code>); host paths are rejected. See the Docker guide ({{guide}} in the recorder repository).",
+		  "deleteParts": {
+			  "inherit": "Inherit global default",
+			  "off": "Keep raw parts",
+			  "on": "Delete after processing"
+		  },
+		  "deletePartsLabel": "Delete part files",
+		  "globalDefault": "Global default",
+		  "monitor": "Monitor",
+		  "monitorOff": "Record current live only (one-shot)",
+		  "monitorOn": "Record every time streamer goes live",
+		  "splitDuration": "Max duration",
+		  "splitDurationHint": "Split VOD at this duration (e.g. \"1h30m\"). Empty = global default; \"off\" = no limit.",
+		  "splitSize": "Max file size",
+		  "splitSizeHint": "Split VOD at this raw size (e.g. \"2GB\"). Empty = global default; \"off\" = no limit.",
+		  "template": "Output template",
+		  "templateHint": "Per-streamer folder layout override. Empty = global default.",
+		  "variant": "Variant",
+		  "variantHint": "Quality to record (e.g. best, worst, 720p). Empty = global default."
+	  }
   },
   "update": {
 	  "confirm": {
@@ -722,6 +925,10 @@ export default interface Resources {
 		  "title": "Install update?"
 	  },
 	  "container": "container",
+	  "howTo": {
+		  "container": "Update the container with `{{command}}`.",
+		  "desktop": "Install it from the desktop app, or run `{{command}}`."
+	  },
 	  "install": "Install and restart",
 	  "installing": "Installing…",
 	  "intro": "The app and the recorder service update together. New versions download automatically.",

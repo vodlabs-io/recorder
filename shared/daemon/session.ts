@@ -61,6 +61,9 @@ export interface DaemonSessionOptions {
   // watches and the reconnect keyset reconciliation.
   kvFilters?: string[];
   pushDebounceMs?: number;
+  // The connection message while the session reconnects, in the caller's
+  // language; English when omitted.
+  reconnectingMessage?: () => string;
 }
 
 // platformlogin.> carries the local platform-login status for the Accounts UI,
@@ -76,6 +79,7 @@ export class DaemonSession {
   private readonly conn: DaemonConnection;
   private readonly state = new StreamerState();
   private readonly events: DaemonSessionEvents;
+  private readonly reconnectingMessage: () => string;
   private readonly connectOptions?: Partial<ConnectionOptions>;
   private readonly kvFilters: string[];
   private readonly pushDebounceMs: number;
@@ -102,6 +106,7 @@ export class DaemonSession {
   private resyncPending = false;
 
   constructor(opts: DaemonSessionOptions) {
+    this.reconnectingMessage = opts.reconnectingMessage ?? (() => "Reconnecting to daemon…");
     if (!opts.connection && !opts.connect) {
       throw new Error("DaemonSession needs a connection or a connect function");
     }
@@ -313,7 +318,7 @@ export class DaemonSession {
         if (s.type === "disconnect") {
           this.emitConnection({
             state: "connecting",
-            message: "Reconnecting to daemon…",
+            message: this.reconnectingMessage(),
           });
         } else if (s.type === "reconnect") {
           this.emitConnection({ state: "connected" });

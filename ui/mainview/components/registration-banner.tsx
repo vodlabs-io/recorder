@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import { AlertTriangle } from "lucide-react"
 import { Banner, PAGE_BANNER } from "@/components/banner"
 import { appStore } from "@/state/app-state"
@@ -14,6 +15,7 @@ import { appStore } from "@/state/app-state"
 // Only ever shown before a first successful registration — the credentials are
 // on disk afterwards, and a later outage is an ordinary connection problem.
 export function RegistrationBanner() {
+  const { t } = useTranslation("banners")
   const registration = appStore((s) => s.daemon.registration)
   const blocked = appStore((s) => s.daemon.blocked)
 
@@ -23,18 +25,11 @@ export function RegistrationBanner() {
 
   return (
     <Banner className={PAGE_BANNER} icon={AlertTriangle}>
-      <span className="font-medium">
-        This recorder could not reach the VodLabs service to set itself up
-      </span>
-      <span className="text-muted-foreground">
-        {" "}
-        It keeps retrying in the background, and everything here starts working
-        once it succeeds. Until then it cannot tell whether anyone is live.
-        Check this machine's internet connection.
-      </span>
+      <span className="font-medium">{t("registration.title")}</span>
+      <span className="text-muted-foreground"> {t("registration.text")}</span>
       {registration.error ? (
         <span className="mt-1 block text-xs text-muted-foreground">
-          Last error: {registration.error}
+          {t("lastError", { error: registration.error })}
         </span>
       ) : null}
     </Banner>

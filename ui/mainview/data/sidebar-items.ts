@@ -7,18 +7,26 @@ import {
   Settings2,
   Video,
 } from "lucide-react"
+import { i18n } from "@/i18n"
+
+// Titles are getters, so each read follows the active language.
+const t = i18n.getFixedT(null, "common")
 
 // Named so the sidebar can hang the running/queued badge on this entry
 // without matching a URL string twice.
 const encodingItem = {
-  title: "Encoding",
+  get title() {
+    return t("nav.encoding")
+  },
   url: "#/encoding",
   icon: Cpu,
 };
 
 // Named so the sidebar can hang the expired-login dot on it.
 const accountsItem = {
-  title: "Accounts",
+  get title() {
+    return t("nav.accounts")
+  },
   url: "#/accounts",
   icon: KeyRound,
 };
@@ -26,12 +34,16 @@ const accountsItem = {
 export const sidebarItems = {
   navMain: [
     {
-      title: "Dashboard",
+      get title() {
+        return t("nav.dashboard")
+      },
       url: "#/dashboard",
       icon: Video,
     },
     {
-      title: "VOD Archive",
+      get title() {
+        return t("nav.vods")
+      },
       url: "#/vods",
       icon: Film,
     },
@@ -43,46 +55,64 @@ export const sidebarItems = {
   // Its own top-level item (rendered between navMain and navSettings). The
   // sidebar shows a badge on it when an app or daemon update is available.
   navUpdate: {
-    title: "Update",
+    get title() {
+      return t("nav.update")
+    },
     url: "#/update",
     icon: CircleArrowUp,
   },
   navSettings: [
     {
-      title: "Settings",
+      get title() {
+        return t("nav.settings")
+      },
       url: "#/settings/general",
       icon: Settings2,
       items: [
         {
-          title: "General",
+          get title() {
+            return t("nav.general")
+          },
           url: "#/settings/general",
         },
         {
-          title: "Files",
+          get title() {
+            return t("nav.files")
+          },
           url: "#/settings/files",
         },
         {
-          title: "Cleanup",
+          get title() {
+            return t("nav.cleanup")
+          },
           url: "#/settings/cleanup",
         },
         // Shown only where sign-in is (see SHARING_OPEN in state/sharing).
         {
-          title: "Sharing",
+          get title() {
+            return t("nav.sharing")
+          },
           url: "#/settings/sharing",
         },
         {
-          title: "Recording",
+          get title() {
+            return t("nav.recording")
+          },
           url: "#/settings/recording",
         },
         {
-          title: "Processing",
+          get title() {
+            return t("nav.processing")
+          },
           url: "#/settings/processing",
         },
       ],
     },
   ],
   navAbout: {
-    title: "About",
+    get title() {
+      return t("nav.about")
+    },
     url: "#/about",
     icon: Info,
   },

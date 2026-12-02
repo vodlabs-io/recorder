@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import { useEffect, useState } from "react"
 import { Bug, ExternalLink } from "lucide-react"
 import { Banner, PAGE_BANNER } from "@/components/banner"
@@ -9,14 +10,15 @@ import { appStore } from "@/state/app-state"
 const PRIVACY_URL = "https://vodlabs.io/privacy#error-reports"
 
 // PrivacyLink opens the policy's section on what error and bug reports hold.
-export function PrivacyLink({ children = "What's in a report" }: { children?: string }) {
+export function PrivacyLink({ children }: { children?: string }) {
+  const { t } = useTranslation("banners", { keyPrefix: "errorReports" })
   return (
     <Button
       variant="link"
       className="h-auto p-0 text-xs"
       onClick={() => getDaemonClient().openExternal(PRIVACY_URL)}
     >
-      {children}
+      {children ?? t("privacy")}
       <ExternalLink className="ml-1 h-3 w-3" />
     </Button>
   )
@@ -26,6 +28,7 @@ export function PrivacyLink({ children = "What's in a report" }: { children?: st
 // answers in the welcome dialog; this is for one that predates the question.
 // Either answer hides it for good: Settings › General changes it later.
 export function ErrorReportsBanner() {
+  const { t } = useTranslation("banners", { keyPrefix: "errorReports" })
   const reports = useErrorReports()
   const connected = appStore((s) => s.connection.state === "connected")
   const welcomeSeen = appStore((s) => s.prefsHydrated && s.prefs.welcome_seen)
@@ -54,20 +57,16 @@ export function ErrorReportsBanner() {
       action={
         <div className="flex shrink-0 gap-2">
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => answer(false)}>
-            No thanks
+            {t("no")}
           </Button>
           <Button size="sm" disabled={busy} onClick={() => answer(true)}>
-            Send reports
+            {t("yes")}
           </Button>
         </div>
       }
     >
-      <span className="font-medium">Help fix bugs by sending error reports?</span>
-      <span className="text-muted-foreground">
-        {" "}
-        When the recorder hits an error or crashes, it tells VodLabs what went wrong. Reports
-        can name streamers and folders, never your logins. You can change this in Settings.{" "}
-      </span>
+      <span className="font-medium">{t("title")}</span>
+      <span className="text-muted-foreground"> {t("text")} </span>
       <PrivacyLink />
     </Banner>
   )

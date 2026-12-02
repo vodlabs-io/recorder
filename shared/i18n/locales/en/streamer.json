@@ -17,5 +17,37 @@
 		"checking": "Checking…",
 		"submit": "Add"
 	},
-	"off": "Off"
+	"off": "Off",
+	"options": {
+		"deleteParts": {
+			"inherit": "Inherit global default",
+			"on": "Delete after processing",
+			"off": "Keep raw parts"
+		},
+		"globalDefault": "Global default",
+		"variant": "Variant",
+		"variantHint": "Quality to record (e.g. best, worst, 720p). Empty = global default.",
+		"template": "Output template",
+		"templateHint": "Per-streamer folder layout override. Empty = global default.",
+		"deletePartsLabel": "Delete part files",
+		"splitSize": "Max file size",
+		"splitSizeHint": "Split VOD at this raw size (e.g. \"2GB\"). Empty = global default; \"off\" = no limit.",
+		"splitDuration": "Max duration",
+		"splitDurationHint": "Split VOD at this duration (e.g. \"1h30m\"). Empty = global default; \"off\" = no limit.",
+		"archive": "Archive folder",
+		"archiveHint": "Move this streamer's finished recordings out of the download folder to here. Empty = global default; \"off\" = keep them in the download folder.",
+		"archiveHintContainer": "Move this streamer's finished recordings out of the download folder to here. Empty = global default; \"off\" = keep them in the download folder. In Docker, use a container path inside a mounted volume (e.g. a subdirectory of the archive volume like <code>{{path}}</code>); host paths are rejected. See the Docker guide ({{guide}} in the recorder repository).",
+		"monitor": "Monitor",
+		"monitorOn": "Record every time streamer goes live",
+		"monitorOff": "Record current live only (one-shot)",
+		"advanced": "Advanced options"
+	},
+	"dialog": {
+		"title": "Streamer options",
+		"protect": "Protect this streamer's recordings from cleanup",
+		"protectHint": "Automatic cleanup never deletes them, including future ones.",
+		"cancel": "Cancel",
+		"save": "Save",
+		"saving": "Saving…"
+	}
 }

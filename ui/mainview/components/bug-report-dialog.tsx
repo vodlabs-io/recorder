@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import { useState } from "react"
 import { Check, ClipboardCopy, ExternalLink } from "lucide-react"
 import {
@@ -32,6 +33,7 @@ export function BugReportDialog({
   // openIssue opens the GitHub bug form, naming this report when it was sent.
   openIssue: (reportId?: string) => void
 }) {
+  const { t } = useTranslation("dialogs", { keyPrefix: "bug" })
   const reports = useErrorReports()
   const [message, setMessage] = useState("")
   const [includeLogs, setIncludeLogs] = useState(true)
@@ -91,34 +93,29 @@ export function BugReportDialog({
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Report a bug</DialogTitle>
+          <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>
-            {sentId
-              ? "Thanks. The report reached VodLabs."
-              : "Tell VodLabs what went wrong. Your recorder's version, client ID and operating system are sent with it."}
+            {sentId ? t("thanks") : t("intro")}
           </DialogDescription>
         </DialogHeader>
 
         {sentId ? (
           <div className="space-y-3 text-sm">
             <div className="flex items-center gap-2">
-              <span className="text-muted-foreground">Report ID</span>
+              <span className="text-muted-foreground">{t("reportId")}</span>
               <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{sentId}</code>
               <Button size="sm" variant="ghost" onClick={copyId}>
                 {copied ? <Check className="h-3 w-3" /> : <ClipboardCopy className="h-3 w-3" />}
               </Button>
             </div>
-            <p className="text-muted-foreground">
-              Reports don't get a reply. To follow up, or to discuss it in public, open a
-              GitHub issue: it will name this report.
-            </p>
+            <p className="text-muted-foreground">{t("noReply")}</p>
           </div>
         ) : available ? (
           <div className="space-y-3 text-sm">
             <Textarea
               autoFocus
               rows={6}
-              placeholder="What happened, and what did you expect? Which streamer or platform, if it's about a recording."
+              placeholder={t("placeholder")}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               disabled={sending}
@@ -131,35 +128,29 @@ export function BugReportDialog({
                 onCheckedChange={(v) => setIncludeLogs(v === true)}
               />
               <span>
-                Attach recent logs
-                <span className="block text-xs text-muted-foreground">
-                  The end of each log file. Logs can name the streamers you follow, your
-                  folders and the addresses the recorder connected to, with your user name,
-                  emails and tokens taken out. Never your logins.
-                </span>
+                {t("logs")}
+                <span className="block text-xs text-muted-foreground">{t("logsHint")}</span>
               </span>
             </label>
-            {error && <p className="text-xs text-red-500">Could not send: {error}</p>}
+            {error && <p className="text-xs text-red-500">{t("failed", { error })}</p>}
             <PrivacyLink />
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            This build can't send bug reports. Open a GitHub issue instead.
-          </p>
+          <p className="text-sm text-muted-foreground">{t("unavailable")}</p>
         )}
 
         <DialogFooter className="sm:justify-between">
           <Button variant="ghost" size="sm" onClick={() => openIssue(sentId ?? undefined)}>
-            Open a GitHub issue
+            {t("issue")}
             <ExternalLink className="ml-1 h-3 w-3" />
           </Button>
           {sentId || !available ? (
             <Button size="sm" onClick={() => close(false)}>
-              Done
+              {t("done")}
             </Button>
           ) : (
             <Button size="sm" disabled={sending || !message.trim()} onClick={send}>
-              {sending ? "Sending…" : "Send report"}
+              {sending ? t("sending") : t("send")}
             </Button>
           )}
         </DialogFooter>

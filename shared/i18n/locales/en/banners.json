@@ -1,0 +1,56 @@
+{
+	"connection": {
+		"connecting": "Connecting to the recorder…",
+		"downloading": "Setting up…",
+		"disconnected": "Recorder disconnected",
+		"unavailable": "Recorder unavailable",
+		"connected": "Connected",
+		"retry": "Retry",
+		"reconnecting": "Reconnecting to daemon…",
+		"unreachable": "Can't reach the recorder daemon. Is it still running?"
+	},
+	"updateRequired": {
+		"title": "This recorder is too old to use the {{brand}} service",
+		"text": "Nothing can be checked or recorded until it updates.",
+		"textVersion": "Nothing can be checked or recorded until it updates to {{version}}.",
+		"update": "Update"
+	},
+	"registration": {
+		"title": "This recorder could not reach the {{brand}} service to set itself up",
+		"text": "It keeps retrying in the background, and everything here starts working once it succeeds. Until then it cannot tell whether anyone is live. Check this machine's internet connection."
+	},
+	"lastError": "Last error: {{error}}",
+	"errorReports": {
+		"privacy": "What's in a report",
+		"no": "No thanks",
+		"yes": "Send reports",
+		"title": "Help fix bugs by sending error reports?",
+		"text": "When the recorder hits an error or crashes, it tells {{brand}} what went wrong. Reports can name streamers and folders, never your logins. You can change this in Settings."
+	},
+	"service": {
+		"unreachableTitle": "Can't reach the {{brand}} service",
+		"unreachableText": "It keeps retrying. Recordings already running continue, but nothing can be checked and no new recording starts until it's back.",
+		"blocked": "<title>This recorder is blocked from {{brand}} cloud services</title> <muted>until {{date}}. Nothing is checked and no new recording starts meanwhile; recordings already running continue.</muted>",
+		"blockedOpen": "<title>This recorder is blocked from {{brand}} cloud services</title> <muted>with no set end. Nothing is checked and no new recording starts meanwhile; recordings already running continue.</muted>",
+		"clockTitle": "This computer's clock is wrong",
+		"clockText": "It is {{skew}} off, so the {{brand}} service refuses every request: no streamer can be added or checked, and no new recording starts. Set this computer's date, time and time zone correctly; turning on automatic time in the system settings usually does it. This clears within a minute of the fix.",
+		"rateLimited": "Streamer list changed too often",
+		"subscribeFailed": "Couldn't update your streamers with the {{brand}} service",
+		"subscribeText": "Streamers added since the last update aren't checked yet, so they can't start recording. It keeps retrying.",
+		"subscribeRetryAt": "Streamers added since the last update aren't checked yet, so they can't start recording. It retries at {{time}}."
+	},
+	"roots_one": "{{count}} storage root is unavailable: {{path}}",
+	"roots_other": "{{count}} storage roots are unavailable (offline drive?).",
+	"storage": {
+		"unavailable": "unavailable",
+		"unset": "(unset)",
+		"more_one": "+{{count}} more folder",
+		"more_other": "+{{count}} more folders",
+		"free": "{{free}} free of {{total}}",
+		"usage": "{{label}} disk usage",
+		"title": "Disk space",
+		"full": "<strong>Out of space:</strong> <path>{{path}}</path> has only {{free}} free. Recordings will not start and finished ones cannot be moved until you free some space.",
+		"low": "<strong>Running low:</strong> <path>{{path}}</path> has {{free}} free.",
+		"cleanup": "<a>Set up automatic cleanup</a> to delete old recordings before the disk fills."
+	}
+}

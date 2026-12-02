@@ -88,5 +88,14 @@
 		"more_other": "Show more ({{count}} left)",
 		"shareAgain": "Share again",
 		"dontShare": "Don't share"
+	},
+	"account": {
+		"signedIn": "Signed in",
+		"menu": "Sharing",
+		"yourAccount": "Your account",
+		"signOut": "Sign out",
+		"signOutTitle": "Sign out of {{email}}?",
+		"signOutText": "The VODs this Recorder shares are withdrawn from {{site}}. Your recordings stay where they are, and you can sign in again at any time.",
+		"cancel": "Cancel"
 	}
 }

@@ -10,6 +10,9 @@ import { useTrackBlob } from "@/lib/thumbnails-track"
 
 const { Player } = createPlayer({ features: videoFeatures })
 
+// The label the player looks for on a storyboard track; not shown.
+const THUMBNAILS_TRACK = "thumbnails"
+
 // VodPlayer plays a recording with the video.js skin: with stream, every
 // file in order on one timeline (a chapter per file splits the seek bar);
 // otherwise the one file at src. track, when set, is that file's
@@ -41,11 +44,11 @@ export default function VodPlayer({
             playsInline
           >
             {chapters && <track key={chapters} kind="chapters" src={chapters} default />}
-            {thumbnails && <track key={thumbnails} kind="metadata" label="thumbnails" src={thumbnails} default />}
+            {thumbnails && <track key={thumbnails} kind="metadata" label={THUMBNAILS_TRACK} src={thumbnails} default />}
           </HlsJsVideo>
         ) : (
           <Video key={src} src={src} autoPlay playsInline>
-            {thumbnails && <track key={thumbnails} kind="metadata" label="thumbnails" src={thumbnails} default />}
+            {thumbnails && <track key={thumbnails} kind="metadata" label={THUMBNAILS_TRACK} src={thumbnails} default />}
           </Video>
         )}
       </VideoSkin>

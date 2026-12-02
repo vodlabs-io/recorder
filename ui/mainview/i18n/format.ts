@@ -9,7 +9,7 @@ export const formatNumber = (n: number, opts?: f.NumberOptions) => f.formatNumbe
 export const formatBytes = (bytes: number, opts?: f.SizeOptions) => f.formatBytes(bytes, locale(), opts);
 export const formatSpeed = (bytesPerSec: number) => f.formatSpeed(bytesPerSec, locale());
 export const formatDuration = (sec: number) => f.formatDuration(sec, locale());
-export const formatMediaLength = (sec: number, pad?: boolean) => f.formatMediaLength(sec, locale(), pad);
+export const formatMediaLength = (sec: number, pad?: boolean | "seconds") => f.formatMediaLength(sec, locale(), pad);
 export const formatPercent = (percent: number) => f.formatPercent(percent, locale());
 export const formatElapsed = (sec: number) => f.formatElapsed(sec, locale());
 export const formatCountdown = (sec: number) => f.formatCountdown(sec, locale());

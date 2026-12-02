@@ -1,3 +1,4 @@
+import { i18n } from "@/i18n"
 import * as React from "react"
 import {
   ChevronLeftIcon,
@@ -12,7 +13,7 @@ function Pagination({ className, ...props }: React.ComponentProps<"nav">) {
   return (
     <nav
       role="navigation"
-      aria-label="pagination"
+      aria-label={i18n.t("common:ui.pagination")}
       data-slot="pagination"
       className={cn("mx-auto flex w-full justify-center", className)}
       {...props}
@@ -114,7 +115,7 @@ function PaginationEllipsis({
       {...props}
     >
       <MoreHorizontalIcon />
-      <span className="sr-only">More pages</span>
+      <span className="sr-only">{i18n.t("common:ui.morePages")}</span>
     </span>
   )
 }

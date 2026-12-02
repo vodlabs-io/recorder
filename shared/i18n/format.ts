@@ -62,13 +62,14 @@ function unitList(locale: string, parts: string[]): string {
 // formatMediaLength renders a recording's length to the second where that
 // matters: "1h 05m", "5m 07s", "45s". The second unit is zero-padded so a
 // column of lengths lines up.
-// Unpadded ("5m 7s") with pad false.
-export function formatMediaLength(totalSec: number, locale: string, pad = true): string {
+// pad false leaves both unpadded ("5m 7s"), "seconds" pads only seconds
+// ("1h 5m", "5m 07s").
+export function formatMediaLength(totalSec: number, locale: string, pad: boolean | "seconds" = true): string {
 	const s = Math.max(0, Math.round(totalSec));
 	const h = Math.floor(s / 3600);
 	const m = Math.floor((s % 3600) / 60);
 	const padded = (unit: DurationUnit, n: number) =>
-		unitFormat(locale, unit, pad ? { minimumIntegerDigits: 2 } : {}).format(n);
+		unitFormat(locale, unit, pad === true || (pad === "seconds" && unit === "second") ? { minimumIntegerDigits: 2 } : {}).format(n);
 	if (h > 0) return unitList(locale, [unitFormat(locale, "hour").format(h), padded("minute", m)]);
 	if (m > 0) return unitList(locale, [unitFormat(locale, "minute").format(m), padded("second", s % 60)]);
 	return unitFormat(locale, "second").format(s);
