@@ -29,7 +29,8 @@ import {
   type VOD,
 } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
-import { cn, formatBytes } from "@/lib/utils"
+import { cn } from "@/lib/utils"
+import { formatBytes } from "@/i18n/format"
 import { formatDue, formatClock, recordingsLabel, useRetentionStatus } from "@/state/retention"
 
 // Words for each protection source, as a VOD's tooltip lists them.

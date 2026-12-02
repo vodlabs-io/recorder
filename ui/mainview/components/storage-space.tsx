@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/card"
 import { appStore } from "@/state/app-state"
 import type { DiskStatus, SpaceState, StorageRoot } from "@/lib/daemon"
-import { formatBytes } from "@/lib/utils"
+import { formatBytes } from "@/i18n/format"
 
 // Storage space, reported per Storage root — the distinct filesystem behind one
 // or more download or archive folders. Folders that share a disk are collapsed

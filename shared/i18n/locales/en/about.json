@@ -22,7 +22,7 @@
 		"copied": "Copied",
 		"openLogs": "Open logs folder"
 	},
-	"disclaimer": "VodLabs Recorder is source-available software. It is not affiliated with, or endorsed by, any of the platforms it records from.",
+	"disclaimer": "{{app}} is source-available software. It is not affiliated with, or endorsed by, any of the platforms it records from.",
 	"daemon": {
 		"loading": "Loading daemon info…",
 		"url": "Daemon URL",

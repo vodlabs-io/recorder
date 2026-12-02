@@ -34,7 +34,7 @@ import {
 } from "@/lib/sharing"
 import { getDaemonClient, type ShareExclusion, type ShareStatus, type ShareVOD } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
-import { formatBytes } from "@/lib/utils"
+import { formatBytes } from "@/i18n/format"
 
 // What Sharing sends and keeps, in the Recorder's own docs.
 const DATA_DOC_URL = "https://github.com/vodlabs-io/recorder/blob/main/docs/data.md#sharing"

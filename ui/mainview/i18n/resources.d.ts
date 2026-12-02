@@ -16,7 +16,7 @@ export default interface Resources {
 		  "loading": "Loading daemon info…",
 		  "url": "Daemon URL"
 	  },
-	  "disclaimer": "VodLabs Recorder is source-available software. It is not affiliated with, or endorsed by, any of the platforms it records from.",
+	  "disclaimer": "{{app}} is source-available software. It is not affiliated with, or endorsed by, any of the platforms it records from.",
 	  "links": {
 		  "docs": "Documentation",
 		  "license": "License",
@@ -49,6 +49,22 @@ export default interface Resources {
 	  }
   },
   "common": {
+	  "age": {
+		  "day_one": "{{count}}d",
+		  "day_other": "{{count}}d",
+		  "hour_one": "{{count}}h",
+		  "hour_other": "{{count}}h",
+		  "minute_one": "{{count}}m",
+		  "minute_other": "{{count}}m",
+		  "month_one": "{{count}}mo",
+		  "month_other": "{{count}}mo",
+		  "second_one": "{{count}}s",
+		  "second_other": "{{count}}s",
+		  "week_one": "{{count}}w",
+		  "week_other": "{{count}}w",
+		  "year_one": "{{count}}y",
+		  "year_other": "{{count}}y"
+	  },
 	  "daemonNotConnected": "Daemon not connected.",
 	  "open": "Open"
   }

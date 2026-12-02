@@ -18,6 +18,7 @@ import { PollingIntervals } from "@/components/polling-intervals"
 import { appStore } from "@/state/app-state"
 import { getDaemonClient, type DaemonInfo } from "@/lib/daemon"
 import { formatDuration } from "@shared/i18n/format"
+import { locale } from "@/i18n"
 
 // uptimeTickMs is how often the uptime figure is recomputed. It is rendered no
 // finer than minutes, so a slow tick keeps it honest without re-rendering the
@@ -101,7 +102,7 @@ function logFolderOf(logPath: string): string {
 
 
 export function About() {
-  const { t, i18n } = useTranslation(["about", "common"])
+  const { t } = useTranslation(["about", "common"])
   const connection = appStore((s) => s.connection)
   const connected = connection.state === "connected"
   const daemon = appStore((s) => s.daemon)
@@ -177,7 +178,7 @@ export function About() {
 
   const uptimeSec =
     connected && daemon.startTime !== null ? Math.floor(now / 1000) - daemon.startTime : null
-  const language = i18n.resolvedLanguage ?? "en"
+  const language = locale()
   const uptime = uptimeSec === null ? "—" : formatDuration(uptimeSec, language)
 
   // Everything a maintainer asks for after "what happened", in one paste. It

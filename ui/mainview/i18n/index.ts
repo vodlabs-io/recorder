@@ -3,26 +3,76 @@
 // first render.
 import { createInstance } from "i18next";
 import { initReactI18next } from "react-i18next";
-import { resolveLanguage, sourceLanguage, supportedLanguages } from "@shared/i18n/languages";
+import {
+	defaultVariables,
+	formattingLocale,
+	pseudoLanguage,
+	resolveLanguage,
+	sourceLanguage,
+	supportedLanguages,
+} from "@shared/i18n/languages";
+import type { Catalog } from "@shared/i18n/catalog";
+import { pseudoCatalog } from "@shared/i18n/pseudo";
 import about from "@shared/i18n/locales/en/about.json";
 import common from "@shared/i18n/locales/en/common.json";
 
 // English is bundled, so the first render never waits on a catalog.
 const resources = { en: { common, about } };
 
+// The languages the user's browser or OS prefers, most preferred first.
+function preferredLanguages(): readonly string[] {
+	if (typeof navigator === "undefined") return [];
+	return navigator.languages ?? (navigator.language ? [navigator.language] : []);
+}
+
+// Development builds take a language from `?lng=` (kept in localStorage until
+// `?lng=` is given empty), so the pseudo-locale can be switched on: `?lng=en-XA`.
+const devLanguageKey = "vodlabs-recorder-dev-language";
+function devLanguage(): string | null {
+	if (!import.meta.env?.DEV || typeof location === "undefined") return null;
+	const param = new URLSearchParams(location.search).get("lng");
+	if (param !== null) {
+		if (param) localStorage.setItem(devLanguageKey, param);
+		else localStorage.removeItem(devLanguageKey);
+	}
+	return localStorage.getItem(devLanguageKey);
+}
+
+const dev = devLanguage();
+const pseudo = dev === pseudoLanguage;
+
 export const i18n = createInstance();
 
 void i18n.use(initReactI18next).init({
-	lng: resolveLanguage(navigator.languages ?? [navigator.language]),
+	lng: pseudo ? pseudoLanguage : resolveLanguage(dev ? [dev] : preferredLanguages()),
 	fallbackLng: sourceLanguage,
-	supportedLngs: supportedLanguages,
+	supportedLngs: pseudo ? [...supportedLanguages, pseudoLanguage] : supportedLanguages,
 	defaultNS: "common",
 	ns: Object.keys(resources.en),
-	resources,
+	resources: pseudo
+		? {
+				...resources,
+				[pseudoLanguage]: Object.fromEntries(
+					Object.entries(resources.en).map(([ns, c]) => [ns, pseudoCatalog(c as Catalog)]),
+				),
+			}
+		: resources,
 	initAsync: false,
 	// React escapes what it renders.
-	interpolation: { escapeValue: false },
+	interpolation: { escapeValue: false, defaultVariables },
 	react: { useSuspense: false },
 });
 
-document.documentElement.lang = i18n.resolvedLanguage ?? sourceLanguage;
+// locale is what numbers, sizes and dates are written in: the active
+// language, in the user's own region of it where they prefer one.
+let currentLocale = sourceLanguage;
+function updateLocale(language: string) {
+	currentLocale = formattingLocale(preferredLanguages(), language);
+	if (typeof document !== "undefined") document.documentElement.lang = language;
+}
+updateLocale(i18n.resolvedLanguage ?? sourceLanguage);
+i18n.on("languageChanged", (lng) => updateLocale(i18n.resolvedLanguage ?? lng));
+
+export function locale(): string {
+	return currentLocale;
+}

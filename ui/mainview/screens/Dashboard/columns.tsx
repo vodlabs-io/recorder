@@ -56,7 +56,8 @@ import {
 import StatusIndicator, {
   STATUS_BADGE_CLASSES,
 } from "@/components/ui/status-indicator"
-import { cn, relativeTimeFromUnix } from "@/lib/utils"
+import { cn } from "@/lib/utils"
+import { formatAge } from "@/i18n/format"
 import { streamerInitials, streamerLabel } from "@shared/streamer-label"
 import { refPayload } from "@shared/daemon/subjects"
 import {
@@ -167,7 +168,8 @@ function RelativeTime({ unixSec }: { unixSec: number | null | undefined }) {
     const id = setInterval(() => setTick((n) => n + 1), ageSec < 3600 ? 5_000 : 60_000)
     return () => clearInterval(id)
   }, [unixSec])
-  return <>{relativeTimeFromUnix(unixSec)}</>
+  // Blank for a missing time.
+  return <>{unixSec ? formatAge(Date.now() / 1000 - unixSec) : ""}</>
 }
 
 function StatusCell({ s }: { s: StreamerView }) {

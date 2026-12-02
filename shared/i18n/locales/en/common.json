@@ -1,4 +1,20 @@
 {
 	"daemonNotConnected": "Daemon not connected.",
-	"open": "Open"
+	"open": "Open",
+	"age": {
+		"year_one": "{{count}}y",
+		"year_other": "{{count}}y",
+		"month_one": "{{count}}mo",
+		"month_other": "{{count}}mo",
+		"week_one": "{{count}}w",
+		"week_other": "{{count}}w",
+		"day_one": "{{count}}d",
+		"day_other": "{{count}}d",
+		"hour_one": "{{count}}h",
+		"hour_other": "{{count}}h",
+		"minute_one": "{{count}}m",
+		"minute_other": "{{count}}m",
+		"second_one": "{{count}}s",
+		"second_other": "{{count}}s"
+	}
 }

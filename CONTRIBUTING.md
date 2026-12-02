@@ -126,14 +126,23 @@ t("common:open")
 - Write whole sentences with `{{variables}}`, never pieces joined in code, so a
   translation can reorder them. Markup inside a sentence goes through `<Trans>`.
 - Commands, file names and product names are variables, not catalog text.
+  `{{app}}` (VodLabs Recorder) and `{{brand}}` (VodLabs) need no argument.
 - Counts use plural keys (`files_one`, `files_other`) and
   `t("files", { count })`; numbers, sizes, dates and durations go through
-  `Intl` (`shared/i18n/format.ts`), not hand-built strings.
+  `Intl` (`shared/i18n/format.ts`, bound to the UI's language in
+  `@/i18n/format`), not hand-built strings.
 - Diagnostics and bug-report text stay in English: maintainers read them.
 
 After changing a catalog, run `bun run i18n:extract` to drop keys nothing
 uses and regenerate the types that make `t()` reject unknown keys and missing
-variables. `bun run i18n:lint` lists the text not yet in a catalog.
+variables. `bun run i18n:lint` lists the text not yet in a catalog. `bun test`
+fails a translation whose `{{variables}}` or tags differ from English, or that
+lacks a plural form its language needs.
+
+In a development build (`bun run web`, `bun run hmr`), `?lng=en-XA` switches
+to a pseudo-locale: accented, about a third longer and bracketed, so text that
+isn't in a catalog reads plain and a clipped label loses its bracket. `?lng=`
+switches back.
 
 ## Before you open a pull request
 

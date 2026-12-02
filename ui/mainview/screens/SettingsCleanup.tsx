@@ -46,7 +46,7 @@ import {
   type RetentionStatus,
 } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
-import { formatBytes } from "@/lib/utils"
+import { formatBytes } from "@/i18n/format"
 import { PreviewListDialog, CleanupHistorySheet } from "./vod-archive/cleanup"
 
 // The editable form of a policy. Unticking a limit keeps its number, so

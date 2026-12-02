@@ -16,26 +16,45 @@ function subtags(tag: string): { language: string; script: string; region: strin
 	}
 }
 
+// match finds the catalog in `supported` that serves `want`: the same
+// language, script and region first, then the same language and script in
+// another region.
+function match(want: string, supported: readonly string[]): string | null {
+	const w = subtags(want);
+	if (!w) return null;
+	const sameScript = supported.flatMap((tag) => {
+		const c = subtags(tag);
+		return c && c.language === w.language && c.script === w.script ? [{ tag, ...c }] : [];
+	});
+	return (sameScript.find((c) => c.region === w.region) ?? sameScript[0])?.tag ?? null;
+}
+
 // resolveLanguage picks the catalog for a user who prefers `preferred`, most
 // preferred first (navigator.languages, or a single tag the user chose). Each
-// preference is tried in turn against `supported`: the same language, script
-// and region first, then the same language and script in another region. A
-// preference no catalog can serve gives way to the next one, and English is
-// the answer when none can.
+// preference is tried in turn against `supported`; one no catalog can serve
+// gives way to the next, and English is the answer when none can.
 export function resolveLanguage(
 	preferred: readonly string[],
 	supported: readonly string[] = supportedLanguages,
 ): string {
-	const catalogs = supported.flatMap((tag) => {
-		const s = subtags(tag);
-		return s ? [{ tag, ...s }] : [];
-	});
 	for (const want of preferred) {
-		const w = subtags(want);
-		if (!w) continue;
-		const sameScript = catalogs.filter((c) => c.language === w.language && c.script === w.script);
-		const match = sameScript.find((c) => c.region === w.region) ?? sameScript[0];
-		if (match) return match.tag;
+		const tag = match(want, supported);
+		if (tag) return tag;
 	}
 	return sourceLanguage;
 }
+
+// formattingLocale is the locale numbers and dates are written in for a user
+// shown `language`: their first preference that the same catalog serves, so
+// British English keeps its 24-hour clock, or else the language itself.
+export function formattingLocale(preferred: readonly string[], language: string): string {
+	return preferred.find((want) => match(want, [language]) === language) ?? language;
+}
+
+// defaultVariables are the names every message can use without the caller
+// passing them: product names, which are never translated.
+export const defaultVariables = { app: "VodLabs Recorder", brand: "VodLabs" };
+
+// pseudoLanguage is a development-only English, accented and lengthened, that
+// shows which text is not in a catalog yet and which labels clip.
+export const pseudoLanguage = "en-XA";
