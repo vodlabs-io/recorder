@@ -126,7 +126,8 @@ t("common:open")
 - Write whole sentences with `{{variables}}`, never pieces joined in code, so a
   translation can reorder them. Markup inside a sentence goes through `<Trans>`.
 - Commands, file names and product names are variables, not catalog text.
-  `{{app}}` (VodLabs Recorder) and `{{brand}}` (VodLabs) need no argument.
+  `{{app}}` (VodLabs Recorder), `{{brand}}` (VodLabs) and `{{site}}`
+  (vod.garden) need no argument.
 - Counts use plural keys (`files_one`, `files_other`) and
   `t("files", { count })`; numbers, sizes, dates and durations go through
   `Intl` (`shared/i18n/format.ts`, bound to the UI's language in

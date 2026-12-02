@@ -1,0 +1,92 @@
+{
+	"reason": {
+		"platform": "{{site}} doesn't list this platform",
+		"access": "recorded behind a sign-in, paywall or age gate",
+		"adult": "the broadcast was marked adult",
+		"excluded": "you excluded it",
+		"no_manifest": "it has no {{file}}, so its Streamer and times aren't known",
+		"not_ready": "it's still processing, moving or encoding",
+		"files": "a file is missing, or it has too many files",
+		"copy": "another folder holds the same files and is the one shared",
+		"none": "no reason given"
+	},
+	"state": {
+		"preparing": "Preparing",
+		"sharing": "Sending",
+		"pending": "Being checked",
+		"listed": "Shared",
+		"refused": "Refused",
+		"withdrawn": "Withdrawn",
+		"not_shared": "Not shared"
+	},
+	"blocked": {
+		"not_linked": "This Recorder isn't signed in to a {{brand}} account any more. Sign in again to share.",
+		"not_enabled": "Sharing is a closed test, and your account isn't in it yet. Nothing is shared until it is.",
+		"sharing_suspended": "Sharing is suspended for your account. Nothing from this Recorder is listed.",
+		"other": "The {{brand}} service isn't taking shares from this Recorder ({{reason}})."
+	},
+	"exclusion": {
+		"platform": "Everything from {{platform}}",
+		"streamer": "{{name}} on {{platform}}",
+		"vod": "One VOD of {{name}} on {{platform}}",
+		"vodDated": "One VOD of {{name}} on {{platform}} from {{date}}",
+		"session": "One VOD (session {{id}})"
+	},
+	"hashRateDefault": "{{rate}} (default)",
+	"notice": {
+		"blocked": "Nothing is being shared",
+		"unreachable": "Sharing couldn't reach {{brand}}"
+	},
+	"title": "Sharing",
+	"share": "Share my VODs",
+	"on": "On · signed in as {{account}}",
+	"off": "Off · signed in as {{account}}",
+	"yourAccount": "your account",
+	"hint": "Lists your VODs on {{site}}, so people who missed a stream can find them; while Sharing is a closed test, only {{brand}} staff see the listings. For each VOD it sends the Streamer, the title, the times, file sizes and hashes, a poster and a storyboard. The video, your folder names and paths, your logs and your platform logins are never sent, and VODs of paid, age-gated or adult streams aren't shared.",
+	"whatsSent": "What's sent",
+	"signIn": {
+		"text": "Sign in to a {{brand}} account to share your VODs on {{site}}. Signing in only lets this Recorder share: nothing reaches it from the account, and Sharing stays off until you turn it on here.",
+		"opening": "Opening browser…",
+		"button": "Sign in to {{brand}}",
+		"confirm": "Confirm in your browser to finish."
+	},
+	"status": {
+		"label": "Status",
+		"shared": "Shared",
+		"checking": "Being checked",
+		"preparing": "Preparing",
+		"notShared": "Not shared",
+		"hashing_one": "Hashing {{count}} file: {{done}} of {{total}}",
+		"hashing_other": "Hashing {{count}} files: {{done}} of {{total}}",
+		"lastChecked": "Last checked {{date}}"
+	},
+	"hashRate": {
+		"label": "Hashing speed",
+		"hint": "How fast VOD files are read to hash them before they're shared. Slower leaves more of a disk or NAS for recording."
+	},
+	"exclusions": {
+		"title": "Kept out of Sharing",
+		"excluded": "Excluded",
+		"nothing": "Nothing yet",
+		"shareAgain": "Share again",
+		"hint": "Excluding a platform or Streamer keeps out their future VODs too. A VOD that was shared is withdrawn from {{site}}.",
+		"exclude": "Exclude",
+		"platform": "A platform…",
+		"streamer": "A Streamer…"
+	},
+	"vods": {
+		"title": "Your VODs",
+		"all": "All ({{n}})",
+		"shared": "Shared ({{n}})",
+		"notShared": "Not shared ({{n}})",
+		"empty": "No VODs here.",
+		"streamer": "Streamer",
+		"recorded": "Recorded",
+		"size": "Size",
+		"sharing": "Sharing",
+		"more_one": "Show more ({{count}} left)",
+		"more_other": "Show more ({{count}} left)",
+		"shareAgain": "Share again",
+		"dontShare": "Don't share"
+	}
+}

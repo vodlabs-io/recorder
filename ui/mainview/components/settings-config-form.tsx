@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { useTranslation } from "react-i18next"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Check } from "lucide-react"
@@ -23,6 +24,7 @@ export function SettingsConfigForm({
   children: (cfg: UserConfig) => ReactNode
 }) {
   const { connected, cfg, save, saving, saved, error } = form
+  const { t } = useTranslation(["settings", "common"])
 
   return (
     <>
@@ -33,7 +35,7 @@ export function SettingsConfigForm({
           <CardContent className="flex">
             {!cfg ? (
               <p className="text-sm text-muted-foreground">
-                {connected ? "Loading settings…" : "Daemon not connected."}
+                {connected ? t("form.loading") : t("common:daemonNotConnected")}
               </p>
             ) : (
               <div className="space-y-6">
@@ -42,12 +44,11 @@ export function SettingsConfigForm({
                 {/* Save */}
                 <div className="flex items-center gap-3 pt-2">
                   <Button onClick={save} disabled={saving}>
-                    {saving ? "Saving…" : "Save"}
+                    {saving ? t("form.saving") : t("form.save")}
                   </Button>
                   {saved && (
                     <span className="flex items-center gap-1 text-sm text-muted-foreground">
-                      <Check className="h-4 w-4" /> Saved — applies to new
-                      recordings
+                      <Check className="h-4 w-4" /> {t("form.saved")}
                     </span>
                   )}
                   {error && <span className="text-sm text-destructive">{error}</span>}

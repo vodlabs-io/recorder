@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { useTranslation } from "react-i18next"
 import { AlertTriangle, EyeOff, LogIn, Share2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -34,7 +35,7 @@ import {
 } from "@/lib/sharing"
 import { getDaemonClient, type ShareExclusion, type ShareStatus, type ShareVOD } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
-import { formatBytes } from "@/i18n/format"
+import { formatBytes, formatDate } from "@/i18n/format"
 
 // What Sharing sends and keeps, in the Recorder's own docs.
 const DATA_DOC_URL = "https://github.com/vodlabs-io/recorder/blob/main/docs/data.md#sharing"
@@ -52,6 +53,7 @@ function errorText(err: unknown): string {
 // Every change goes to this machine's daemon only; nothing outside it can turn
 // Sharing on or change what it shares.
 export default function SettingsSharing() {
+  const { t } = useTranslation("sharing")
   const connected = appStore((s) => s.connection.state === "connected")
   const account = useCloudAccount()
   const { status, error, apply } = useShareStatus(true)
@@ -90,21 +92,21 @@ export default function SettingsSharing() {
       <ConnectionBanner />
       <div className="mx-auto my-4 flex w-full max-w-table flex-col gap-4 px-4">
         {blocked && status?.enabled && (
-          <Notice title="Nothing is being shared" text={blocked} />
+          <Notice title={t("notice.blocked")} text={blocked} />
         )}
         {status?.last_error && status.enabled && !blocked && (
-          <Notice title="Sharing couldn't reach VodLabs" text={status.last_error} />
+          <Notice title={t("notice.unreachable")} text={status.last_error} />
         )}
 
         <Card className="w-full">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
-              <Share2 className="h-4 w-4" /> Sharing
+              <Share2 className="h-4 w-4" /> {t("title")}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
             <SettingsRow
-              label="Share my VODs"
+              label={t("share")}
               align="start"
               control={
                 <div className="flex items-center gap-3">
@@ -114,22 +116,18 @@ export default function SettingsSharing() {
                     onCheckedChange={(v) => void change(() => client.setSharing({ enabled: v === true }))}
                   />
                   <span className="text-sm text-muted-foreground">
-                    {status?.enabled ? "On" : "Off"} · signed in as {account.email ?? "your account"}
+                    {t(status?.enabled ? "on" : "off", { account: account.email ?? t("yourAccount") })}
                   </span>
                 </div>
               }
             >
               <SettingsHint>
-                Lists your VODs on vod.garden, so people who missed a stream can find them; while
-                Sharing is a closed test, only VodLabs staff see the listings. For each VOD it sends
-                the Streamer, the title, the times, file sizes and hashes, a poster and a storyboard.
-                The video, your folder names and paths, your logs and your platform logins are never
-                sent, and VODs of paid, age-gated or adult streams aren't shared.{" "}
+                {t("hint")}{" "}
                 <button
                   className="underline underline-offset-2"
                   onClick={() => void client.openExternal(DATA_DOC_URL)}
                 >
-                  What's sent
+                  {t("whatsSent")}
                 </button>
               </SettingsHint>
             </SettingsRow>
@@ -187,6 +185,7 @@ function Notice({ title, text }: { title: string; text: string }) {
 
 // SignInCard is the screen of a Recorder that isn't signed in.
 function SignInCard() {
+  const { t } = useTranslation("sharing")
   const [busy, setBusy] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -210,22 +209,18 @@ function SignInCard() {
     <Card className="w-full">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-sm">
-          <Share2 className="h-4 w-4" /> Sharing
+          <Share2 className="h-4 w-4" /> {t("title")}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        <p>
-          Sign in to a VodLabs account to share your VODs on vod.garden. Signing in only lets this
-          Recorder share: nothing reaches it from the account, and Sharing stays off until you turn
-          it on here.
-        </p>
+        <p>{t("signIn.text")}</p>
         <div className="flex items-center gap-3">
           <Button size="sm" disabled={busy} onClick={() => void signIn()}>
             <LogIn className="size-4" />
-            {busy ? "Opening browser…" : "Sign in to VodLabs"}
+            {busy ? t("signIn.opening") : t("signIn.button")}
           </Button>
           {waiting && !error && (
-            <span className="text-muted-foreground">Confirm in your browser to finish.</span>
+            <span className="text-muted-foreground">{t("signIn.confirm")}</span>
           )}
         </div>
         {error && <p className="text-destructive">{error}</p>}
@@ -248,6 +243,7 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
 
 // Summary counts the VODs by where they stand, and shows hashing progress.
 function Summary({ status }: { status: ShareStatus }) {
+  const { t } = useTranslation("sharing", { keyPrefix: "status" })
   const c = status.counts
   const notShared = (c.not_shared ?? 0) + (c.refused ?? 0) + (c.withdrawn ?? 0)
   const prep = status.preparing
@@ -255,14 +251,14 @@ function Summary({ status }: { status: ShareStatus }) {
   const checked = status.confirmed_at ?? status.last_pass
   return (
     <SettingsRow
-      label="Status"
+      label={t("label")}
       align="start"
       control={
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Stat label="Shared" value={String(c.listed ?? 0)} detail={formatBytes(status.shared_bytes)} />
-          <Stat label="Being checked" value={String((c.pending ?? 0) + (c.sharing ?? 0))} />
-          <Stat label="Preparing" value={String(c.preparing ?? 0)} />
-          <Stat label="Not shared" value={String(notShared)} />
+          <Stat label={t("shared")} value={String(c.listed ?? 0)} detail={formatBytes(status.shared_bytes)} />
+          <Stat label={t("checking")} value={String((c.pending ?? 0) + (c.sharing ?? 0))} />
+          <Stat label={t("preparing")} value={String(c.preparing ?? 0)} />
+          <Stat label={t("notShared")} value={String(notShared)} />
         </div>
       }
     >
@@ -270,13 +266,16 @@ function Summary({ status }: { status: ShareStatus }) {
         <div className="space-y-1">
           <Progress value={pct} />
           <SettingsHint>
-            Hashing {prep.files} {prep.files === 1 ? "file" : "files"}: {formatBytes(prep.done_bytes)} of{" "}
-            {formatBytes(prep.bytes)}
+            {t("hashing", {
+              count: prep.files,
+              done: formatBytes(prep.done_bytes),
+              total: formatBytes(prep.bytes),
+            })}
           </SettingsHint>
         </div>
       )}
       {checked && (
-        <SettingsHint>Last checked {new Date(checked).toLocaleString()}</SettingsHint>
+        <SettingsHint>{t("lastChecked", { date: formatDate(checked, "dateTimeFull") })}</SettingsHint>
       )}
     </SettingsRow>
   )
@@ -291,10 +290,11 @@ function HashRateRow({
   disabled: boolean
   onChange: (rate: number) => void
 }) {
+  const { t } = useTranslation("sharing", { keyPrefix: "hashRate" })
   const { choice, options } = hashRateOptions(rate)
   return (
     <SettingsRow
-      label="Hashing speed"
+      label={t("label")}
       control={
         <Select
           value={String(choice)}
@@ -319,10 +319,7 @@ function HashRateRow({
         </Select>
       }
     >
-      <SettingsHint>
-        How fast VOD files are read to hash them before they're shared. Slower leaves more of a
-        disk or NAS for recording.
-      </SettingsHint>
+      <SettingsHint>{t("hint")}</SettingsHint>
     </SettingsRow>
   )
 }
@@ -340,6 +337,7 @@ function ExclusionsCard({
   onInclude: (e: ShareExclusion) => void
   onExclude: (e: ShareExclusion) => void
 }) {
+  const { t } = useTranslation("sharing", { keyPrefix: "exclusions" })
   const vods = status.vods ?? []
   const bySession = useMemo(() => {
     const m = new Map<string, ShareVOD>()
@@ -369,16 +367,16 @@ function ExclusionsCard({
     <Card className="w-full">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-sm">
-          <EyeOff className="h-4 w-4" /> Kept out of Sharing
+          <EyeOff className="h-4 w-4" /> {t("title")}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
         <SettingsRow
-          label="Excluded"
+          label={t("excluded")}
           align="start"
           control={
             status.exclusions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nothing yet</p>
+              <p className="text-sm text-muted-foreground">{t("nothing")}</p>
             ) : (
               <ul className="space-y-1 text-sm">
                 {status.exclusions.map((e) => (
@@ -400,7 +398,7 @@ function ExclusionsCard({
                       disabled={disabled}
                       onClick={() => onInclude(e)}
                     >
-                      Share again
+                      {t("shareAgain")}
                     </Button>
                   </li>
                 ))}
@@ -408,13 +406,10 @@ function ExclusionsCard({
             )
           }
         >
-          <SettingsHint>
-            Excluding a platform or Streamer keeps out their future VODs too. A VOD that was shared
-            is withdrawn from vod.garden.
-          </SettingsHint>
+          <SettingsHint>{t("hint")}</SettingsHint>
         </SettingsRow>
         <SettingsRow
-          label="Exclude"
+          label={t("exclude")}
           control={
             <div className="flex flex-wrap items-center gap-2">
               <Select
@@ -425,7 +420,7 @@ function ExclusionsCard({
                 }}
               >
                 <SelectTrigger className="h-8 w-44">
-                  <SelectValue placeholder="A platform…">{() => "A platform…"}</SelectValue>
+                  <SelectValue placeholder={t("platform")}>{() => t("platform")}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {platforms.map((p) => (
@@ -444,7 +439,7 @@ function ExclusionsCard({
                 }}
               >
                 <SelectTrigger className="h-8 w-56">
-                  <SelectValue placeholder="A Streamer…">{() => "A Streamer…"}</SelectValue>
+                  <SelectValue placeholder={t("streamer")}>{() => t("streamer")}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {streamers.map(([k, e]) => (
@@ -476,6 +471,7 @@ function VODsCard({
   onInclude: (e: ShareExclusion) => void
   onExclude: (e: ShareExclusion) => void
 }) {
+  const { t } = useTranslation("sharing", { keyPrefix: "vods" })
   const [filter, setFilter] = useState<Filter>("all")
   const [shown, setShown] = useState(PAGE)
 
@@ -492,16 +488,16 @@ function VODsCard({
   }, [vods])
 
   const filters: { value: Filter; label: string }[] = [
-    { value: "all", label: `All (${counts.all})` },
-    { value: "shared", label: `Shared (${counts.shared})` },
-    { value: "not_shared", label: `Not shared (${counts.not_shared})` },
+    { value: "all", label: t("all", { n: counts.all }) },
+    { value: "shared", label: t("shared", { n: counts.shared }) },
+    { value: "not_shared", label: t("notShared", { n: counts.not_shared }) },
   ]
 
   return (
     <Card className="w-full">
       <CardHeader>
         <CardTitle className="flex items-center justify-between gap-2 text-sm">
-          <span>Your VODs</span>
+          <span>{t("title")}</span>
           <span className="flex gap-1">
             {filters.map((f) => (
               <Button
@@ -521,16 +517,16 @@ function VODsCard({
       </CardHeader>
       <CardContent>
         {list.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No VODs here.</p>
+          <p className="text-sm text-muted-foreground">{t("empty")}</p>
         ) : (
           <>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Streamer</TableHead>
-                  <TableHead>Recorded</TableHead>
-                  <TableHead className="text-right">Size</TableHead>
-                  <TableHead>Sharing</TableHead>
+                  <TableHead>{t("streamer")}</TableHead>
+                  <TableHead>{t("recorded")}</TableHead>
+                  <TableHead className="text-right">{t("size")}</TableHead>
+                  <TableHead>{t("sharing")}</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>
@@ -550,7 +546,7 @@ function VODsCard({
             {list.length > shown && (
               <div className="mt-2 flex justify-center">
                 <Button size="sm" variant="ghost" onClick={() => setShown((n) => n + PAGE)}>
-                  Show more ({list.length - shown} left)
+                  {t("more", { count: list.length - shown })}
                 </Button>
               </div>
             )}
@@ -574,6 +570,7 @@ function VODRow({
   onInclude: (e: ShareExclusion) => void
   onExclude: (e: ShareExclusion) => void
 }) {
+  const { t } = useTranslation("sharing", { keyPrefix: "vods" })
   const own: ShareExclusion | null = vod.session_id ? { kind: "vod", session_id: vod.session_id } : null
   const excludedOnItsOwn = own != null && exclusions.some((e) => sameExclusion(e, own))
   const notShared = vod.state === "not_shared" || vod.state === "refused" || vod.state === "withdrawn"
@@ -584,7 +581,7 @@ function VODRow({
         <span className="text-muted-foreground"> · {platformDisplayName(vod.platform)}</span>
       </TableCell>
       <TableCell className="whitespace-nowrap">
-        {vod.start ? new Date(vod.start).toLocaleString() : "—"}
+        {vod.start ? formatDate(vod.start, "dateTimeFull") : "—"}
       </TableCell>
       <TableCell className="text-right tabular-nums">{formatBytes(vod.size)}</TableCell>
       <TableCell className="max-w-72">
@@ -598,12 +595,12 @@ function VODRow({
       <TableCell className="text-right">
         {own && excludedOnItsOwn && (
           <Button size="xs" variant="ghost" disabled={disabled} onClick={() => onInclude(own)}>
-            Share again
+            {t("shareAgain")}
           </Button>
         )}
         {own && !excludedOnItsOwn && vod.reason !== "excluded" && (
           <Button size="xs" variant="ghost" disabled={disabled} onClick={() => onExclude(own)}>
-            Don't share
+            {t("dontShare")}
           </Button>
         )}
       </TableCell>

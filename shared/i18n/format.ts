@@ -20,15 +20,21 @@ function unitFormat(locale: string, unit: string, extra: Intl.NumberFormatOption
 	return numberFormat(locale, { style: "unit", unit, unitDisplay: "narrow", ...extra });
 }
 
-// formatNumber renders a plain number, with exactly `fractionDigits` decimals
-// when given.
-export function formatNumber(n: number, locale: string, fractionDigits?: number): string {
-	return numberFormat(
-		locale,
-		fractionDigits === undefined
+export interface NumberOptions {
+	// Exactly this many decimals; by default as many as the number has, up to 3.
+	fractionDigits?: number;
+	// Whether thousands are grouped ("1,234"). Default true.
+	grouping?: boolean;
+}
+
+// formatNumber renders a plain number.
+export function formatNumber(n: number, locale: string, { fractionDigits, grouping = true }: NumberOptions = {}): string {
+	return numberFormat(locale, {
+		useGrouping: grouping,
+		...(fractionDigits === undefined
 			? {}
-			: { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits },
-	).format(n);
+			: { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits }),
+	}).format(n);
 }
 
 // formatDuration renders seconds as the two coarsest units that matter ("3d 4h",
@@ -213,6 +219,7 @@ export function formatDate(value: Date | string | number, locale: string, style:
 }
 
 // formatList joins items as the locale does in running text: "a, b, and c".
-export function formatList(items: string[], locale: string, type: "conjunction" | "disjunction" = "conjunction"): string {
+// "unit" joins with commas alone: "a, b, c".
+export function formatList(items: string[], locale: string, type: Intl.ListFormatType = "conjunction"): string {
 	return new Intl.ListFormat(locale, { type, style: "long" }).format(items);
 }

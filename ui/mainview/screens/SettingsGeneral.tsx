@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch"
@@ -9,8 +10,12 @@ import { refreshErrorReports, setErrorReports, useErrorReports } from "@/lib/err
 import { PrivacyLink } from "@/components/error-reports-banner"
 import { hasPlayerChoice, useDefaultPlayer, type Player } from "@/lib/play-vod"
 import { appStore } from "../state/app-state"
+import { defaultVariables } from "@shared/i18n/languages"
+
+const appName = defaultVariables.app
 
 function SettingsGeneral() {
+  const { t } = useTranslation("settings", { keyPrefix: "general" })
   const { theme, setTheme } = useTheme()
   const player = useDefaultPlayer()
   // Read from the OS, not from a setting of ours: the user can turn this off
@@ -55,7 +60,7 @@ function SettingsGeneral() {
         <CardContent className="flex">
           <div className="space-y-6">
             <SettingsRow
-              label="Theme"
+              label={t("theme")}
               control={
                 <Select<Theme>
                   value={theme}
@@ -65,19 +70,19 @@ function SettingsGeneral() {
                     <SelectValue className="capitalize" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="light">Light</SelectItem>
-                    <SelectItem value="dark">Dark</SelectItem>
-                    <SelectItem value="system">System</SelectItem>
+                    <SelectItem value="light">{t("themeLight")}</SelectItem>
+                    <SelectItem value="dark">{t("themeDark")}</SelectItem>
+                    <SelectItem value="system">{t("themeSystem")}</SelectItem>
                   </SelectContent>
                 </Select>
               }
             >
-              <SettingsHint>System will follow your OS preferences.</SettingsHint>
+              <SettingsHint>{t("themeHint")}</SettingsHint>
             </SettingsRow>
 
             {hasPlayerChoice() && (
               <SettingsRow
-                label="Play recordings in"
+                label={t("player")}
                 control={
                   <Select<Player>
                     value={player}
@@ -85,26 +90,23 @@ function SettingsGeneral() {
                   >
                     <SelectTrigger>
                       <SelectValue>
-                        {(value: Player) => (value === "os" ? "System player" : "VodLabs Recorder")}
+                        {(value: Player) => (value === "os" ? t("playerSystem") : appName)}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="app">VodLabs Recorder</SelectItem>
-                      <SelectItem value="os">System player</SelectItem>
+                      <SelectItem value="app">{appName}</SelectItem>
+                      <SelectItem value="os">{t("playerSystem")}</SelectItem>
                     </SelectContent>
                   </Select>
                 }
               >
-                <SettingsHint>
-                  VodLabs Recorder plays all of a recording's parts on one timeline. System player opens one part
-                  at a time in your default video app. A recording's menu offers the other one.
-                </SettingsHint>
+                <SettingsHint>{t("playerHint")}</SettingsHint>
               </SettingsRow>
             )}
 
             {supported && (
               <SettingsRow
-                label="Start at login"
+                label={t("startAtLogin")}
                 control={
                   <Switch
                     checked={startAtLogin ?? false}
@@ -113,15 +115,13 @@ function SettingsGeneral() {
                   />
                 }
               >
-                <SettingsHint>
-                  Launches VodLabs Recorder minimized to the system tray when you log in to your computer.
-                </SettingsHint>
+                <SettingsHint>{t("startAtLoginHint")}</SettingsHint>
               </SettingsRow>
             )}
 
             {reports?.available && (
               <SettingsRow
-                label="Send error reports"
+                label={t("errorReports")}
                 control={
                   <Switch
                     checked={reports.enabled === true}
@@ -130,8 +130,7 @@ function SettingsGeneral() {
                 }
               >
                 <SettingsHint>
-                  Tells VodLabs when the recorder hits an error or crashes, so it can be
-                  fixed. Reports can name streamers and folders, never your logins.{" "}
+                  {t("errorReportsHint")}{" "}
                   <PrivacyLink />
                 </SettingsHint>
               </SettingsRow>

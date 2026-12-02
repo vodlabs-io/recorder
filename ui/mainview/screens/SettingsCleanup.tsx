@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
+import { Trans, useTranslation } from "react-i18next"
 import { AlertTriangle, Loader2, Lock, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -46,7 +47,8 @@ import {
   type RetentionStatus,
 } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
-import { formatBytes } from "@/i18n/format"
+import { formatBytes, formatDate, formatNumber } from "@/i18n/format"
+import { cn } from "@/lib/utils"
 import { PreviewListDialog, CleanupHistorySheet } from "./vod-archive/cleanup"
 
 // The editable form of a policy. Unticking a limit keeps its number, so
@@ -109,6 +111,7 @@ const PREVIEW_DEBOUNCE_MS = 300
 // save, because a policy that deletes recordings now needs a confirmation the
 // daemon checks.
 export default function SettingsCleanup() {
+  const { t } = useTranslation(["cleanup", "common"])
   const connection = appStore((s) => s.connection)
   const connected = connection.state === "connected"
   const status = useRetentionStatus()
@@ -166,9 +169,7 @@ export default function SettingsCleanup() {
           return
         }
         setConfirm(null)
-        setSavedNote(
-          planId && confirm ? `Saved. Deleting ${recordingsLabel(confirm.vods)} now.` : "Saved.",
-        )
+        setSavedNote(planId && confirm ? t("savedDeleting", { count: confirm.vods }) : t("saved"))
         setDraft(draftOf(policy))
       } catch (e) {
         setApplyError(e instanceof Error ? e.message : String(e))
@@ -176,7 +177,7 @@ export default function SettingsCleanup() {
         setApplying(false)
       }
     },
-    [policy, confirm],
+    [policy, confirm, t],
   )
 
   const runNow = useCallback(async (resume: boolean) => {
@@ -184,7 +185,7 @@ export default function SettingsCleanup() {
     try {
       const pv = await getDaemonClient().previewRetention()
       if (pv.vods === 0) {
-        setSavedNote("Nothing to delete right now.")
+        setSavedNote(t("nothingToDelete"))
         return
       }
       setConfirm({ ...pv, plan_id: pv.plan_id })
@@ -192,7 +193,7 @@ export default function SettingsCleanup() {
     } catch (e) {
       setApplyError(e instanceof Error ? e.message : String(e))
     }
-  }, [])
+  }, [t])
   const [resumeMode, setResumeMode] = useState<"apply" | "run" | "resume">("apply")
 
   const confirmDelete = useCallback(async () => {
@@ -204,7 +205,7 @@ export default function SettingsCleanup() {
     setApplying(true)
     try {
       await getDaemonClient().runRetention(confirm.plan_id, resumeMode === "resume")
-      setSavedNote(`Deleting ${recordingsLabel(confirm.vods)} now.`)
+      setSavedNote(t("deleting", { count: confirm.vods }))
       setConfirm(null)
     } catch (e) {
       setApplyError(e instanceof Error ? e.message : String(e))
@@ -212,7 +213,7 @@ export default function SettingsCleanup() {
       setApplying(false)
       setResumeMode("apply")
     }
-  }, [confirm, resumeMode, apply])
+  }, [confirm, resumeMode, apply, t])
 
   if (!connected || !status || !draft || !policy) {
     return (
@@ -222,11 +223,7 @@ export default function SettingsCleanup() {
           <Card>
             <CardContent>
               <p className="text-sm text-muted-foreground">
-                {!connected
-                  ? "Daemon not connected."
-                  : !status
-                    ? "This recorder's daemon doesn't support automatic cleanup yet. Update it from the Update page."
-                    : "Loading…"}
+                {!connected ? t("common:daemonNotConnected") : !status ? t("notSupported") : t("loading")}
               </p>
             </CardContent>
           </Card>
@@ -243,11 +240,13 @@ export default function SettingsCleanup() {
   const deletesNow = preview && draft.enabled && dirty ? preview.vods : 0
   const noLimits = !policy.max_age && !policy.max_storage && !policy.min_free_space
 
-  let applyLabel = "Save"
-  if (!draft.enabled && saved?.enabled) applyLabel = "Turn off"
+  let applyLabel: string = t("apply.save")
+  if (!draft.enabled && saved?.enabled) applyLabel = t("apply.turnOff")
   else if (draft.enabled && deletesNow > 0) {
-    applyLabel = `${turningOn ? "Turn on and delete" : "Save and delete"} ${recordingsLabel(deletesNow)}`
-  } else if (turningOn) applyLabel = "Turn on"
+    applyLabel = turningOn
+      ? t("apply.turnOnAndDelete", { count: deletesNow })
+      : t("apply.saveAndDelete", { count: deletesNow })
+  } else if (turningOn) applyLabel = t("apply.turnOn")
 
   return (
     <>
@@ -259,11 +258,11 @@ export default function SettingsCleanup() {
           <div className="flex items-start gap-2 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-sm">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-yellow-600" />
             <div className="flex-1">
-              <p className="font-medium">Cleanup is paused</p>
+              <p className="font-medium">{t("paused.title")}</p>
               <p className="text-muted-foreground">{status.paused.message}</p>
             </div>
             <Button size="sm" variant="outline" onClick={() => void runNow(true)}>
-              Review and resume
+              {t("paused.resume")}
             </Button>
           </div>
         )}
@@ -271,90 +270,83 @@ export default function SettingsCleanup() {
         <Card className="w-full">
           <CardContent className="space-y-6">
             <SettingsRow
-              label="Automatic cleanup"
+              label={t("auto.label")}
               control={
                 <div className="flex items-center gap-3">
                   <Switch
                     checked={draft.enabled}
                     onCheckedChange={(v) => update({ enabled: v === true })}
-                    aria-label="Delete old recordings automatically"
+                    aria-label={t("auto.switch")}
                   />
-                  <span className="text-sm">Delete old recordings automatically</span>
+                  <span className="text-sm">{t("auto.switch")}</span>
                 </div>
               }
             >
-              <SettingsHint>
-                Cleanup deletes whole recordings in your download and archive folders, oldest
-                first, when any limit below is passed. It never touches scan folders, protected
-                recordings, recordings still being processed or moved, or one that is playing.
-                New recordings are kept for at least a day.
-              </SettingsHint>
+              <SettingsHint>{t("auto.hint")}</SettingsHint>
             </SettingsRow>
 
             <LimitRow
-              label="Maximum age"
+              label={t("limits.age")}
+              inputLabel={t("limits.ageInput")}
+              sentence="limits.ageSentence"
               on={draft.ageOn}
               value={draft.age}
-              unit="days"
-              before="Delete recordings older than"
               onToggle={(v) => update({ ageOn: v })}
               onChange={(v) => update({ age: v })}
             />
             <LimitRow
-              label="Storage limit"
+              label={t("limits.storage")}
+              inputLabel={t("limits.storageInput")}
+              sentence="limits.storageSentence"
               on={draft.storageOn}
               value={draft.storage}
-              unit="GB"
-              before="Use at most"
-              after="for recordings"
               onToggle={(v) => update({ storageOn: v })}
               onChange={(v) => update({ storage: v })}
-              hint="Counts every recording in the download and archive folders together, including what is recording now."
+              hint={t("limits.storageHint")}
             />
             <LimitRow
-              label="Free space"
+              label={t("limits.free")}
+              inputLabel={t("limits.freeInput")}
+              sentence="limits.freeSentence"
               on={draft.freeOn}
               value={draft.free}
-              unit="GB"
-              before="Keep at least"
-              after="free on each disk"
               onToggle={(v) => update({ freeOn: v })}
               onChange={(v) => update({ free: v })}
-              hint="Applies to each disk that holds your download or archive folder, and deletes the oldest recordings on that disk."
+              hint={t("limits.freeHint")}
             />
 
             <SettingsRow
-              label="Favorites"
+              label={t("favorites.label")}
               control={
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox
                     checked={draft.keepFavorites}
                     onCheckedChange={(v) => update({ keepFavorites: v === true })}
                   />
-                  Never delete favorites
+                  {t("favorites.keep")}
                 </label>
               }
             />
             {desktop && (
               <SettingsRow
-                label="Notifications"
+                label={t("notify.label")}
                 control={
                   <label className="flex items-center gap-2 text-sm">
                     <Checkbox
                       checked={draft.notify}
                       onCheckedChange={(v) => update({ notify: v === true })}
                     />
-                    Notify me when recordings are deleted
+                    {t("notify.check")}
                   </label>
                 }
               />
             )}
 
-            <SettingsRow label="Preview" align="start" control={
+            <SettingsRow label={t("preview.label")} align="start" control={
               <PreviewPanel
                 preview={preview}
                 error={previewError}
-                when={!draft.enabled ? "if you turn it on" : dirty ? "when you save" : "if you clean up now"}
+                when={!draft.enabled ? "off" : dirty ? "save" : "now"}
                 noLimits={noLimits}
                 onShowList={() => setListOpen(true)}
               />
@@ -374,13 +366,13 @@ export default function SettingsCleanup() {
               </Button>
               {dirty && (
                 <Button variant="ghost" onClick={() => setDraft(draftOf(saved!))} disabled={applying}>
-                  Discard changes
+                  {t("apply.discard")}
                 </Button>
               )}
               {status.active && !dirty && (
                 <Button variant="outline" onClick={() => void runNow(false)}>
                   <Trash2 className="h-4 w-4" />
-                  Clean up now
+                  {t("apply.cleanUpNow")}
                 </Button>
               )}
               {savedNote && <span className="text-sm text-muted-foreground">{savedNote}</span>}
@@ -403,39 +395,38 @@ export default function SettingsCleanup() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {resumeMode === "resume" ? "Resume cleanup and delete " : "Delete "}
-              {confirm ? recordingsLabel(confirm.vods) : ""} now?
+              {resumeMode === "resume"
+                ? t("confirm.resumeTitle", { count: confirm?.vods ?? 0 })
+                : t("confirm.title", { count: confirm?.vods ?? 0 })}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirm && (
-                <>
-                  This frees{" "}
-                  <span className="font-medium text-foreground">{formatBytes(confirm.bytes)}</span>
-                  {confirm.oldest && (
-                    <>
-                      {" "}· recorded {new Date(confirm.oldest).toLocaleDateString()} –{" "}
-                      {new Date(confirm.newest ?? confirm.oldest).toLocaleDateString()}
-                    </>
-                  )}
-                </>
+                <Trans
+                  t={t}
+                  i18nKey={confirm.oldest ? "confirm.freesDated" : "confirm.frees"}
+                  values={{
+                    size: formatBytes(confirm.bytes),
+                    from: formatDate(confirm.oldest ?? "", "date"),
+                    to: formatDate(confirm.newest ?? confirm.oldest ?? "", "date"),
+                  }}
+                  components={{ strong: <span className="font-medium text-foreground" /> }}
+                />
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {confirm && confirm.skipped.protected > 0 && (
             <p className="text-xs text-muted-foreground">
-              {recordingsLabel(confirm.skipped.protected)} the policy covers{" "}
-              {confirm.skipped.protected === 1 ? "is" : "are"} kept: protected.
+              {t("confirm.protected", { count: confirm.skipped.protected })}
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            Whole recording folders are deleted. This cannot be undone. Each one is listed in the
-            cleanup history.
+            {t("confirm.warning")}
           </p>
           <AlertDialogFooter>
             <Button variant="outline" onClick={() => setListOpen(true)}>
-              See which
+              {t("confirm.seeWhich")}
             </Button>
-            <AlertDialogCancel disabled={applying}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={applying}>{t("confirm.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
                 e.preventDefault()
@@ -445,7 +436,7 @@ export default function SettingsCleanup() {
               className="bg-destructive text-white hover:bg-destructive/90"
             >
               {applying && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-              Delete {confirm ? confirm.vods : ""} permanently
+              {t("confirm.delete", { count: confirm?.vods ?? 0 })}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -454,46 +445,52 @@ export default function SettingsCleanup() {
   )
 }
 
+// LimitRow is one limit: a checkbox and a sentence with the number to type in
+// it ("Delete recordings older than [30] days").
 function LimitRow({
   label,
+  inputLabel,
+  sentence,
   on,
   value,
-  unit,
-  before,
-  after,
   hint,
   onToggle,
   onChange,
 }: {
   label: string
+  inputLabel: string
+  sentence: "limits.ageSentence" | "limits.storageSentence" | "limits.freeSentence"
   on: boolean
   value: string
-  unit: string
-  before: string
-  after?: string
   hint?: string
   onToggle: (on: boolean) => void
   onChange: (v: string) => void
 }) {
+  const { t } = useTranslation("cleanup")
   return (
     <SettingsRow
       label={label}
       control={
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Checkbox checked={on} onCheckedChange={(v) => onToggle(v === true)} aria-label={label} />
-          <span className={on ? "" : "text-muted-foreground"}>{before}</span>
-          <Input
-            type="number"
-            min={1}
-            className="h-8 w-24"
-            value={value}
-            disabled={!on}
-            onChange={(e) => onChange(e.target.value)}
-            aria-label={`${label} (${unit})`}
-          />
-          <span className={on ? "" : "text-muted-foreground"}>
-            {unit}
-            {after ? ` ${after}` : ""}
+          <span className={cn("flex flex-wrap items-center gap-2", !on && "text-muted-foreground")}>
+            <Trans
+              t={t}
+              i18nKey={sentence}
+              components={{
+                input: (
+                  <Input
+                    type="number"
+                    min={1}
+                    className="h-8 w-24 text-foreground"
+                    value={value}
+                    disabled={!on}
+                    onChange={(e) => onChange(e.target.value)}
+                    aria-label={inputLabel}
+                  />
+                ),
+              }}
+            />
           </span>
         </div>
       }
@@ -502,6 +499,8 @@ function LimitRow({
     </SettingsRow>
   )
 }
+
+type PreviewWhen = "off" | "save" | "now"
 
 function PreviewPanel({
   preview,
@@ -512,51 +511,61 @@ function PreviewPanel({
 }: {
   preview: RetentionPreview | null
   error: string | null
-  when: string
+  when: PreviewWhen
   noLimits: boolean
   onShowList: () => void
 }) {
+  const { t } = useTranslation("cleanup", { keyPrefix: "preview" })
   if (noLimits) {
-    return <p className="text-sm text-muted-foreground">Set at least one limit to see what cleanup would do.</p>
+    return <p className="text-sm text-muted-foreground">{t("noLimits")}</p>
   }
   if (error) return <p className="text-sm text-destructive">{error}</p>
-  if (!preview) return <p className="text-sm text-muted-foreground shimmer">Working out what this deletes…</p>
+  if (!preview) return <p className="text-sm text-muted-foreground shimmer">{t("working")}</p>
   return (
     <div className="space-y-2 text-sm">
       {preview.vods === 0 ? (
-        <p>Nothing would be deleted {when}.</p>
+        <p>{when === "off" ? t("nothingOff") : when === "save" ? t("nothingSave") : t("nothingNow")}</p>
       ) : (
         <p>
-          Deletes <span className="font-medium">{recordingsLabel(preview.vods)}</span> (
-          {formatBytes(preview.bytes)}) {when}
-          {preview.oldest && (
-            <>
-              , recorded {new Date(preview.oldest).toLocaleDateString()} –{" "}
-              {new Date(preview.newest ?? preview.oldest).toLocaleDateString()}
-            </>
-          )}
-          .{" "}
-          <button className="underline underline-offset-2" onClick={onShowList}>
-            See which
-          </button>
+          <Trans
+            t={t}
+            i18nKey={
+              preview.oldest
+                ? when === "off" ? "deletesDatedOff" : when === "save" ? "deletesDatedSave" : "deletesDatedNow"
+                : when === "off" ? "deletesOff" : when === "save" ? "deletesSave" : "deletesNow"
+            }
+            count={preview.vods}
+            values={{
+              size: formatBytes(preview.bytes),
+              from: formatDate(preview.oldest ?? "", "date"),
+              to: formatDate(preview.newest ?? preview.oldest ?? "", "date"),
+            }}
+            components={{
+              strong: <span className="font-medium" />,
+              list: <button className="underline underline-offset-2" onClick={onShowList} />,
+            }}
+          />
         </p>
       )}
       {preview.skipped.protected > 0 && (
         <p className="text-muted-foreground">
-          Keeps {recordingsLabel(preview.skipped.protected)} it would otherwise delete, because
-          they are protected ({formatBytes(preview.skipped.protected_bytes)}).
+          {t("keepsProtected", {
+            count: preview.skipped.protected,
+            size: formatBytes(preview.skipped.protected_bytes),
+          })}
         </p>
       )}
       {preview.skipped.fresh > 0 && (
-        <p className="text-muted-foreground">
-          Keeps {recordingsLabel(preview.skipped.fresh)} made in the last 24 hours.
-        </p>
+        <p className="text-muted-foreground">{t("keepsFresh", { count: preview.skipped.fresh })}</p>
       )}
       {preview.keeps_days != null && (
         <p className="text-muted-foreground">
           {preview.rate_per_day > 0
-            ? `At your recent rate (about ${formatBytes(preview.rate_per_day)} a day) this keeps about ${Math.max(1, Math.round(preview.keeps_days))} days of recordings.`
-            : `This keeps about ${Math.round(preview.keeps_days)} days of recordings.`}
+            ? t("keepsAtRate", {
+                size: formatBytes(preview.rate_per_day),
+                count: Math.max(1, Math.round(preview.keeps_days)),
+              })
+            : t("keeps", { count: Math.round(preview.keeps_days) })}
         </p>
       )}
       {preview.warnings.map((w) => (
@@ -565,9 +574,7 @@ function PreviewPanel({
           {w.message}
         </p>
       ))}
-      {preview.scanning && (
-        <p className="text-xs text-muted-foreground">The archive is still being scanned, so this may change.</p>
-      )}
+      {preview.scanning && <p className="text-xs text-muted-foreground">{t("scanning")}</p>}
     </div>
   )
 }
@@ -579,37 +586,37 @@ export function CleanupSummary({
   status: RetentionStatus
   onHistory: () => void
 }) {
+  const { t } = useTranslation("cleanup", { keyPrefix: "summary" })
   const last = status.last_run
   return (
     <Card className="w-full">
       <CardHeader>
-        <CardTitle className="text-sm">Recordings and disk space</CardTitle>
+        <CardTitle className="text-sm">{t("title")}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
-          <Stat label="Recordings" value={status.vods.toLocaleString()} />
-          <Stat label="Archive size" value={formatBytes(status.bytes)} />
-          <Stat label="Protected" value={status.protected.vods.toLocaleString()} />
-          <Stat label="Favorites" value={status.favorites.toLocaleString()} />
+          <Stat label={t("recordings")} value={formatNumber(status.vods)} />
+          <Stat label={t("archiveSize")} value={formatBytes(status.bytes)} />
+          <Stat label={t("protected")} value={formatNumber(status.protected.vods)} />
+          <Stat label={t("favorites")} value={formatNumber(status.favorites)} />
           <Stat
-            label="Last cleanup"
-            value={last ? formatClock(last.finished_at || last.started_at) : "None yet"}
+            label={t("lastCleanup")}
+            value={last ? formatClock(last.finished_at || last.started_at) : t("noneYet")}
           />
           <Stat
-            label="Next cleanup"
-            value={status.active && status.next_run_at ? formatClock(status.next_run_at) : "Off"}
+            label={t("nextCleanup")}
+            value={status.active && status.next_run_at ? formatClock(status.next_run_at) : t("off")}
           />
-          <Stat label="Freed in 30 days" value={formatBytes(status.freed_30d)} />
+          <Stat label={t("freed30d")} value={formatBytes(status.freed_30d)} />
           <Stat
-            label="Deleting soon"
+            label={t("deletingSoon")}
             value={status.active ? recordingsLabel(status.due_week.vods) : "—"}
-            detail={status.active && status.due_week.vods > 0 ? "within a week" : undefined}
+            detail={status.active && status.due_week.vods > 0 ? t("withinWeek") : undefined}
           />
         </div>
         {status.scan_vods > 0 && (
           <p className="text-xs text-muted-foreground">
-            Plus {recordingsLabel(status.scan_vods)} ({formatBytes(status.scan_bytes)}) in scan
-            folders, which cleanup never counts or deletes.
+            {t("scan", { count: status.scan_vods, size: formatBytes(status.scan_bytes) })}
           </p>
         )}
         <StorageBars />
@@ -623,10 +630,10 @@ export function CleanupSummary({
           ))}
         <div className="flex gap-3 text-sm">
           <button className="underline underline-offset-2" onClick={onHistory}>
-            Cleanup history
+            {t("history")}
           </button>
           <Link className="underline underline-offset-2" to="/vods?tab=soon">
-            Deleting soon
+            {t("deletingSoon")}
           </Link>
           <span className="text-muted-foreground">{describePolicy(status.policy)}</span>
         </div>
@@ -649,6 +656,7 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
 
 // ProtectionCard lists the platform and streamer rules, with what each covers.
 function ProtectionCard() {
+  const { t } = useTranslation("cleanup", { keyPrefix: "protection" })
   const status = useRetentionStatus()
   const { sessions } = useRecordings(true)
   const [rules, setRules] = useState<ProtectionRule[] | null>(null)
@@ -685,12 +693,12 @@ function ProtectionCard() {
     <Card className="w-full">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-sm">
-          <Lock className="h-4 w-4" /> Protected from cleanup
+          <Lock className="h-4 w-4" /> {t("title")}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
         <SettingsRow
-          label="Platforms"
+          label={t("platforms")}
           align="start"
           control={
             <div className="flex flex-wrap items-center gap-2">
@@ -698,12 +706,12 @@ function ProtectionCard() {
                 <span
                   key={r.platform}
                   className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-sm"
-                  title={`${recordingsLabel(r.vods)} · ${formatBytes(r.bytes)}`}
+                  title={t("platformCovers", { count: r.vods, size: formatBytes(r.bytes) })}
                 >
                   {platformDisplayName(r.platform)}
                   <span className="text-muted-foreground">({r.vods})</span>
                   <button
-                    aria-label={`Stop protecting ${platformDisplayName(r.platform)}`}
+                    aria-label={t("stopProtecting", { platform: platformDisplayName(r.platform) })}
                     onClick={() => void set({ scope: "platform", platform: r.platform }, false)}
                   >
                     <X className="h-3.5 w-3.5" />
@@ -720,8 +728,8 @@ function ProtectionCard() {
                   }}
                 >
                   <SelectTrigger className="h-8 w-44">
-                    <SelectValue placeholder="Protect a platform…">
-                      {() => "Protect a platform…"}
+                    <SelectValue placeholder={t("protectPlatform")}>
+                      {() => t("protectPlatform")}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -736,22 +744,25 @@ function ProtectionCard() {
             </div>
           }
         >
-          <SettingsHint>Every recording from a platform, including future ones.</SettingsHint>
+          <SettingsHint>{t("platformsHint")}</SettingsHint>
         </SettingsRow>
         <SettingsRow
-          label="Streamers"
+          label={t("streamers")}
           align="start"
           control={
             streamerRules.length === 0 ? (
-              <p className="text-sm text-muted-foreground">None</p>
+              <p className="text-sm text-muted-foreground">{t("none")}</p>
             ) : (
               <ul className="space-y-1 text-sm">
                 {streamerRules.map((r) => (
                   <li key={r.platform + r.username} className="flex items-center gap-2">
                     <span className="truncate">{r.username}</span>
                     <span className="text-muted-foreground">
-                      {platformDisplayName(r.platform)} · {recordingsLabel(r.vods)} ·{" "}
-                      {formatBytes(r.bytes)}
+                      {t("streamerCovers", {
+                        platform: platformDisplayName(r.platform),
+                        count: r.vods,
+                        size: formatBytes(r.bytes),
+                      })}
                     </span>
                     <Button
                       size="xs"
@@ -761,7 +772,7 @@ function ProtectionCard() {
                         void set({ scope: "streamer", platform: r.platform, username: r.username }, false)
                       }
                     >
-                      Remove
+                      {t("remove")}
                     </Button>
                   </li>
                 ))}
@@ -769,20 +780,18 @@ function ProtectionCard() {
             )
           }
         >
-          <SettingsHint>
-            Protect a streamer from their options on the Dashboard, or from a recording's menu in
-            the VOD Archive. Removing a streamer's protection keeps the recordings you protected
-            one by one.
-          </SettingsHint>
+          <SettingsHint>{t("streamersHint")}</SettingsHint>
         </SettingsRow>
         <SettingsRow
-          label="Recordings"
+          label={t("recordings")}
           control={
             <p className="text-sm">
-              {recordingsLabel(status?.protected.by_vod ?? 0)} protected one by one ·{" "}
-              <Link className="underline underline-offset-2" to="/vods?tab=protected">
-                Show protected
-              </Link>
+              <Trans
+                t={t}
+                i18nKey="byVod"
+                count={status?.protected.by_vod ?? 0}
+                components={{ a: <Link className="underline underline-offset-2" to="/vods?tab=protected" /> }}
+              />
             </p>
           }
         />

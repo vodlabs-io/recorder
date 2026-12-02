@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
+import { Trans, useTranslation } from "react-i18next"
 import { Link } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -24,7 +25,20 @@ import { FolderDatalist, useFolderSuggestions } from "@/lib/folder-suggestions"
 // would bury the two settings that decide that. They live in the VOD Archive's
 // Folders popover, next to the counts and availability that say whether adding
 // one worked.
+// The template variables the help lists without a description.
+const TEMPLATE_GROUPS = [
+  "{date} {time} {utc_offset} {timestamp}",
+  "{year} {month} {day} {hour} {minute} {second}",
+]
+
 export function SettingsFiles() {
+  const { t } = useTranslation("settings", { keyPrefix: "files" })
+  const templateRows = [
+    ["{platform}", t("templatePlatform")],
+    ["{username}", t("templateUsername")],
+    ["{session_id}", t("templateSessionId")],
+    ["{datetime}", t("templateDatetime")],
+  ]
   const form = useUserConfig()
   const { cfg, update, container, canChoose } = form
   const folders = useFolderSuggestions()
@@ -58,11 +72,11 @@ export function SettingsFiles() {
       {(cfg) => (
         <>
           <SettingsRow
-            label="Download folder"
+            label={t("downloadFolder")}
             control={
               canChoose || container ? (
                 <p className="wrap-break-word text-sm text-muted-foreground">
-                  {cfg.download_dir || "No folder selected"}
+                  {cfg.download_dir || t("noFolder")}
                 </p>
               ) : (
                 <Input
@@ -79,18 +93,18 @@ export function SettingsFiles() {
                 onClick={chooseDownloadFolder}
               >
                 <Folder />
-                <span>Choose Folder</span>
+                <span>{t("chooseFolder")}</span>
               </Button>
             )}
             <SettingsHint>
               {container
-                ? "Set by the Docker volume mounted at this path. Change the volume in your compose.yaml, not here."
-                : "Where live streams are recorded to, organized into sub-folders. Keep this on a local disk for best recording performance."}
+                ? t("downloadContainerHint", { file: "compose.yaml" })
+                : t("downloadHint")}
             </SettingsHint>
           </SettingsRow>
 
           <SettingsRow
-            label="Move recordings"
+            label={t("moveRecordings")}
             control={
               <Checkbox
                 checked={archiveEnabled}
@@ -102,12 +116,12 @@ export function SettingsFiles() {
 
           {archiveEnabled && (
             <SettingsRow
-              label="Archive folder"
+              label={t("archiveFolder")}
               control={
                 <div className="flex items-center gap-2">
                   <Input
                     className="flex-1"
-                    placeholder="e.g. /mnt/nas/recordings"
+                    placeholder={t("archivePlaceholder")}
                     value={cfg.archive_dir}
                     onChange={(e) => update({ archive_dir: e.target.value })}
                     list="archive-dir-folders"
@@ -127,50 +141,44 @@ export function SettingsFiles() {
                 </div>
               }
             >
-              <SettingsHint>
-                Finished recordings are moved here once processing completes. A separate drive or NAS is recommended.
-              </SettingsHint>
+              <SettingsHint>{t("archiveHint")}</SettingsHint>
               {container && (
                 <SettingsHint>
-                  In Docker this must be a path inside a volume you mount in
-                  compose.yaml, e.g. add{" "}
-                  <code className="font-mono text-xs">
-                    - /host/path:/archive
-                  </code>{" "}
-                  and set this to{" "}
-                  <code className="font-mono text-xs">/archive</code>. The folder
-                  picker is disabled because it would pick a host path the
-                  container can't write. A path that isn't writable in the
-                  container is rejected on save. See the Docker guide
-                  (docs/docker.md in the recorder repository).
+                  <Trans
+                    t={t}
+                    i18nKey="archiveContainerHint"
+                    values={{
+                      file: "compose.yaml",
+                      mount: "- /host/path:/archive",
+                      path: "/archive",
+                      guide: "docs/docker.md",
+                    }}
+                    components={{ code: <code className="font-mono text-xs" /> }}
+                  />
                 </SettingsHint>
               )}
             </SettingsRow>
           )}
 
           <SettingsRow
-            label="Other folders"
+            label={t("otherFolders")}
             control={
               <p className="text-sm text-muted-foreground">
-                {scanCount === 0
-                  ? "None"
-                  : `${scanCount} scan folder${scanCount === 1 ? "" : "s"}`}
+                {scanCount === 0 ? t("noScanFolders") : t("scanFolders", { count: scanCount })}
               </p>
             }
           >
             <SettingsHint>
-              Read-only folders the VOD Archive also lists VODs from, e.g. an old
-              archive on another drive, a folder of imports. Add or remove them
-              in the{" "}
-              <Link className="underline underline-offset-2" to="/vods">
-                VOD Archive
-              </Link>
-              , under Folders.
+              <Trans
+                t={t}
+                i18nKey="otherFoldersHint"
+                components={{ a: <Link className="underline underline-offset-2" to="/vods" /> }}
+              />
             </SettingsHint>
           </SettingsRow>
 
           <SettingsRow
-            label="Low space warning"
+            label={t("lowSpace")}
             control={
               <div className="flex items-center gap-2">
                 <Input
@@ -182,17 +190,15 @@ export function SettingsFiles() {
                     update({ low_space_warn_gb: Number(e.target.value) || 0 })
                   }
                 />
-                <span className="text-sm text-muted-foreground">GB</span>
+                <span className="text-sm text-muted-foreground">{t("gb")}</span>
               </div>
             }
           >
-            <SettingsHint>
-              Warn when a storage location drops below this much free space. Set to 0 to turn the warning off.
-            </SettingsHint>
+            <SettingsHint>{t("lowSpaceHint")}</SettingsHint>
           </SettingsRow>
 
           <SettingsRow
-            label="Output template"
+            label={t("template")}
             control={
               <div className="flex items-center gap-2">
                 <OutputTemplateInput
@@ -216,23 +222,34 @@ export function SettingsFiles() {
                       </Button>
                     }
                   />
-                  <TooltipContent>Reset to default</TooltipContent>
+                  <TooltipContent>{t("templateReset")}</TooltipContent>
                 </Tooltip>
               </div>
             }
           >
             <SettingsHint>
-              {`Sub-folder layout inside the download & archive folders. Variables in curly braces:`}
-              <div className="whitespace-pre font-mono text-xs">
-                {`
-{platform}    Platform name (e.g. TikTok)
-{username}    Streamer's username
-{session_id}  Unique recording session ID
-{datetime}    Start date & time with timezone
-{date} {time} {utc_offset} {timestamp}
-{year} {month} {day} {hour} {minute} {second}`}
+              <p>{t("templateIntro")}</p>
+              {/* A blank line, then each variable in a 14-character column. */}
+              <div className="grid grid-cols-[14ch_1fr] pt-4 font-mono text-xs">
+                {templateRows.map(([name, text]) => (
+                  <Fragment key={name}>
+                    <span>{name}</span>
+                    <span>{text}</span>
+                  </Fragment>
+                ))}
+                {TEMPLATE_GROUPS.map((g) => (
+                  <span key={g} className="col-span-2">
+                    {g}
+                  </span>
+                ))}
               </div>
-              {`Every recording gets a folder of its own: without {session_id}, {datetime} or {timestamp}, the start date & time is added to the last folder's name.`}
+              <p>
+                {t("templateUnique", {
+                  sessionId: "{session_id}",
+                  datetime: "{datetime}",
+                  timestamp: "{timestamp}",
+                })}
+              </p>
             </SettingsHint>
           </SettingsRow>
         </>

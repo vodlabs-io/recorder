@@ -6,6 +6,10 @@ import {
   type RetentionPolicy,
   type RetentionStatus,
 } from "@/lib/daemon"
+import { i18n } from "@/i18n"
+import { formatDate, formatList, formatNumber } from "@/i18n/format"
+
+const t = i18n.getFixedT(null, "cleanup")
 
 // Cleanup's live status, from the daemon.retention KV key. Null on a daemon
 // without cleanup, which is how the UI tells a daemon too old for it.
@@ -106,31 +110,31 @@ export function daysToPolicy(days: number): string {
 export function describePolicy(p: RetentionPolicy): string {
   const parts: string[] = []
   const age = parseDays(p.max_age)
-  if (p.max_age && age) parts.push(`older than ${age} day${age === 1 ? "" : "s"}`)
+  if (p.max_age && age) parts.push(t("policy.olderThan", { count: age }))
   const size = parseGB(p.max_storage)
-  if (p.max_storage && size) parts.push(`beyond ${size} GB in all`)
+  if (p.max_storage && size) parts.push(t("policy.beyond", { size: formatNumber(size, { grouping: false }) }))
   const free = parseGB(p.min_free_space)
-  if (p.min_free_space && free) parts.push(`when a disk has under ${free} GB free`)
-  if (parts.length === 0) return "No limits set"
-  return `Deletes recordings ${parts.join(", ")}`
+  if (p.min_free_space && free) parts.push(t("policy.underFree", { size: formatNumber(free, { grouping: false }) }))
+  if (parts.length === 0) return t("policy.none")
+  return t("policy.deletes", { limits: formatList(parts, "unit") })
 }
 
 export function recordingsLabel(n: number): string {
-  return `${n.toLocaleString()} recording${n === 1 ? "" : "s"}`
+  return t("recordings", { count: n })
 }
 
-// formatDue renders when a forecast says a VOD goes.
-export function formatDue(f: RetentionForecast, now = Date.now()): string {
-  if (f.due_now) return "at the next cleanup"
+// When a forecast says a VOD goes: at the next cleanup, or in hours below a
+// day, else in days, "about" when the forecast is an estimate.
+export type Due = { kind: "now" | "hours" | "aboutHours" | "days" | "aboutDays"; count: number }
+
+export function dueOf(f: RetentionForecast, now = Date.now()): Due {
+  if (f.due_now) return { kind: "now", count: 0 }
   const ms = new Date(f.at).getTime() - now
   const days = ms / 86_400_000
-  const prefix = f.estimate ? "in about " : "in "
   if (days < 1) {
-    const h = Math.max(1, Math.round(ms / 3_600_000))
-    return `${prefix}${h} hour${h === 1 ? "" : "s"}`
+    return { kind: f.estimate ? "aboutHours" : "hours", count: Math.max(1, Math.round(ms / 3_600_000)) }
   }
-  const d = Math.round(days)
-  return `${prefix}${d} day${d === 1 ? "" : "s"}`
+  return { kind: f.estimate ? "aboutDays" : "days", count: Math.round(days) }
 }
 
 export function formatClock(iso?: string): string {
@@ -138,7 +142,5 @@ export function formatClock(iso?: string): string {
   const d = new Date(iso)
   if (isNaN(d.getTime())) return ""
   const sameDay = new Date().toDateString() === d.toDateString()
-  return sameDay
-    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+  return formatDate(d, sameDay ? "clock" : "monthDayClock")
 }

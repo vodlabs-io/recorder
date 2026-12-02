@@ -48,6 +48,224 @@ export default interface Resources {
 		  "vods": "VODs"
 	  }
   },
+  "cleanup": {
+	  "apply": {
+		  "cleanUpNow": "Clean up now",
+		  "discard": "Discard changes",
+		  "save": "Save",
+		  "saveAndDelete_one": "Save and delete {{count, number}} recording",
+		  "saveAndDelete_other": "Save and delete {{count, number}} recordings",
+		  "turnOff": "Turn off",
+		  "turnOn": "Turn on",
+		  "turnOnAndDelete_one": "Turn on and delete {{count, number}} recording",
+		  "turnOnAndDelete_other": "Turn on and delete {{count, number}} recordings"
+	  },
+	  "archive": {
+		  "allOfPlatform": "All {{platform}} recordings",
+		  "allOfStreamer": "All of {{name}}'s recordings",
+		  "alsoFavorite": "Also kept as a favorite, while \"Never delete favorites\" is on.",
+		  "deletedHint_one": "{{count, number}} recording of {{name}} was deleted in the last 30 days. <why>See why</why>",
+		  "deletedHint_other": "{{count, number}} recordings of {{name}} were deleted in the last 30 days. <why>See why</why>",
+		  "deletesAboutDays_one": "Deletes in about {{count}} day",
+		  "deletesAboutDays_other": "Deletes in about {{count}} days",
+		  "deletesAboutHours_one": "Deletes in about {{count}} hour",
+		  "deletesAboutHours_other": "Deletes in about {{count}} hours",
+		  "deletesDays_one": "Deletes in {{count}} day",
+		  "deletesDays_other": "Deletes in {{count}} days",
+		  "deletesHours_one": "Deletes in {{count}} hour",
+		  "deletesHours_other": "Deletes in {{count}} hours",
+		  "deletesItAboutDays_one": "Cleanup deletes it in about {{count}} day: {{reason}}.",
+		  "deletesItAboutDays_other": "Cleanup deletes it in about {{count}} days: {{reason}}.",
+		  "deletesItAboutHours_one": "Cleanup deletes it in about {{count}} hour: {{reason}}.",
+		  "deletesItAboutHours_other": "Cleanup deletes it in about {{count}} hours: {{reason}}.",
+		  "deletesItDays_one": "Cleanup deletes it in {{count}} day: {{reason}}.",
+		  "deletesItDays_other": "Cleanup deletes it in {{count}} days: {{reason}}.",
+		  "deletesItHours_one": "Cleanup deletes it in {{count}} hour: {{reason}}.",
+		  "deletesItHours_other": "Cleanup deletes it in {{count}} hours: {{reason}}.",
+		  "deletesItNow": "Cleanup deletes it at the next cleanup: {{reason}}.",
+		  "deletesNow": "Deletes at the next cleanup",
+		  "favoriteAdd": "Add to favorites",
+		  "favoriteRemove": "Remove from favorites",
+		  "history": {
+			  "dateUnknown": "Recording date unknown",
+			  "description": "Every recording deleted in the last 180 days, by cleanup or by you, and why.",
+			  "empty": "Nothing deleted yet. Recordings you or cleanup delete are listed here for 180 days.",
+			  "filter": "Filter by streamer username…",
+			  "more": "Show more",
+			  "notDeleted": "Not deleted: {{error}}",
+			  "recorded": "Recorded {{date}}",
+			  "title": "Cleanup history"
+		  },
+		  "line": {
+			  "history": "History",
+			  "off": "Cleanup is off · Set up",
+			  "on": "Cleanup on",
+			  "onFreed": "Cleanup on, last freed {{size}}",
+			  "onNext": "Cleanup on, next {{time}}",
+			  "onNextFreed": "Cleanup on, next {{time}}, last freed {{size}}",
+			  "paused": "Cleanup paused · Review",
+			  "running": "deleting {{done}} of {{total}}",
+			  "summaryFree_one": "{{count, number}} recording · {{size}} · {{free}} free",
+			  "summaryFree_other": "{{count, number}} recordings · {{size}} · {{free}} free",
+			  "summary_one": "{{count, number}} recording · {{size}}",
+			  "summary_other": "{{count, number}} recordings · {{size}}"
+		  },
+		  "list": {
+			  "more_one": "…and {{count, number}} more.",
+			  "more_other": "…and {{count, number}} more.",
+			  "nothing": "Nothing to show",
+			  "title_one": "{{count, number}} recording would be deleted",
+			  "title_other": "{{count, number}} recordings would be deleted",
+			  "total": "{{size}} in all, oldest first."
+		  },
+		  "off": "Automatic cleanup is off. <a>Set it up</a>",
+		  "protectedFrom": "Protected from cleanup: {{list}}",
+		  "readOnly": "Never deleted by cleanup: it is in a read-only folder.",
+		  "source": {
+			  "favorite": "a favorite",
+			  "platform": "all {{platform}} recordings",
+			  "streamer": "all of {{name}}'s recordings",
+			  "streamerUnknown": "all of this streamer's recordings",
+			  "vod": "this recording"
+		  },
+		  "thisRecording": "This recording",
+		  "trigger": {
+			  "archive_grew": "cleanup after new recordings",
+			  "low_space": "cleanup after low disk space",
+			  "manual": "when you chose Clean up now",
+			  "policy": "when you saved the policy",
+			  "resume": "when you resumed cleanup",
+			  "schedule": "scheduled cleanup"
+		  }
+	  },
+	  "auto": {
+		  "hint": "Cleanup deletes whole recordings in your download and archive folders, oldest first, when any limit below is passed. It never touches scan folders, protected recordings, recordings still being processed or moved, or one that is playing. New recordings are kept for at least a day.",
+		  "label": "Automatic cleanup",
+		  "switch": "Delete old recordings automatically"
+	  },
+	  "confirm": {
+		  "cancel": "Cancel",
+		  "delete_one": "Delete {{count}} permanently",
+		  "delete_other": "Delete {{count}} permanently",
+		  "frees": "This frees <strong>{{size}}</strong>",
+		  "freesDated": "This frees <strong>{{size}}</strong> · recorded {{from}} – {{to}}",
+		  "protected_one": "{{count, number}} recording the policy covers is kept: protected.",
+		  "protected_other": "{{count, number}} recordings the policy covers are kept: protected.",
+		  "resumeTitle_one": "Resume cleanup and delete {{count, number}} recording now?",
+		  "resumeTitle_other": "Resume cleanup and delete {{count, number}} recordings now?",
+		  "seeWhich": "See which",
+		  "title_one": "Delete {{count, number}} recording now?",
+		  "title_other": "Delete {{count, number}} recordings now?",
+		  "warning": "Whole recording folders are deleted. This cannot be undone. Each one is listed in the cleanup history."
+	  },
+	  "deleting_one": "Deleting {{count, number}} recording now.",
+	  "deleting_other": "Deleting {{count, number}} recordings now.",
+	  "favorites": {
+		  "keep": "Never delete favorites",
+		  "label": "Favorites"
+	  },
+	  "limits": {
+		  "age": "Maximum age",
+		  "ageInput": "Maximum age (days)",
+		  "ageSentence": "Delete recordings older than <input/> days",
+		  "free": "Free space",
+		  "freeHint": "Applies to each disk that holds your download or archive folder, and deletes the oldest recordings on that disk.",
+		  "freeInput": "Free space (GB)",
+		  "freeSentence": "Keep at least <input/> GB free on each disk",
+		  "storage": "Storage limit",
+		  "storageHint": "Counts every recording in the download and archive folders together, including what is recording now.",
+		  "storageInput": "Storage limit (GB)",
+		  "storageSentence": "Use at most <input/> GB for recordings"
+	  },
+	  "loading": "Loading…",
+	  "notSupported": "This recorder's daemon doesn't support automatic cleanup yet. Update it from the Update page.",
+	  "nothingToDelete": "Nothing to delete right now.",
+	  "notify": {
+		  "check": "Notify me when recordings are deleted",
+		  "label": "Notifications"
+	  },
+	  "paused": {
+		  "resume": "Review and resume",
+		  "title": "Cleanup is paused"
+	  },
+	  "policy": {
+		  "beyond": "beyond {{size}} GB in all",
+		  "deletes": "Deletes recordings {{limits}}",
+		  "none": "No limits set",
+		  "olderThan_one": "older than {{count}} day",
+		  "olderThan_other": "older than {{count}} days",
+		  "underFree": "when a disk has under {{size}} GB free"
+	  },
+	  "preview": {
+		  "deletesDatedNow_one": "Deletes <strong>{{count, number}} recording</strong> ({{size}}) if you clean up now, recorded {{from}} – {{to}}. <list>See which</list>",
+		  "deletesDatedNow_other": "Deletes <strong>{{count, number}} recordings</strong> ({{size}}) if you clean up now, recorded {{from}} – {{to}}. <list>See which</list>",
+		  "deletesDatedOff_one": "Deletes <strong>{{count, number}} recording</strong> ({{size}}) if you turn it on, recorded {{from}} – {{to}}. <list>See which</list>",
+		  "deletesDatedOff_other": "Deletes <strong>{{count, number}} recordings</strong> ({{size}}) if you turn it on, recorded {{from}} – {{to}}. <list>See which</list>",
+		  "deletesDatedSave_one": "Deletes <strong>{{count, number}} recording</strong> ({{size}}) when you save, recorded {{from}} – {{to}}. <list>See which</list>",
+		  "deletesDatedSave_other": "Deletes <strong>{{count, number}} recordings</strong> ({{size}}) when you save, recorded {{from}} – {{to}}. <list>See which</list>",
+		  "deletesNow_one": "Deletes <strong>{{count, number}} recording</strong> ({{size}}) if you clean up now. <list>See which</list>",
+		  "deletesNow_other": "Deletes <strong>{{count, number}} recordings</strong> ({{size}}) if you clean up now. <list>See which</list>",
+		  "deletesOff_one": "Deletes <strong>{{count, number}} recording</strong> ({{size}}) if you turn it on. <list>See which</list>",
+		  "deletesOff_other": "Deletes <strong>{{count, number}} recordings</strong> ({{size}}) if you turn it on. <list>See which</list>",
+		  "deletesSave_one": "Deletes <strong>{{count, number}} recording</strong> ({{size}}) when you save. <list>See which</list>",
+		  "deletesSave_other": "Deletes <strong>{{count, number}} recordings</strong> ({{size}}) when you save. <list>See which</list>",
+		  "keepsAtRate_one": "At your recent rate (about {{size}} a day) this keeps about {{count}} day of recordings.",
+		  "keepsAtRate_other": "At your recent rate (about {{size}} a day) this keeps about {{count}} days of recordings.",
+		  "keepsFresh_one": "Keeps {{count, number}} recording made in the last 24 hours.",
+		  "keepsFresh_other": "Keeps {{count, number}} recordings made in the last 24 hours.",
+		  "keepsProtected_one": "Keeps {{count, number}} recording it would otherwise delete, because they are protected ({{size}}).",
+		  "keepsProtected_other": "Keeps {{count, number}} recordings it would otherwise delete, because they are protected ({{size}}).",
+		  "keeps_one": "This keeps about {{count}} day of recordings.",
+		  "keeps_other": "This keeps about {{count}} days of recordings.",
+		  "label": "Preview",
+		  "noLimits": "Set at least one limit to see what cleanup would do.",
+		  "nothingNow": "Nothing would be deleted if you clean up now.",
+		  "nothingOff": "Nothing would be deleted if you turn it on.",
+		  "nothingSave": "Nothing would be deleted when you save.",
+		  "scanning": "The archive is still being scanned, so this may change.",
+		  "working": "Working out what this deletes…"
+	  },
+	  "protection": {
+		  "byVod_one": "{{count, number}} recording protected one by one · <a>Show protected</a>",
+		  "byVod_other": "{{count, number}} recordings protected one by one · <a>Show protected</a>",
+		  "none": "None",
+		  "platformCovers_one": "{{count, number}} recording · {{size}}",
+		  "platformCovers_other": "{{count, number}} recordings · {{size}}",
+		  "platforms": "Platforms",
+		  "platformsHint": "Every recording from a platform, including future ones.",
+		  "protectPlatform": "Protect a platform…",
+		  "recordings": "Recordings",
+		  "remove": "Remove",
+		  "stopProtecting": "Stop protecting {{platform}}",
+		  "streamerCovers_one": "{{platform}} · {{count, number}} recording · {{size}}",
+		  "streamerCovers_other": "{{platform}} · {{count, number}} recordings · {{size}}",
+		  "streamers": "Streamers",
+		  "streamersHint": "Protect a streamer from their options on the Dashboard, or from a recording's menu in the VOD Archive. Removing a streamer's protection keeps the recordings you protected one by one.",
+		  "title": "Protected from cleanup"
+	  },
+	  "recordings_one": "{{count, number}} recording",
+	  "recordings_other": "{{count, number}} recordings",
+	  "saved": "Saved.",
+	  "savedDeleting_one": "Saved. Deleting {{count, number}} recording now.",
+	  "savedDeleting_other": "Saved. Deleting {{count, number}} recordings now.",
+	  "summary": {
+		  "archiveSize": "Archive size",
+		  "deletingSoon": "Deleting soon",
+		  "favorites": "Favorites",
+		  "freed30d": "Freed in 30 days",
+		  "history": "Cleanup history",
+		  "lastCleanup": "Last cleanup",
+		  "nextCleanup": "Next cleanup",
+		  "noneYet": "None yet",
+		  "off": "Off",
+		  "protected": "Protected",
+		  "recordings": "Recordings",
+		  "scan_one": "Plus {{count, number}} recording ({{size}}) in scan folders, which cleanup never counts or deletes.",
+		  "scan_other": "Plus {{count, number}} recordings ({{size}}) in scan folders, which cleanup never counts or deletes.",
+		  "title": "Recordings and disk space",
+		  "withinWeek": "within a week"
+	  }
+  },
   "common": {
 	  "age": {
 		  "day_one": "{{count}}d",
@@ -66,6 +284,182 @@ export default interface Resources {
 		  "year_other": "{{count}}y"
 	  },
 	  "daemonNotConnected": "Daemon not connected.",
-	  "open": "Open"
+	  "duration": {
+		  "hours_one": "{{count}} hour",
+		  "hours_other": "{{count}} hours",
+		  "minutes_one": "{{count}} minute",
+		  "minutes_other": "{{count}} minutes"
+	  },
+	  "open": "Open",
+	  "unknownStreamer": "Unknown streamer"
+  },
+  "settings": {
+	  "files": {
+		  "archiveContainerHint": "In Docker this must be a path inside a volume you mount in {{file}}, e.g. add <code>{{mount}}</code> and set this to <code>{{path}}</code>. The folder picker is disabled because it would pick a host path the container can't write. A path that isn't writable in the container is rejected on save. See the Docker guide ({{guide}} in the recorder repository).",
+		  "archiveFolder": "Archive folder",
+		  "archiveHint": "Finished recordings are moved here once processing completes. A separate drive or NAS is recommended.",
+		  "archivePlaceholder": "e.g. /mnt/nas/recordings",
+		  "chooseFolder": "Choose Folder",
+		  "downloadContainerHint": "Set by the Docker volume mounted at this path. Change the volume in your {{file}}, not here.",
+		  "downloadFolder": "Download folder",
+		  "downloadHint": "Where live streams are recorded to, organized into sub-folders. Keep this on a local disk for best recording performance.",
+		  "gb": "GB",
+		  "lowSpace": "Low space warning",
+		  "lowSpaceHint": "Warn when a storage location drops below this much free space. Set to 0 to turn the warning off.",
+		  "moveRecordings": "Move recordings",
+		  "noFolder": "No folder selected",
+		  "noScanFolders": "None",
+		  "otherFolders": "Other folders",
+		  "otherFoldersHint": "Read-only folders the VOD Archive also lists VODs from, e.g. an old archive on another drive, a folder of imports. Add or remove them in the <a>VOD Archive</a>, under Folders.",
+		  "scanFolders_one": "{{count}} scan folder",
+		  "scanFolders_other": "{{count}} scan folders",
+		  "template": "Output template",
+		  "templateDatetime": "Start date & time with timezone",
+		  "templateIntro": "Sub-folder layout inside the download & archive folders. Variables in curly braces:",
+		  "templatePlatform": "Platform name (e.g. TikTok)",
+		  "templateReset": "Reset to default",
+		  "templateSessionId": "Unique recording session ID",
+		  "templateUnique": "Every recording gets a folder of its own: without {{sessionId}}, {{datetime}} or {{timestamp}}, the start date & time is added to the last folder's name.",
+		  "templateUsername": "Streamer's username"
+	  },
+	  "form": {
+		  "loading": "Loading settings…",
+		  "save": "Save",
+		  "saved": "Saved — applies to new recordings",
+		  "saving": "Saving…"
+	  },
+	  "general": {
+		  "errorReports": "Send error reports",
+		  "errorReportsHint": "Tells {{brand}} when the recorder hits an error or crashes, so it can be fixed. Reports can name streamers and folders, never your logins.",
+		  "player": "Play recordings in",
+		  "playerHint": "{{app}} plays all of a recording's parts on one timeline. System player opens one part at a time in your default video app. A recording's menu offers the other one.",
+		  "playerSystem": "System player",
+		  "startAtLogin": "Start at login",
+		  "startAtLoginHint": "Launches {{app}} minimized to the system tray when you log in to your computer.",
+		  "theme": "Theme",
+		  "themeDark": "Dark",
+		  "themeHint": "System will follow your OS preferences.",
+		  "themeLight": "Light",
+		  "themeSystem": "System"
+	  },
+	  "processing": {
+		  "deleteParts": "Delete part files",
+		  "deletePartsHint": "Delete a Recording's raw parts once its VOD finishes processing.",
+		  "encoder": "Video encoder",
+		  "encoderAuto": "Automatic (recommended)",
+		  "encoderHint": "\"Automatic\" picks the fastest working hardware encoder on this machine, falling back to software.",
+		  "encoderNotWorking": "{{name}} — not working",
+		  "encoderPlaceholder": "Encoder",
+		  "encoderSoftware": "Software (libx264)",
+		  "encoderUnavailable": "{{name}} — unavailable",
+		  "retestEncoders": "Re-test encoders"
+	  },
+	  "recording": {
+		  "resume": "Resume interrupted recordings",
+		  "resumeDefault": "{{length}} (default)",
+		  "resumeHint": "When a recording stops while the stream is still live (an app update, a restart or crash, or turning Record off), it continues in the same VOD if recording restarts within this long. The time missed is a gap in the VOD. A stream that ends and starts again in the meantime is recorded as a new VOD.",
+		  "resumeOff": "Off",
+		  "resumeWindow": "Resume window",
+		  "splitDuration": "Max duration",
+		  "splitDurationHint": "Split recordings into multiple VOD files once this duration is reached (e.g. \"1h30m\"). Leave empty for no duration limit. Override per streamer in Advanced options (\"off\" disables).",
+		  "splitDurationPlaceholder": "e.g. \"1h30m\", \"45m\"",
+		  "splitSize": "Max file size",
+		  "splitSizeHint": "Split recordings into multiple VOD files once this raw size is reached (e.g. \"2GB\"). Leave empty for no size limit. Override per streamer in Advanced options (\"off\" disables).",
+		  "splitSizePlaceholder": "e.g. \"2GB\", \"500MB\"",
+		  "variant": "Default variant",
+		  "variantHint": "Quality to record by default (e.g. best, worst, 720p). Overridable per streamer."
+	  }
+  },
+  "sharing": {
+	  "blocked": {
+		  "not_enabled": "Sharing is a closed test, and your account isn't in it yet. Nothing is shared until it is.",
+		  "not_linked": "This Recorder isn't signed in to a {{brand}} account any more. Sign in again to share.",
+		  "other": "The {{brand}} service isn't taking shares from this Recorder ({{reason}}).",
+		  "sharing_suspended": "Sharing is suspended for your account. Nothing from this Recorder is listed."
+	  },
+	  "exclusion": {
+		  "platform": "Everything from {{platform}}",
+		  "session": "One VOD (session {{id}})",
+		  "streamer": "{{name}} on {{platform}}",
+		  "vod": "One VOD of {{name}} on {{platform}}",
+		  "vodDated": "One VOD of {{name}} on {{platform}} from {{date}}"
+	  },
+	  "exclusions": {
+		  "exclude": "Exclude",
+		  "excluded": "Excluded",
+		  "hint": "Excluding a platform or Streamer keeps out their future VODs too. A VOD that was shared is withdrawn from {{site}}.",
+		  "nothing": "Nothing yet",
+		  "platform": "A platform…",
+		  "shareAgain": "Share again",
+		  "streamer": "A Streamer…",
+		  "title": "Kept out of Sharing"
+	  },
+	  "hashRate": {
+		  "hint": "How fast VOD files are read to hash them before they're shared. Slower leaves more of a disk or NAS for recording.",
+		  "label": "Hashing speed"
+	  },
+	  "hashRateDefault": "{{rate}} (default)",
+	  "hint": "Lists your VODs on {{site}}, so people who missed a stream can find them; while Sharing is a closed test, only {{brand}} staff see the listings. For each VOD it sends the Streamer, the title, the times, file sizes and hashes, a poster and a storyboard. The video, your folder names and paths, your logs and your platform logins are never sent, and VODs of paid, age-gated or adult streams aren't shared.",
+	  "notice": {
+		  "blocked": "Nothing is being shared",
+		  "unreachable": "Sharing couldn't reach {{brand}}"
+	  },
+	  "off": "Off · signed in as {{account}}",
+	  "on": "On · signed in as {{account}}",
+	  "reason": {
+		  "access": "recorded behind a sign-in, paywall or age gate",
+		  "adult": "the broadcast was marked adult",
+		  "copy": "another folder holds the same files and is the one shared",
+		  "excluded": "you excluded it",
+		  "files": "a file is missing, or it has too many files",
+		  "no_manifest": "it has no {{file}}, so its Streamer and times aren't known",
+		  "none": "no reason given",
+		  "not_ready": "it's still processing, moving or encoding",
+		  "platform": "{{site}} doesn't list this platform"
+	  },
+	  "share": "Share my VODs",
+	  "signIn": {
+		  "button": "Sign in to {{brand}}",
+		  "confirm": "Confirm in your browser to finish.",
+		  "opening": "Opening browser…",
+		  "text": "Sign in to a {{brand}} account to share your VODs on {{site}}. Signing in only lets this Recorder share: nothing reaches it from the account, and Sharing stays off until you turn it on here."
+	  },
+	  "state": {
+		  "listed": "Shared",
+		  "not_shared": "Not shared",
+		  "pending": "Being checked",
+		  "preparing": "Preparing",
+		  "refused": "Refused",
+		  "sharing": "Sending",
+		  "withdrawn": "Withdrawn"
+	  },
+	  "status": {
+		  "checking": "Being checked",
+		  "hashing_one": "Hashing {{count}} file: {{done}} of {{total}}",
+		  "hashing_other": "Hashing {{count}} files: {{done}} of {{total}}",
+		  "label": "Status",
+		  "lastChecked": "Last checked {{date}}",
+		  "notShared": "Not shared",
+		  "preparing": "Preparing",
+		  "shared": "Shared"
+	  },
+	  "title": "Sharing",
+	  "vods": {
+		  "all": "All ({{n}})",
+		  "dontShare": "Don't share",
+		  "empty": "No VODs here.",
+		  "more_one": "Show more ({{count}} left)",
+		  "more_other": "Show more ({{count}} left)",
+		  "notShared": "Not shared ({{n}})",
+		  "recorded": "Recorded",
+		  "shareAgain": "Share again",
+		  "shared": "Shared ({{n}})",
+		  "sharing": "Sharing",
+		  "size": "Size",
+		  "streamer": "Streamer",
+		  "title": "Your VODs"
+	  },
+	  "whatsSent": "What's sent",
+	  "yourAccount": "your account"
   }
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
+import { Trans, useTranslation } from "react-i18next"
 import { Hourglass, Loader2, Lock, Star } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -30,8 +31,11 @@ import {
 } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
 import { cn } from "@/lib/utils"
-import { formatBytes } from "@/i18n/format"
-import { formatDue, formatClock, recordingsLabel, useRetentionStatus } from "@/state/retention"
+import { i18n } from "@/i18n"
+import { formatBytes, formatDate, formatList } from "@/i18n/format"
+import { dueOf, formatClock, recordingsLabel, useRetentionStatus } from "@/state/retention"
+
+const t = i18n.getFixedT(null, "cleanup", "archive")
 
 // Words for each protection source, as a VOD's tooltip lists them.
 export function protectionText(v: VOD): string {
@@ -40,17 +44,52 @@ export function protectionText(v: VOD): string {
   const parts = src.map((s) => {
     switch (s) {
       case "vod":
-        return "this recording"
+        return t("source.vod")
       case "streamer":
-        return `all of ${v.username || "this streamer"}'s recordings`
+        return v.username ? t("source.streamer", { name: v.username }) : t("source.streamerUnknown")
       case "platform":
-        return `all ${platformDisplayName(v.platform)} recordings`
+        return t("source.platform", { platform: platformDisplayName(v.platform) })
       case "favorite":
-        return "a favorite"
+        return t("source.favorite")
     }
     return s
   })
-  return `Protected from cleanup: ${parts.join(", ")}`
+  return t("protectedFrom", { list: formatList(parts, "unit") })
+}
+
+// deletesWhen says when cleanup deletes a VOD: "Deletes in about 3 hours".
+function deletesWhen(f: RetentionForecast): string {
+  const { kind, count } = dueOf(f)
+  switch (kind) {
+    case "now":
+      return t("deletesNow")
+    case "hours":
+      return t("deletesHours", { count })
+    case "aboutHours":
+      return t("deletesAboutHours", { count })
+    case "days":
+      return t("deletesDays", { count })
+    case "aboutDays":
+      return t("deletesAboutDays", { count })
+  }
+}
+
+// deletesItWhy says when and why cleanup deletes a VOD.
+function deletesItWhy(f: RetentionForecast): string {
+  const { kind, count } = dueOf(f)
+  const reason = f.summary.toLowerCase()
+  switch (kind) {
+    case "now":
+      return t("deletesItNow", { reason })
+    case "hours":
+      return t("deletesItHours", { count, reason })
+    case "aboutHours":
+      return t("deletesItAboutHours", { count, reason })
+    case "days":
+      return t("deletesItDays", { count, reason })
+    case "aboutDays":
+      return t("deletesItAboutDays", { count, reason })
+  }
 }
 
 // FavoriteButton stars or unstars one VOD, optimistically.
@@ -65,7 +104,8 @@ export function FavoriteButton({
 }) {
   const [busy, setBusy] = useState(false)
   const fav = !!session.favorite
-  const label = fav ? "Remove from favorites" : "Add to favorites"
+  const { t } = useTranslation("cleanup", { keyPrefix: "archive" })
+  const label = fav ? t("favoriteRemove") : t("favoriteAdd")
   return (
     <Tooltip>
       <TooltipTrigger
@@ -110,6 +150,7 @@ export function MarkBadges({
   // Whether to show the lock here; a card that shows it elsewhere passes false.
   lock?: boolean
 }) {
+  const { t } = useTranslation("cleanup", { keyPrefix: "archive" })
   const prot = protectionText(session)
   return (
     <>
@@ -120,13 +161,13 @@ export function MarkBadges({
             render={
               <span
                 className="inline-flex items-center rounded-md border border-yellow-500/50 bg-yellow-500/10 p-0.5 text-yellow-700 dark:text-yellow-500"
-                aria-label={`Deletes ${formatDue(due)}`}
+                aria-label={deletesWhen(due)}
               >
                 <Hourglass className="h-3 w-3" />
               </span>
             }
           />
-          <TooltipContent>Deletes {formatDue(due)}</TooltipContent>
+          <TooltipContent>{deletesWhen(due)}</TooltipContent>
         </Tooltip>
       )}
     </>
@@ -136,6 +177,7 @@ export function MarkBadges({
 // ProtectionIcon is a lock with a tooltip naming what protects the VOD;
 // nothing when nothing does.
 export function ProtectionIcon({ session, className }: { session: VOD; className?: string }) {
+  const { t } = useTranslation("cleanup", { keyPrefix: "archive" })
   const prot = protectionText(session)
   if (!prot) return null
   return (
@@ -164,6 +206,7 @@ export function ProtectionSection({
   readOnly: boolean
   due?: RetentionForecast
 }) {
+  const { t } = useTranslation("cleanup", { keyPrefix: "archive" })
   const status = useRetentionStatus()
   const [rules, setRules] = useState<ProtectionRule[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -197,21 +240,21 @@ export function ProtectionSection({
 
   if (!status) return null
   if (readOnly) {
-    return <p className="text-sm text-muted-foreground">Never deleted by cleanup: it is in a read-only folder.</p>
+    return <p className="text-sm text-muted-foreground">{t("readOnly")}</p>
   }
   const streamerRule = ruleFor("streamer")
   const platformRule = ruleFor("platform")
   return (
     <div className="space-y-2 text-sm">
       <Level
-        label="This recording"
+        label={t("thisRecording")}
         checked={src.has("vod")}
         disabled={busy}
         onChange={(on) => toggle(() => getDaemonClient().markVODs([session.dir], { protected: on }))}
       />
       {session.platform && session.username && (
         <Level
-          label={`All of ${session.username}'s recordings`}
+          label={t("allOfStreamer", { name: session.username })}
           detail={streamerRule ? recordingsLabel(streamerRule.vods) : undefined}
           checked={src.has("streamer")}
           disabled={busy}
@@ -229,7 +272,7 @@ export function ProtectionSection({
       )}
       {session.platform && (
         <Level
-          label={`All ${platformDisplayName(session.platform)} recordings`}
+          label={t("allOfPlatform", { platform: platformDisplayName(session.platform) })}
           detail={platformRule ? recordingsLabel(platformRule.vods) : undefined}
           checked={src.has("platform")}
           disabled={busy}
@@ -245,19 +288,20 @@ export function ProtectionSection({
         />
       )}
       {src.has("favorite") && (
-        <p className="text-muted-foreground">Also kept as a favorite, while "Never delete favorites" is on.</p>
+        <p className="text-muted-foreground">{t("alsoFavorite")}</p>
       )}
       {!src.size && due && (
         <p className="text-yellow-700 dark:text-yellow-500">
-          Cleanup deletes it {formatDue(due)}: {due.summary.toLowerCase()}.
+          {deletesItWhy(due)}
         </p>
       )}
       {!status.active && (
         <p className="text-muted-foreground">
-          Automatic cleanup is off.{" "}
-          <Link className="underline underline-offset-2" to="/settings/cleanup">
-            Set it up
-          </Link>
+          <Trans
+            t={t}
+            i18nKey="off"
+            components={{ a: <Link className="underline underline-offset-2" to="/settings/cleanup" /> }}
+          />
         </p>
       )}
       {error && <p className="text-destructive">{error}</p>}
@@ -289,6 +333,7 @@ function Level({
 
 // CleanupLine is the VOD Archive's one-line summary of cleanup.
 export function CleanupLine({ onHistory }: { onHistory: () => void }) {
+  const { t } = useTranslation("cleanup", { keyPrefix: "archive" })
   const status = useRetentionStatus()
   if (!status) return null
   const free = status.disks
@@ -297,40 +342,47 @@ export function CleanupLine({ onHistory }: { onHistory: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
       <span className="tabular-nums">
-        {recordingsLabel(status.vods)} · {formatBytes(status.bytes)}
-        {free !== null && <> · {formatBytes(free)} free</>}
+        {free !== null
+          ? t("line.summaryFree", { count: status.vods, size: formatBytes(status.bytes), free: formatBytes(free) })
+          : t("line.summary", { count: status.vods, size: formatBytes(status.bytes) })}
       </span>
       <span aria-hidden>·</span>
       {status.paused ? (
         <Link className="text-yellow-700 underline underline-offset-2 dark:text-yellow-500" to="/settings/cleanup">
-          Cleanup paused · Review
+          {t("line.paused")}
         </Link>
       ) : status.active ? (
         <span>
-          Cleanup on
-          {status.next_run_at && <>, next {formatClock(status.next_run_at)}</>}
-          {status.last_run && status.last_run.freed_bytes > 0 && (
-            <>, last freed {formatBytes(status.last_run.freed_bytes)}</>
-          )}
+          {cleanupOnText(status.next_run_at, status.last_run?.freed_bytes)}
           {status.running && (
             <>
               {" "}
-              · <Loader2 className="inline h-3 w-3 animate-spin" /> deleting {status.running.done} of{" "}
-              {status.running.total}
+              · <Loader2 className="inline h-3 w-3 animate-spin" />{" "}
+              {t("line.running", { done: status.running.done, total: status.running.total })}
             </>
           )}
         </span>
       ) : (
         <Link className="underline underline-offset-2" to="/settings/cleanup">
-          Cleanup is off · Set up
+          {t("line.off")}
         </Link>
       )}
       <span aria-hidden>·</span>
       <button className="underline underline-offset-2" onClick={onHistory}>
-        History
+        {t("line.history")}
       </button>
     </div>
   )
+}
+
+// cleanupOnText says cleanup is on, when it runs next and what it last freed.
+function cleanupOnText(next: string | undefined, freed: number | undefined): string {
+  const time = next ? formatClock(next) : ""
+  const size = freed && freed > 0 ? formatBytes(freed) : ""
+  if (time && size) return t("line.onNextFreed", { time, size })
+  if (time) return t("line.onNext", { time })
+  if (size) return t("line.onFreed", { size })
+  return t("line.on")
 }
 
 // PreviewListDialog lists the recordings a preview deletes.
@@ -343,15 +395,16 @@ export function PreviewListDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useTranslation("cleanup", { keyPrefix: "archive" })
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {preview ? `${recordingsLabel(preview.vods)} would be deleted` : "Nothing to show"}
+            {preview ? t("list.title", { count: preview.vods }) : t("list.nothing")}
           </DialogTitle>
           <DialogDescription>
-            {preview ? `${formatBytes(preview.bytes)} in all, oldest first.` : ""}
+            {preview ? t("list.total", { size: formatBytes(preview.bytes) }) : ""}
           </DialogDescription>
         </DialogHeader>
         <div className="max-h-[60vh] overflow-y-auto">
@@ -360,10 +413,10 @@ export function PreviewListDialog({
               {(preview?.items ?? []).map((it) => (
                 <tr key={it.dir} className="border-b last:border-0">
                   <td className="py-1.5 pr-3 whitespace-nowrap tabular-nums text-muted-foreground">
-                    {it.start ? new Date(it.start).toLocaleDateString() : "—"}
+                    {it.start ? formatDate(it.start, "date") : "—"}
                   </td>
                   <td className="py-1.5 pr-3">
-                    <div className="font-medium">{it.display_name || it.username || "Unknown streamer"}</div>
+                    <div className="font-medium">{it.display_name || it.username || i18n.t("common:unknownStreamer")}</div>
                     <div className="text-xs text-muted-foreground">
                       {platformDisplayName(it.platform)}
                       {it.title && <> · {it.title}</>}
@@ -377,7 +430,7 @@ export function PreviewListDialog({
           </table>
           {preview?.truncated && (
             <p className="pt-2 text-xs text-muted-foreground">
-              …and {(preview.vods - preview.items.length).toLocaleString()} more.
+              {t("list.more", { count: preview.vods - preview.items.length })}
             </p>
           )}
         </div>
@@ -404,6 +457,7 @@ export function CleanupHistorySheet({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const status = useRetentionStatus()
+  const { t } = useTranslation("cleanup", { keyPrefix: "archive" })
 
   useEffect(() => {
     if (open) setFilter(initialStreamer)
@@ -444,22 +498,18 @@ export function CleanupHistorySheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="data-[side=right]:sm:max-w-lg">
         <SheetHeader>
-          <SheetTitle>Cleanup history</SheetTitle>
-          <SheetDescription>
-            Every recording deleted in the last 180 days, by cleanup or by you, and why.
-          </SheetDescription>
+          <SheetTitle>{t("history.title")}</SheetTitle>
+          <SheetDescription>{t("history.description")}</SheetDescription>
         </SheetHeader>
         <div className="flex flex-col gap-3 overflow-y-auto px-4 pb-4">
           <Input
-            placeholder="Filter by streamer username…"
+            placeholder={t("history.filter")}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
           {error && <p className="text-destructive">{error}</p>}
           {page && page.deletions.length === 0 && !loading && (
-            <p className="text-muted-foreground">
-              Nothing deleted yet. Recordings you or cleanup delete are listed here for 180 days.
-            </p>
+            <p className="text-muted-foreground">{t("history.empty")}</p>
           )}
           {groups.map(([day, rows]) => (
             <section key={day} className="flex flex-col gap-1">
@@ -472,7 +522,7 @@ export function CleanupHistorySheet({
           {page && page.deletions.length < page.total && (
             <Button variant="outline" size="sm" disabled={loading} onClick={() => void load(page.deletions.length)}>
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              Show more
+              {t("history.more")}
             </Button>
           )}
         </div>
@@ -484,12 +534,7 @@ export function CleanupHistorySheet({
 function groupByDay(rows: RetentionDeletion[]): [string, RetentionDeletion[]][] {
   const out: [string, RetentionDeletion[]][] = []
   for (const d of rows) {
-    const day = new Date(d.updated_at).toLocaleDateString([], {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    })
+    const day = formatDate(d.updated_at, "weekdayMonthDayYear")
     const last = out[out.length - 1]
     if (last && last[0] === day) last[1].push(d)
     else out.push([day, [d]])
@@ -502,18 +547,18 @@ function HistoryRow({ d, run }: { d: RetentionDeletion; run?: { trigger: string 
   return (
     <div className="rounded-md border px-3 py-2">
       <div className="flex items-baseline gap-2">
-        <span className="font-medium">{d.display_name || d.username || "Unknown streamer"}</span>
+        <span className="font-medium">{d.display_name || d.username || i18n.t("common:unknownStreamer")}</span>
         <span className="text-xs text-muted-foreground">{platformDisplayName(d.platform)}</span>
         <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-          {new Date(d.updated_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          {formatDate(d.updated_at, "clock")}
         </span>
       </div>
       <div className="text-xs text-muted-foreground">
-        {d.start ? `Recorded ${new Date(d.start).toLocaleDateString()}` : "Recording date unknown"}
+        {d.start ? t("history.recorded", { date: formatDate(d.start, "date") }) : t("history.dateUnknown")}
         {d.title && <> · {d.title}</>} · {formatBytes(d.bytes)}
       </div>
       <div className={cn("text-xs", failed ? "text-destructive" : "")}>
-        {failed ? `Not deleted: ${d.error}` : d.summary}
+        {failed ? t("history.notDeleted", { error: d.error ?? "" }) : d.summary}
         {run && d.cause !== "manual" && <span className="text-muted-foreground"> · {triggerLabel(run.trigger)}</span>}
       </div>
       <div className="truncate font-mono text-[11px] text-muted-foreground/80" title={d.dir}>
@@ -523,22 +568,22 @@ function HistoryRow({ d, run }: { d: RetentionDeletion; run?: { trigger: string 
   )
 }
 
-function triggerLabel(t: string): string {
-  switch (t) {
+function triggerLabel(trigger: string): string {
+  switch (trigger) {
     case "schedule":
-      return "scheduled cleanup"
+      return t("trigger.schedule")
     case "low_space":
-      return "cleanup after low disk space"
+      return t("trigger.low_space")
     case "archive_grew":
-      return "cleanup after new recordings"
+      return t("trigger.archive_grew")
     case "policy":
-      return "when you saved the policy"
+      return t("trigger.policy")
     case "manual":
-      return "when you chose Clean up now"
+      return t("trigger.manual")
     case "resume":
-      return "when you resumed cleanup"
+      return t("trigger.resume")
   }
-  return t
+  return trigger
 }
 
 // DeletedHint tells someone searching for a streamer that cleanup deleted
@@ -546,6 +591,7 @@ function triggerLabel(t: string): string {
 export function DeletedHint({ username, onHistory }: { username: string; onHistory: () => void }) {
   const [n, setN] = useState(0)
   const status = useRetentionStatus()
+  const { t } = useTranslation("cleanup", { keyPrefix: "archive" })
   useEffect(() => {
     const u = username.trim()
     if (!u || !status) {
@@ -567,10 +613,13 @@ export function DeletedHint({ username, onHistory }: { username: string; onHisto
   if (n === 0) return null
   return (
     <p className="text-sm text-muted-foreground">
-      {recordingsLabel(n)} of {username.trim()} {n === 1 ? "was" : "were"} deleted in the last 30 days.{" "}
-      <button className="underline underline-offset-2" onClick={onHistory}>
-        See why
-      </button>
+      <Trans
+        t={t}
+        i18nKey="deletedHint"
+        count={n}
+        values={{ name: username.trim() }}
+        components={{ why: <button className="underline underline-offset-2" onClick={onHistory} /> }}
+      />
     </p>
   )
 }

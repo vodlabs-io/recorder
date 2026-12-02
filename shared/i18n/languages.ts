@@ -53,7 +53,7 @@ export function formattingLocale(preferred: readonly string[], language: string)
 
 // defaultVariables are the names every message can use without the caller
 // passing them: product names, which are never translated.
-export const defaultVariables = { app: "VodLabs Recorder", brand: "VodLabs" };
+export const defaultVariables = { app: "VodLabs Recorder", brand: "VodLabs", site: "vod.garden" };
 
 // pseudoLanguage is a development-only English, accented and lengthened, that
 // shows which text is not in a catalog yet and which labels clip.

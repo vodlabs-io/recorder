@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react"
+import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -24,9 +26,13 @@ function encoderValue(stored: string): string {
 }
 
 // Friendly label for the trigger, resolved from the detected list when possible.
-function encoderLabel(value: string | null, encoders: EncoderStatus[] | null): string {
-  if (!value || value === "auto") return "Automatic (recommended)"
-  if (value === "software") return "Software (libx264)"
+function encoderLabel(
+  value: string | null,
+  encoders: EncoderStatus[] | null,
+  t: TFunction<"settings", "processing">,
+): string {
+  if (!value || value === "auto") return t("encoderAuto")
+  if (value === "software") return t("encoderSoftware")
   const match = encoders?.find((e) => e.id === value)
   return match?.name ?? value
 }
@@ -34,6 +40,7 @@ function encoderLabel(value: string | null, encoders: EncoderStatus[] | null): s
 // What happens to a recording after capture ends: merge/re-encode settings and
 // cleanup of the raw parts.
 export function SettingsProcessing() {
+  const { t } = useTranslation("settings", { keyPrefix: "processing" })
   const form = useUserConfig()
   const { connected, update } = form
 
@@ -67,7 +74,7 @@ export function SettingsProcessing() {
       {(cfg) => (
         <>
           <SettingsRow
-            label="Video encoder"
+            label={t("encoder")}
             control={
               <div className="flex items-center gap-2">
                 <Select
@@ -75,24 +82,22 @@ export function SettingsProcessing() {
                   onValueChange={(v) => update({ encoder: v ?? "auto" })}
                 >
                   <SelectTrigger className="h-9 w-64">
-                    <SelectValue placeholder="Encoder">
-                      {(value: string | null) => encoderLabel(value, encoders)}
+                    <SelectValue placeholder={t("encoderPlaceholder")}>
+                      {(value: string | null) => encoderLabel(value, encoders, t)}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="auto">Automatic (recommended)</SelectItem>
+                    <SelectItem value="auto">{t("encoderAuto")}</SelectItem>
                     {(encoders ?? []).map((e) => {
                       const val = e.id === "libx264" ? "software" : e.id
                       const usable = !e.hardware || e.working
                       return (
                         <SelectItem key={e.id} value={val} disabled={!usable}>
-                          {e.name}
-                          {e.hardware &&
-                            (e.working
-                              ? ""
-                              : e.available
-                                ? " — not working"
-                                : " — unavailable")}
+                          {!e.hardware || e.working
+                            ? e.name
+                            : e.available
+                              ? t("encoderNotWorking", { name: e.name })
+                              : t("encoderUnavailable", { name: e.name })}
                         </SelectItem>
                       )
                     })}
@@ -118,18 +123,16 @@ export function SettingsProcessing() {
                       </Button>
                     }
                   />
-                  <TooltipContent>Re-test encoders</TooltipContent>
+                  <TooltipContent>{t("retestEncoders")}</TooltipContent>
                 </Tooltip>
               </div>
             }
           >
-            <SettingsHint>
-              "Automatic" picks the fastest working hardware encoder on this machine, falling back to software.
-            </SettingsHint>
+            <SettingsHint>{t("encoderHint")}</SettingsHint>
           </SettingsRow>
 
           <SettingsRow
-            label="Delete part files"
+            label={t("deleteParts")}
             control={
               <Checkbox
                 checked={cfg.delete_part_files}
@@ -137,9 +140,7 @@ export function SettingsProcessing() {
               />
             }
           >
-            <SettingsHint>
-              Delete a Recording's raw parts once its VOD finishes processing.
-            </SettingsHint>
+            <SettingsHint>{t("deletePartsHint")}</SettingsHint>
           </SettingsRow>
         </>
       )}

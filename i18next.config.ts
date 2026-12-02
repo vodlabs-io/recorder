@@ -21,7 +21,7 @@ export default defineConfig({
 	lint: {
 		ignore: ["ui/mainview/components/ui/**"],
 		acceptedTags: "all",
-		defaultVariables: ["app", "brand"],
+		defaultVariables: ["app", "brand", "site"],
 		acceptedAttributes: [
 			...recommendedAcceptedAttributes,
 			"detail",

@@ -6,6 +6,7 @@ import {
 	formatDate,
 	formatDuration,
 	formatElapsed,
+	formatList,
 	formatMediaLength,
 	formatNumber,
 	formatSpeed,
@@ -109,8 +110,17 @@ describe("formatSpeed", () => {
 describe("formatNumber", () => {
 	test("groups and fixes decimals per locale", () => {
 		expect(formatNumber(1234567, "en")).toBe("1,234,567");
-		expect(formatNumber(1.25, "en", 1)).toBe("1.3");
-		expect(formatNumber(1234.5, "pt-BR", 1)).toBe("1.234,5");
+		expect(formatNumber(1.25, "en", { fractionDigits: 1 })).toBe("1.3");
+		expect(formatNumber(1234, "en", { grouping: false })).toBe("1234");
+		expect(formatNumber(1234.5, "pt-BR", { fractionDigits: 1 })).toBe("1.234,5");
+	});
+});
+
+describe("formatList", () => {
+	test("English", () => {
+		expect(formatList(["a", "b", "c"], "en")).toBe("a, b, and c");
+		expect(formatList(["a", "b"], "en", "unit")).toBe("a, b");
+		expect(formatList(["a", "b", "c"], "en", "unit")).toBe("a, b, c");
 	});
 });
 

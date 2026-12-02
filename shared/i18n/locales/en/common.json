@@ -1,6 +1,13 @@
 {
 	"daemonNotConnected": "Daemon not connected.",
 	"open": "Open",
+	"duration": {
+		"minutes_one": "{{count}} minute",
+		"minutes_other": "{{count}} minutes",
+		"hours_one": "{{count}} hour",
+		"hours_other": "{{count}} hours"
+	},
+	"unknownStreamer": "Unknown streamer",
 	"age": {
 		"year_one": "{{count}}y",
 		"year_other": "{{count}}y",

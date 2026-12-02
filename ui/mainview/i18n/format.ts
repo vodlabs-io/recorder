@@ -5,7 +5,7 @@ import { i18n, locale } from ".";
 
 export type { DateStyle } from "@shared/i18n/format";
 
-export const formatNumber = (n: number, fractionDigits?: number) => f.formatNumber(n, locale(), fractionDigits);
+export const formatNumber = (n: number, opts?: f.NumberOptions) => f.formatNumber(n, locale(), opts);
 export const formatBytes = (bytes: number, opts?: f.SizeOptions) => f.formatBytes(bytes, locale(), opts);
 export const formatSpeed = (bytesPerSec: number) => f.formatSpeed(bytesPerSec, locale());
 export const formatDuration = (sec: number) => f.formatDuration(sec, locale());
@@ -36,5 +36,5 @@ export function formatAge(sec: number): string {
 }
 export const formatDate = (value: Date | string | number, style?: f.DateStyle) =>
 	f.formatDate(value, locale(), style);
-export const formatList = (items: string[], type?: "conjunction" | "disjunction") =>
+export const formatList = (items: string[], type?: Intl.ListFormatType) =>
 	f.formatList(items, locale(), type);
