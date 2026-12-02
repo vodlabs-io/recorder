@@ -1,42 +1,26 @@
 import type { MoveFailureReason, VOD } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
+import { i18n } from "@/i18n"
+import * as fmt from "@/i18n/format"
+
+const t = i18n.getFixedT(null, "vods")
 
 // zero is what a missing or zero size renders as. It defaults to an em dash
 // because a card's size is unknown rather than empty, but a running total
 // counting up from nothing wants a literal "0 B".
+// Sizes keep a decimal below 100, so a column of them lines up.
 export function formatBytes(n: number, zero = "—"): string {
   if (!n || n <= 0) return zero
-  const units = ["B", "KB", "MB", "GB", "TB"]
-  let i = 0
-  let v = n
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
-  }
-  return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
+  return fmt.formatBytes(n, { wholeFrom: 100, wholeBytes: false })
 }
 
 export function formatDurationSec(sec?: number): string {
   if (!sec || sec <= 0) return "—"
-  const s = Math.round(sec)
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  if (h > 0) return `${h}h ${m.toString().padStart(2, "0")}m`
-  if (m > 0) return `${m}m ${(s % 60).toString().padStart(2, "0")}s`
-  return `${s}s`
+  return fmt.formatMediaLength(sec)
 }
 
 export function formatDate(iso?: string): string {
-  if (!iso) return "unknown date"
-  const d = new Date(iso)
-  if (isNaN(d.getTime())) return "unknown date"
-  return d.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  })
+  return (iso && fmt.formatDate(iso, "dateTime")) || t("unknownDate")
 }
 
 // formatRecordedTime is a compact, age-adaptive alternative to formatDate for
@@ -48,30 +32,26 @@ export function formatDate(iso?: string): string {
 // caller can allow a line break between them (but never inside the time)
 // when card width is tight.
 export function formatRecordedTime(iso?: string): { date: string; time: string } {
-  if (!iso) return { date: "unknown date", time: "" }
+  if (!iso) return { date: t("unknownDate"), time: "" }
   const d = new Date(iso)
-  if (isNaN(d.getTime())) return { date: "unknown date", time: "" }
+  if (isNaN(d.getTime())) return { date: t("unknownDate"), time: "" }
 
   const now = new Date()
   const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const dayDiff = Math.round((startOfDay(now) - startOfDay(d)) / (24 * 3600 * 1000))
 
-  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+  const time = fmt.formatDate(d, "time")
   let date: string
   if (dayDiff <= 0) {
-    date = "Today"
+    date = t("today")
   } else if (dayDiff === 1) {
-    date = "Yesterday"
+    date = t("yesterday")
   } else if (dayDiff < 7) {
-    date = d.toLocaleDateString(undefined, { weekday: "short" })
+    date = fmt.formatDate(d, "weekday")
   } else if (d.getFullYear() === now.getFullYear()) {
-    date = d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+    date = fmt.formatDate(d, "monthDay")
   } else {
-    date = d.toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    })
+    date = fmt.formatDate(d, "monthDayYear")
   }
   return { date, time }
 }
@@ -126,9 +106,9 @@ export async function copyText(text: string): Promise<void> {
 export function formatBitrate(bytes: number, sec?: number): string {
   if (!bytes || !sec || sec <= 0) return "—"
   const bps = (bytes * 8) / sec
-  if (bps >= 1e6) return `${(bps / 1e6).toFixed(1)} Mbps`
-  if (bps >= 1e3) return `${Math.round(bps / 1e3)} kbps`
-  return `${Math.round(bps)} bps`
+  if (bps >= 1e6) return t("bitrate.mbps", { value: fmt.formatNumber(bps / 1e6, { fractionDigits: 1, grouping: false }) })
+  if (bps >= 1e3) return t("bitrate.kbps", { value: fmt.formatNumber(bps / 1e3, { fractionDigits: 0, grouping: false }) })
+  return t("bitrate.bps", { value: fmt.formatNumber(bps, { fractionDigits: 0, grouping: false }) })
 }
 
 // formatTimeOfDay is the clock part of a timestamp, for rows already grouped
@@ -138,7 +118,7 @@ export function formatTimeOfDay(iso?: string): string {
   if (!iso) return "—"
   const d = new Date(iso)
   if (isNaN(d.getTime())) return "—"
-  return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+  return fmt.formatDate(d, "time")
 }
 
 // spanSec is a session's wall-clock length: first frame to last, INCLUDING any
@@ -180,24 +160,24 @@ export function gapSec(s: VOD): number | undefined {
 export function moveReasonLabel(reason?: MoveFailureReason): string {
   switch (reason) {
     case "no_space":
-      return "Moving (waiting for space)"
+      return t("move.noSpace")
     case "unreachable":
-      return "Moving (drive unavailable)"
+      return t("move.unreachable")
     case "permission":
-      return "Moving (permission denied)"
+      return t("move.permission")
     default:
-      return "Moving…"
+      return t("move.moving")
   }
 }
 
 export function moveReasonDetail(reason?: MoveFailureReason): string | undefined {
   switch (reason) {
     case "no_space":
-      return "The archive folder is full. This VOD moves as soon as space is freed."
+      return t("move.noSpaceDetail")
     case "unreachable":
-      return "The archive folder cannot be reached. This VOD moves when it is back."
+      return t("move.unreachableDetail")
     case "permission":
-      return "The archive folder refused the write. Check its permissions."
+      return t("move.permissionDetail")
     default:
       return undefined
   }
@@ -226,7 +206,7 @@ export function recordingName(
   s: { display_name?: string; username?: string; platform?: string },
   iso?: string,
 ): string {
-  const parts = [s.display_name || s.username || "Unknown streamer"]
+  const parts = [s.display_name || s.username || i18n.t("common:unknownStreamer")]
   if (s.platform) parts.push(platformDisplayName(s.platform))
   if (iso) parts.push(formatDate(iso))
   return parts.join(" · ")

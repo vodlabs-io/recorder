@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
 import * as React from "react"
 import { useCallback, useRef } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -94,20 +96,27 @@ type Props = {
 
 // protectLevels lists the protection a card's menu offers, with the words to
 // add and to remove each.
-function protectLevels(s: VOD): { scope: "vod" | "streamer" | "platform"; add: string; remove: string }[] {
+function protectLevels(
+  s: VOD,
+  t: TFunction<"vods", "card">,
+): { scope: "vod" | "streamer" | "platform"; add: string; remove: string }[] {
   const out: { scope: "vod" | "streamer" | "platform"; add: string; remove: string }[] = [
-    { scope: "vod", add: "This recording", remove: "Stop protecting this recording" },
+    { scope: "vod", add: t("protect.vod"), remove: t("protect.vodStop") },
   ]
   if (s.platform && s.username) {
     out.push({
       scope: "streamer",
-      add: `All of ${s.username}'s recordings`,
-      remove: `Stop protecting all of ${s.username}'s`,
+      add: t("protect.streamer", { name: s.username }),
+      remove: t("protect.streamerStop", { name: s.username }),
     })
   }
   if (s.platform) {
-    const p = platformDisplayName(s.platform)
-    out.push({ scope: "platform", add: `All ${p} recordings`, remove: `Stop protecting all ${p}` })
+    const platform = platformDisplayName(s.platform)
+    out.push({
+      scope: "platform",
+      add: t("protect.platform", { platform }),
+      remove: t("protect.platformStop", { platform }),
+    })
   }
   return out
 }
@@ -162,6 +171,7 @@ export const VodCard = React.memo(function VodCard({
   onFavorite,
   onProtect,
 }: Props) {
+  const { t } = useTranslation("vods", { keyPrefix: "card" })
   const protectedBy = new Set(s.protected_by ?? [])
   const key = sessionKey(s)
   // Anchor for the parts-list popover (the whole card).
@@ -179,7 +189,7 @@ export const VodCard = React.memo(function VodCard({
   const canPlay = canPlayVODs()
   const player = useDefaultPlayer()
   const other = player === "app" ? "os" : "app"
-  const firstPart = files.length > 1 ? " first part" : ""
+  const several = files.length > 1
   const canDownload = canDownloadVODs()
   const clickable = !busy && files.length > 0 && (canPlay || files.length > 1)
   const recordedTime = formatRecordedTime(sessionTime(s))
@@ -217,10 +227,10 @@ export const VodCard = React.memo(function VodCard({
           !clickable
             ? undefined
             : player === "app" && canPlay
-              ? "Play"
+              ? t("play")
               : files.length === 1
-                ? "Open in system player"
-                : "Show parts"
+                ? t("openSystem")
+                : t("showParts")
         }
       >
         {/* A busy session with nothing produced yet asks for any screenshot
@@ -237,7 +247,7 @@ export const VodCard = React.memo(function VodCard({
       <span className="absolute top-1.5 right-1.5 flex items-center gap-1">
         {files.length > 1 && (
           <Badge variant="secondary" className="pointer-events-none font-normal shadow">
-            {files.length} parts
+            {t("parts", { count: files.length })}
           </Badge>
         )}
         <ProtectionIcon
@@ -268,7 +278,7 @@ export const VodCard = React.memo(function VodCard({
         >
           <Checkbox
             checked={selected}
-            aria-label={`Select ${s.display_name || s.username || "recording"}`}
+            aria-label={t("select", { name: s.display_name || s.username || t("recording") })}
             onClick={(e) => {
               e.stopPropagation()
               onSelectChange(s, (e as React.MouseEvent).shiftKey)
@@ -284,8 +294,8 @@ export const VodCard = React.memo(function VodCard({
               className="truncate text-sm font-medium underline decoration-dotted decoration-muted-foreground underline-offset-4 hover:decoration-foreground"
               title={
                 s.display_name && s.display_name !== s.username
-                  ? `${s.display_name} (${s.username}). Show only this streamer`
-                  : `Show only ${s.username}`
+                  ? t("showStreamerNamed", { name: s.display_name, username: s.username })
+                  : t("showStreamer", { username: s.username })
               }
               onClick={(e) => {
                 e.stopPropagation()
@@ -295,7 +305,7 @@ export const VodCard = React.memo(function VodCard({
               {s.display_name || s.username}
             </button>
           ) : (
-            <span className="truncate text-sm font-medium">unknown</span>
+            <span className="truncate text-sm font-medium">{t("unknown")}</span>
           )}
           <span className="flex shrink-0 items-center gap-1">
             <MarkBadges session={s} due={due} lock={false} />
@@ -307,7 +317,7 @@ export const VodCard = React.memo(function VodCard({
             {s.state === "processing" && (
               <Badge variant="secondary" className="font-normal">
                 <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                Processing
+                {t("processing")}
               </Badge>
             )}
             {/* The badge stays one short word whatever went wrong: the reason
@@ -324,13 +334,13 @@ export const VodCard = React.memo(function VodCard({
                 ) : (
                   <Loader2 className="mr-1 h-3 w-3 animate-spin" />
                 )}
-                Moving
+                {t("moving")}
               </Badge>
             )}
             {s.state === "encoding" && (
               <Badge variant="secondary" className="font-normal">
                 <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                Encoding
+                {t("encoding")}
               </Badge>
             )}
             <DropdownMenu>
@@ -347,42 +357,42 @@ export const VodCard = React.memo(function VodCard({
                     state, so anchoring the menu on a stable item keeps it from
                     reshuffling under the pointer between cards. */}
                 <DropdownMenuItem onClick={() => onInfo(s)}>
-                  <Info className="h-4 w-4" /> Info
+                  <Info className="h-4 w-4" /> {t("menu.info")}
                 </DropdownMenuItem>
                 {canPlay && files.length > 0 && !busy && (
                   <DropdownMenuItem onClick={() => openFile(s, files[0].name)}>
                     <Clapperboard className="h-4 w-4" />
-                    {player === "app" ? "Play" : `Open${firstPart}`}
+                    {player === "app" ? t("menu.play") : several ? t("menu.openFirst") : t("menu.open")}
                   </DropdownMenuItem>
                 )}
                 {hasPlayerChoice() && files.length > 0 && !busy && (
                   <DropdownMenuItem onClick={() => playVOD(s.dir, files[0].name, { ...playerTitles(s, files[0].name), player: other })}>
                     {other === "app" ? (
                       <>
-                        <Clapperboard className="h-4 w-4" /> Play in app
+                        <Clapperboard className="h-4 w-4" /> {t("menu.playInApp")}
                       </>
                     ) : (
                       <>
-                        <ExternalLink className="h-4 w-4" /> Open{firstPart} in system player
+                        <ExternalLink className="h-4 w-4" />{" "}
+                        {several ? t("menu.openFirstInSystem") : t("menu.openInSystem")}
                       </>
                     )}
                   </DropdownMenuItem>
                 )}
                 {canDownload && files.length > 0 && !busy && (
                   <DropdownMenuItem onClick={() => downloadVOD(s.dir, files[0].name)}>
-                    <Download className="h-4 w-4" /> Download
-                    {files.length > 1 ? " first part" : ""}
+                    <Download className="h-4 w-4" /> {several ? t("menu.downloadFirst") : t("menu.download")}
                   </DropdownMenuItem>
                 )}
                 {canOpen && (
                   <DropdownMenuItem
                     onClick={() => void getDaemonClient().openPath(s.dir)}
                   >
-                    <FolderOpen className="h-4 w-4" /> Reveal in folder
+                    <FolderOpen className="h-4 w-4" /> {t("menu.reveal")}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onClick={() => void copyText(s.dir)}>
-                  <Copy className="h-4 w-4" /> Copy path
+                  <Copy className="h-4 w-4" /> {t("menu.copyPath")}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -394,17 +404,17 @@ export const VodCard = React.memo(function VodCard({
                   }}
                 >
                   <Star className="h-4 w-4" />
-                  {s.favorite ? "Remove from favorites" : "Add to favorites"}
+                  {s.favorite ? t("menu.favoriteRemove") : t("menu.favoriteAdd")}
                 </DropdownMenuItem>
                 {!readOnly && (
                   <DropdownMenuSub>
                     <DropdownMenuSubTrigger>
-                      <Lock className="h-4 w-4" /> Protect from cleanup
+                      <Lock className="h-4 w-4" /> {t("menu.protect")}
                     </DropdownMenuSubTrigger>
                     <DropdownMenuSubContent className="min-w-56">
                       {/* Adds first, then removals in red, so the destructive
                           choices sit apart at the end. */}
-                      {protectLevels(s)
+                      {protectLevels(s, t)
                         .filter((l) => !protectedBy.has(l.scope))
                         .map((l) => (
                           <DropdownMenuItem key={l.scope} onClick={() => onProtect(s, l.scope, true)}>
@@ -412,7 +422,7 @@ export const VodCard = React.memo(function VodCard({
                             {l.add}
                           </DropdownMenuItem>
                         ))}
-                      {protectLevels(s)
+                      {protectLevels(s, t)
                         .filter((l) => protectedBy.has(l.scope))
                         .map((l) => (
                           <DropdownMenuItem
@@ -431,7 +441,7 @@ export const VodCard = React.memo(function VodCard({
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={() => onMerge(s)}>
-                      <Combine className="h-4 w-4" /> Merge parts…
+                      <Combine className="h-4 w-4" /> {t("menu.merge")}
                     </DropdownMenuItem>
                   </>
                 )}
@@ -439,7 +449,7 @@ export const VodCard = React.memo(function VodCard({
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={() => onConvert(s)}>
-                      <RefreshCw className="h-4 w-4" /> Convert to MP4…
+                      <RefreshCw className="h-4 w-4" /> {t("menu.convert")}
                     </DropdownMenuItem>
                   </>
                 )}
@@ -449,7 +459,7 @@ export const VodCard = React.memo(function VodCard({
                   disabled={busy}
                   onClick={() => onDelete(s)}
                 >
-                  <Trash2 className="h-4 w-4" /> Delete…
+                  <Trash2 className="h-4 w-4" /> {t("menu.delete")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -508,14 +518,14 @@ export const VodCard = React.memo(function VodCard({
                     )}
                     title={
                       canPlay && player === "os"
-                        ? `Open in system player (${f.name})`
+                        ? t("partOpenSystem", { file: f.name })
                         : canPlay
-                          ? `Play ${f.name}`
+                          ? t("partPlay", { file: f.name })
                           : f.name
                     }
                   >
                     <Film className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span className="font-mono">Part {i + 1}</span>
+                    <span className="font-mono">{t("part", { n: i + 1 })}</span>
                     <span className="ml-auto flex items-center gap-2 text-muted-foreground">
                       <span className="min-w-12 text-right tabular-nums">
                         {formatDurationSec(f.duration_sec)}

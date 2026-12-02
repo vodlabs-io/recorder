@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import { useEffect, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -41,6 +42,7 @@ export function ContactSheet({
   thumbFile: string | null
   thumbSession?: boolean
 }) {
+  const { t } = useTranslation("vods", { keyPrefix: "contactSheet" })
   const [url, setUrl] = useState<string | null>(null)
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading")
   const [open, setOpen] = useState(false)
@@ -66,9 +68,9 @@ export function ContactSheet({
           type="button"
           className="block w-full cursor-zoom-in"
           onClick={() => setOpen(true)}
-          title="Show full size"
+          title={t("fullSize")}
         >
-          <img src={url} alt="Contact sheet" className="h-auto w-full" draggable={false} />
+          <img src={url} alt={t("title")} className="h-auto w-full" draggable={false} />
         </button>
       ) : (
         <>
@@ -76,7 +78,7 @@ export function ContactSheet({
           {state === "loading" && (
             <div className="absolute right-2 bottom-2 flex items-center gap-1.5 rounded bg-black/60 px-2 py-1 text-xs text-white">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Contact sheet
+              {t("title")}
             </div>
           )}
         </>
@@ -90,7 +92,7 @@ export function ContactSheet({
             if (e.target === e.currentTarget) setOpen(false)
           }}
         >
-          <DialogTitle className="sr-only">Contact sheet</DialogTitle>
+          <DialogTitle className="sr-only">{t("title")}</DialogTitle>
           {url && (
             <img
               src={url}

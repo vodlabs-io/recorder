@@ -1,10 +1,14 @@
 import { useMemo, useState } from "react"
+import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
 import { DayPicker, type DateRange } from "react-day-picker"
 import "react-day-picker/style.css"
 import { CalendarRange, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
+import { formatDate } from "@/i18n/format"
+import { dayPickerLocale } from "@/i18n/day-picker"
 import { formatDateValue, parseLocalDate } from "./format"
 
 // DateRangePicker filters the VOD Archive by recorded date. The empty value means
@@ -24,30 +28,31 @@ type Props = {
 }
 
 function formatDay(d: Date, withYear: boolean): string {
-  return d.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(withYear ? { year: "numeric" } : {}),
-  })
+  return formatDate(d, withYear ? "monthDayYear" : "monthDay")
 }
 
 // triggerLabel renders the active filter compactly: "All time", a single day,
 // "Mar 3 – Jul 15, 2026", or a half-open "From/Until …".
-function triggerLabel(from: Date | null, to: Date | null): string {
-  if (!from && !to) return "All time"
+function triggerLabel(from: Date | null, to: Date | null, t: TFunction<"vods", "dates">): string {
+  if (!from && !to) return t("allTime")
   const thisYear = new Date().getFullYear()
   if (from && to) {
     const sameYear = from.getFullYear() === to.getFullYear()
     if (from.getTime() === to.getTime()) {
       return formatDay(from, from.getFullYear() !== thisYear)
     }
-    return `${formatDay(from, !sameYear)} – ${formatDay(to, to.getFullYear() !== thisYear || !sameYear)}`
+    return t("range", {
+      from: formatDay(from, !sameYear),
+      to: formatDay(to, to.getFullYear() !== thisYear || !sameYear),
+    })
   }
   const d = (from ?? to) as Date
-  return `${from ? "From" : "Until"} ${formatDay(d, d.getFullYear() !== thisYear)}`
+  const date = formatDay(d, d.getFullYear() !== thisYear)
+  return from ? t("from", { date }) : t("until", { date })
 }
 
 export function DateRangePicker({ from, to, onChange, min, max }: Props) {
+  const { t, i18n } = useTranslation("vods", { keyPrefix: "dates" })
   const [open, setOpen] = useState(false)
 
   const fromDate = useMemo(() => (from ? parseLocalDate(from) : null), [from])
@@ -76,11 +81,11 @@ export function DateRangePicker({ from, to, onChange, min, max }: Props) {
     return d
   }
   const presets: Array<{ label: string; from: Date | null; to: Date | null; active: boolean }> = [
-    { label: "All time", from: null, to: null, active: !active },
-    { label: "Last 7 days", from: daysAgo(6), to: today, active: false },
-    { label: "Last 30 days", from: daysAgo(29), to: today, active: false },
+    { label: t("allTime"), from: null, to: null, active: !active },
+    { label: t("last7"), from: daysAgo(6), to: today, active: false },
+    { label: t("last30"), from: daysAgo(29), to: today, active: false },
     {
-      label: "This year",
+      label: t("thisYear"),
       from: new Date(today.getFullYear(), 0, 1),
       to: today,
       active: false,
@@ -103,7 +108,7 @@ export function DateRangePicker({ from, to, onChange, min, max }: Props) {
               className={cn("h-8 font-normal", !active && "text-muted-foreground")}
             >
               <CalendarRange className="h-4 w-4" />
-              {triggerLabel(fromDate, toDate)}
+              {triggerLabel(fromDate, toDate, t)}
             </Button>
           }
         />
@@ -124,6 +129,7 @@ export function DateRangePicker({ from, to, onChange, min, max }: Props) {
             </div>
             <DayPicker
               mode="range"
+              locale={dayPickerLocale(i18n.resolvedLanguage ?? "en")}
               numberOfMonths={2}
               defaultMonth={defaultMonth}
               selected={selected}
@@ -144,8 +150,8 @@ export function DateRangePicker({ from, to, onChange, min, max }: Props) {
           size="icon"
           className="ml-1 h-8 w-8 text-muted-foreground"
           onClick={() => onChange("", "")}
-          title="Clear date filter"
-          aria-label="Clear date filter"
+          title={t("clear")}
+          aria-label={t("clear")}
         >
           <X className="h-4 w-4" />
         </Button>

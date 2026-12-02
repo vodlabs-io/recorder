@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "react-router-dom"
+import { Trans, useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
 import { Button } from "@/components/ui/button"
 import {
   InputGroup,
@@ -51,6 +53,7 @@ import { useRecordings } from "@/state/vods"
 import { mergeOutputName, VodCard } from "./vod-card"
 import { RecordingInfoSheet } from "./info-sheet"
 import { retryFailedThumbs } from "./lazy-thumb"
+import { formatBytes as formatSize, formatNumber } from "@/i18n/format"
 
 type SortKey = "newest" | "oldest" | "largest" | "longest"
 
@@ -59,11 +62,17 @@ type TabKey = "all" | "favorites" | "protected" | "soon"
 const TABS: TabKey[] = ["all", "favorites", "protected", "soon"]
 
 
-const SORT_LABELS: Record<SortKey, string> = {
-  newest: "Newest",
-  oldest: "Oldest",
-  largest: "Largest",
-  longest: "Longest",
+function sortLabel(key: SortKey, t: TFunction<"vods", "archive">): string {
+  switch (key) {
+    case "newest":
+      return t("sort.newest")
+    case "oldest":
+      return t("sort.oldest")
+    case "largest":
+      return t("sort.largest")
+    case "longest":
+      return t("sort.longest")
+  }
 }
 
 // Cards rendered initially and added per growth step. Rendering the whole
@@ -105,6 +114,8 @@ type BulkJob = {
 const SEARCH_DEBOUNCE_MS = 150
 
 export default function VODArchive() {
+  const { t } = useTranslation("vods", { keyPrefix: "archive" })
+  const { t: tc } = useTranslation("common")
   const connection = appStore((s) => s.connection)
   const connected = connection.state === "connected"
   const canOpen = getDaemonClient().capabilities.openPath
@@ -448,9 +459,7 @@ export default function VODArchive() {
             (s.protected_by ?? []).some((p) => p !== "vod"),
           ).length
           if (still > 0) {
-            setMarkError(
-              `${still} of them ${still === 1 ? "is" : "are"} still protected by a streamer, platform or favorite.`,
-            )
+            setMarkError(t("selection.stillProtected", { count: still }))
           }
         }
       } catch (e) {
@@ -459,7 +468,7 @@ export default function VODArchive() {
         setMarking(false)
       }
     },
-    [selectedSessions],
+    [selectedSessions, t],
   )
   const deletableBytes = useMemo(
     () => deletable.reduce((n, s) => n + (s.total_bytes || 0), 0),
@@ -517,8 +526,8 @@ export default function VODArchive() {
     if (times.length === 0) return null
     const first = formatDate(times[0])
     const last = formatDate(times[times.length - 1])
-    return first === last ? first : `${first} – ${last}`
-  }, [deletable])
+    return first === last ? first : t("span", { from: first, to: last })
+  }, [deletable, t])
 
   const confirmBulkDelete = useCallback(async () => {
     if (deletable.length === 0) return
@@ -645,8 +654,8 @@ export default function VODArchive() {
 
   const deleteFiles = deleteTarget?.files ?? []
   const deleteFileLabel = deleteFiles.length
-    ? `${deleteFiles.length} file${deleteFiles.length === 1 ? "" : "s"}`
-    : "all files"
+    ? t("delete.files", { count: deleteFiles.length })
+    : t("delete.allFiles")
   const mergeParts = (mergeTarget?.files ?? []).length
 
   return (
@@ -658,14 +667,18 @@ export default function VODArchive() {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Tabs value={tab} onValueChange={(v) => setTab((v as TabKey) ?? "all")}>
             <TabsList>
-              <TabsTrigger value="all">All <TabCount n={tabCounts.all} /></TabsTrigger>
+              <TabsTrigger value="all">
+                {t("tabs.all")} <TabCount n={tabCounts.all} />
+              </TabsTrigger>
               <TabsTrigger value="favorites">
-                <Star className="h-3.5 w-3.5" /> Favorites <TabCount n={tabCounts.favorites} />
+                <Star className="h-3.5 w-3.5" /> {t("tabs.favorites")} <TabCount n={tabCounts.favorites} />
               </TabsTrigger>
               <TabsTrigger value="protected">
-                <Lock className="h-3.5 w-3.5" /> Protected <TabCount n={tabCounts.protected} />
+                <Lock className="h-3.5 w-3.5" /> {t("tabs.protected")} <TabCount n={tabCounts.protected} />
               </TabsTrigger>
-              <TabsTrigger value="soon">Deleting soon <TabCount n={tabCounts.soon} /></TabsTrigger>
+              <TabsTrigger value="soon">
+                {t("tabs.soon")} <TabCount n={tabCounts.soon} />
+              </TabsTrigger>
             </TabsList>
           </Tabs>
           <CleanupLine onHistory={() => openHistory("")} />
@@ -674,7 +687,7 @@ export default function VODArchive() {
         <div className="flex flex-wrap items-center gap-2">
           <InputGroup className="w-48">
             <InputGroupInput
-              placeholder="Search streamers…"
+              placeholder={t("search")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -686,7 +699,7 @@ export default function VODArchive() {
                     tried to drop. */}
                 <InputGroupButton
                   size="icon-xs"
-                  aria-label="Clear filters"
+                  aria-label={t("clearFilters")}
                   onClick={() => {
                     setSearch("")
                     setPlatform("all")
@@ -699,14 +712,14 @@ export default function VODArchive() {
           </InputGroup>
           <Select value={platform} onValueChange={(v) => setPlatform(v ?? "all")}>
             <SelectTrigger className="h-8 w-36">
-              <SelectValue placeholder="Platform">
+              <SelectValue placeholder={t("platform")}>
                 {(value: string | null) =>
-                  !value || value === "all" ? "All platforms" : platformDisplayName(value)
+                  !value || value === "all" ? t("allPlatforms") : platformDisplayName(value)
                 }
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All platforms</SelectItem>
+              <SelectItem value="all">{t("allPlatforms")}</SelectItem>
               {platforms.map((p) => (
                 <SelectItem key={p} value={p}>
                   {platformDisplayName(p)}
@@ -738,15 +751,15 @@ export default function VODArchive() {
           />
           <Select value={sort} onValueChange={(v) => setSort((v ?? "newest") as SortKey)}>
             <SelectTrigger className="h-8 w-32">
-              <SelectValue placeholder="Sort">
-                {(value: SortKey | null) => SORT_LABELS[value ?? "newest"]}
+              <SelectValue placeholder={t("sort.placeholder")}>
+                {(value: SortKey | null) => sortLabel(value ?? "newest", t)}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="newest">Newest</SelectItem>
-              <SelectItem value="oldest">Oldest</SelectItem>
-              <SelectItem value="largest">Largest</SelectItem>
-              <SelectItem value="longest">Longest</SelectItem>
+              <SelectItem value="newest">{t("sort.newest")}</SelectItem>
+              <SelectItem value="oldest">{t("sort.oldest")}</SelectItem>
+              <SelectItem value="largest">{t("sort.largest")}</SelectItem>
+              <SelectItem value="longest">{t("sort.longest")}</SelectItem>
             </SelectContent>
           </Select>
           {/* Always mounted, only hidden: mounting it would move ml-auto onto
@@ -760,8 +773,8 @@ export default function VODArchive() {
             aria-hidden={!scanning}
           >
             {progress
-              ? `Loading VODs… ${progress.loaded.toLocaleString()} of ${progress.total.toLocaleString()}`
-              : "Scanning for VODs…"}
+              ? t("loading", { loaded: progress.loaded, total: progress.total })
+              : t("scanning")}
           </span>
           <Button
             variant="outline"
@@ -780,7 +793,7 @@ export default function VODArchive() {
             disabled={!connected}
           >
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
-            Refresh
+            {t("refresh")}
           </Button>
         </div>
 
@@ -788,10 +801,7 @@ export default function VODArchive() {
           <DeletedHint username={debouncedSearch} onHistory={() => openHistory(debouncedSearch.trim())} />
         )}
         {tab === "soon" && tabCounts.soon > 0 && (
-          <p className="text-sm text-muted-foreground">
-            What cleanup deletes within a week, soonest first. Times for space limits are estimates
-            from your recent recording rate. Protect a recording to keep it.
-          </p>
+          <p className="text-sm text-muted-foreground">{t("soonHint")}</p>
         )}
 
         {/* While a job runs the bar reports its frozen totals and its buttons
@@ -801,7 +811,7 @@ export default function VODArchive() {
         {(selected.size > 0 || bulkJob) && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
             <span className="font-medium tabular-nums">
-              {bulkJob ? bulkJob.totalCount : selected.size} selected
+              {t("selection.selected", { count: bulkJob ? bulkJob.totalCount : selected.size })}
               {(bulkJob ? bulkJob.totalBytes : deletableBytes) > 0 && (
                 <span className="font-normal text-muted-foreground">
                   {" "}
@@ -811,27 +821,27 @@ export default function VODArchive() {
             </span>
             {!bulkJob && selected.size < filtered.length && (
               <Button size="sm" variant="outline" onClick={selectAllFiltered}>
-                Select all {filtered.length}
+                {t("selection.selectAll", { count: filtered.length })}
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={clearSelection} disabled={!!bulkJob}>
-              Clear
+              {t("selection.clear")}
             </Button>
             <Button size="sm" variant="outline" disabled={!!bulkJob || marking}
               onClick={() => void bulkMark({ favorite: true })}>
-              <Star className="h-4 w-4" /> Favorite
+              <Star className="h-4 w-4" /> {t("selection.favorite")}
             </Button>
             <Button size="sm" variant="outline" disabled={!!bulkJob || marking}
               onClick={() => void bulkMark({ favorite: false })}>
-              <StarOff className="h-4 w-4" /> Unfavorite
+              <StarOff className="h-4 w-4" /> {t("selection.unfavorite")}
             </Button>
             <Button size="sm" variant="outline" disabled={!!bulkJob || marking}
               onClick={() => void bulkMark({ protected: true })}>
-              <Lock className="h-4 w-4" /> Protect
+              <Lock className="h-4 w-4" /> {t("selection.protect")}
             </Button>
             <Button size="sm" variant="outline" disabled={!!bulkJob || marking}
               onClick={() => void bulkMark({ protected: false })}>
-              <LockOpen className="h-4 w-4" /> Unprotect
+              <LockOpen className="h-4 w-4" /> {t("selection.unprotect")}
             </Button>
             <Button
               size="sm"
@@ -841,7 +851,7 @@ export default function VODArchive() {
               onClick={() => setBulkOpen(true)}
             >
               <Trash2 className="h-4 w-4" />
-              Delete {bulkJob ? bulkJob.totalCount : deletable.length}
+              {t("selection.delete", { count: bulkJob ? bulkJob.totalCount : deletable.length })}
             </Button>
           </div>
         )}
@@ -849,22 +859,20 @@ export default function VODArchive() {
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         {!connected ? (
-          <p className="text-sm text-muted-foreground">Daemon not connected.</p>
+          <p className="text-sm text-muted-foreground">{tc("daemonNotConnected")}</p>
         ) : (
           <>
             {bulkJob ? null : !scanning && sessions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No recorded VODs yet. Finished recordings will appear here.
-              </p>
+              <p className="text-sm text-muted-foreground">{t("empty.none")}</p>
             ) : !scanning && filtered.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {tab === "favorites" && tabCounts.favorites === 0
-                  ? "No favorites yet. Star a recording to find it here."
+                  ? t("empty.favorites")
                   : tab === "protected" && tabCounts.protected === 0
-                    ? "Nothing is protected. Protect a recording, a streamer or a platform from its menu to keep it from cleanup."
+                    ? t("empty.protected")
                     : tab === "soon" && tabCounts.soon === 0
-                      ? "Cleanup isn't deleting anything this week."
-                      : "No VODs match the current filters."}
+                      ? t("empty.soon")
+                      : t("empty.filtered")}
               </p>
             ) : null}
           </>
@@ -948,16 +956,14 @@ export default function VODArchive() {
           ) : (
             <>
               <AlertDialogHeader>
-                <AlertDialogTitle>
-                  Delete {deletable.length} recording
-                  {deletable.length === 1 ? "" : "s"}?
-                </AlertDialogTitle>
+                <AlertDialogTitle>{t("bulk.title", { count: deletable.length })}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This frees{" "}
-                  <span className="font-medium text-foreground">
-                    {formatBytes(deletableBytes)}
-                  </span>
-                  {bulkDateSpan && <> · {bulkDateSpan}</>}
+                  <Trans
+                    t={t}
+                    i18nKey={bulkDateSpan ? "bulk.freesSpan" : "bulk.frees"}
+                    values={{ size: formatBytes(deletableBytes), span: bulkDateSpan ?? "" }}
+                    components={{ strong: <span className="font-medium text-foreground" /> }}
+                  />
                 </AlertDialogDescription>
               </AlertDialogHeader>
               {protectedSelected.length > 0 && (
@@ -966,29 +972,21 @@ export default function VODArchive() {
                     checked={includeProtected}
                     onCheckedChange={(v) => setIncludeProtected(v === true)}
                   />
-                  <span>
-                    {protectedSelected.length} of the selected recording
-                    {protectedSelected.length === 1 ? " is" : "s are"} protected and will be kept.
-                    Tick to delete {protectedSelected.length === 1 ? "it" : "them"} too.
-                  </span>
+                  <span>{t("bulk.protected", { count: protectedSelected.length })}</span>
                 </label>
               )}
               {notDeletable.length > 0 && (
                 <p className="rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground">
-                  {notDeletable.length} of the selected recording
-                  {notDeletable.length === 1 ? " is" : "s are"} still being
-                  processed, moved or encoded and will be skipped.
+                  {t("bulk.notDeletable", { count: notDeletable.length })}
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">
-                Whole session folders are deleted. This cannot be undone.
-              </p>
+              <p className="text-xs text-muted-foreground">{t("bulk.warning")}</p>
             </>
           )}
           <AlertDialogFooter>
             {!bulkJob ? (
               <>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogCancel>{t("bulk.cancel")}</AlertDialogCancel>
                 <AlertDialogAction
                   onClick={(e) => {
                     e.preventDefault()
@@ -996,12 +994,12 @@ export default function VODArchive() {
                   }}
                   className="bg-destructive text-white hover:bg-destructive/90"
                 >
-                  Delete {deletable.length} permanently
+                  {t("bulk.confirm", { count: deletable.length })}
                 </AlertDialogAction>
               </>
             ) : bulkJob.status === "done" ? (
               <AlertDialogCancel variant="default" onClick={closeBulkJob}>
-                Close
+                {t("bulk.close")}
               </AlertDialogCancel>
             ) : (
               <>
@@ -1012,14 +1010,14 @@ export default function VODArchive() {
                   onClick={requestBulkStop}
                   disabled={bulkJob.status === "stopping"}
                 >
-                  {bulkJob.status === "stopping" ? "Stopping…" : "Stop"}
+                  {bulkJob.status === "stopping" ? t("bulk.stopping") : t("bulk.stop")}
                 </Button>
                 <AlertDialogAction
                   disabled
                   className="bg-destructive text-white hover:bg-destructive/90"
                 >
                   <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                  Deleting…
+                  {t("bulk.deleting")}
                 </AlertDialogAction>
               </>
             )}
@@ -1034,16 +1032,20 @@ export default function VODArchive() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this recording?</AlertDialogTitle>
+            <AlertDialogTitle>{t("delete.title")}</AlertDialogTitle>
             <AlertDialogDescription>
               {deleteTarget && (
-                <>
-                  <span className="font-medium text-foreground">
-                    {deleteTarget.username || "Unknown streamer"}
-                  </span>{" "}
-                  · {formatDate(sessionTime(deleteTarget))} · {deleteFileLabel} ·{" "}
-                  {formatBytes(deleteTarget.total_bytes)}
-                </>
+                <Trans
+                  t={t}
+                  i18nKey="delete.summary"
+                  values={{
+                    name: deleteTarget.username || tc("unknownStreamer"),
+                    date: formatDate(sessionTime(deleteTarget)),
+                    files: deleteFileLabel,
+                    size: formatBytes(deleteTarget.total_bytes),
+                  }}
+                  components={{ strong: <span className="font-medium text-foreground" /> }}
+                />
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1057,14 +1059,12 @@ export default function VODArchive() {
           {deleteTarget && (deleteTarget.protected_by?.length ?? 0) > 0 && (
             <p className="flex items-start gap-1.5 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-2 py-1.5 text-xs">
               <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              {protectionText(deleteTarget)}. Deleting it by hand still works.
+              {t("delete.protected", { protection: protectionText(deleteTarget) })}
             </p>
           )}
-          <p className="text-xs text-muted-foreground">
-            The whole session folder is deleted. This cannot be undone.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("delete.warning")}</p>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>{t("delete.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
                 e.preventDefault()
@@ -1074,7 +1074,7 @@ export default function VODArchive() {
               className="bg-destructive text-white hover:bg-destructive/90"
             >
               {deleting && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-              Delete permanently
+              {t("delete.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1089,19 +1089,33 @@ export default function VODArchive() {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {mergeKind === "convert"
-                ? "Convert vod.webm to an H.264 vod.mp4?"
-                : `Merge parts into a single ${mergeTarget ? mergeOutputName(mergeTarget) : "file"}?`}
+                ? t("merge.convertTitle", { from: "vod.webm", to: "vod.mp4" })
+                : t("merge.mergeTitle", { file: mergeTarget ? mergeOutputName(mergeTarget) : t("merge.file") })}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {mergeTarget && (
-                <>
-                  <span className="font-medium text-foreground">
-                    {mergeTarget.username || "Unknown streamer"}
-                  </span>{" "}
-                  · {formatDate(sessionTime(mergeTarget))}
-                  {mergeKind === "merge" && ` · ${mergeParts} parts`}
-                </>
-              )}
+              {mergeTarget &&
+                (mergeKind === "merge" ? (
+                  <Trans
+                    t={t}
+                    i18nKey="merge.summaryParts"
+                    count={mergeParts}
+                    values={{
+                      name: mergeTarget.username || tc("unknownStreamer"),
+                      date: formatDate(sessionTime(mergeTarget)),
+                    }}
+                    components={{ strong: <span className="font-medium text-foreground" /> }}
+                  />
+                ) : (
+                  <Trans
+                    t={t}
+                    i18nKey="merge.summary"
+                    values={{
+                      name: mergeTarget.username || tc("unknownStreamer"),
+                      date: formatDate(sessionTime(mergeTarget)),
+                    }}
+                    components={{ strong: <span className="font-medium text-foreground" /> }}
+                  />
+                ))}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="flex items-start gap-2">
@@ -1115,20 +1129,20 @@ export default function VODArchive() {
             <div className="grid gap-1">
               <Label htmlFor="merge-delete-parts" className="text-sm font-normal">
                 {mergeKind === "convert"
-                  ? "Delete the original vod.webm after conversion"
-                  : "Delete original parts after merge"}
+                  ? t("merge.deleteOriginal", { file: "vod.webm" })
+                  : t("merge.deleteParts")}
               </Label>
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            {mergeKind === "convert" &&
-              "The video is re-encoded with the encoder set in Settings. "}
-            {mergeKind === "merge" && mergeTarget && mergeOutputName(mergeTarget) === "vod.webm" &&
-              "WebM parts that can't be joined as recorded are re-encoded to vod.mp4. "}
-            Monitor progress on the Encoding screen.
+            {mergeKind === "convert"
+              ? t("merge.noteConvert")
+              : mergeKind === "merge" && mergeTarget && mergeOutputName(mergeTarget) === "vod.webm"
+                ? t("merge.noteWebm", { file: "vod.mp4" })
+                : t("merge.note")}
           </p>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={merging}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={merging}>{t("merge.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
                 e.preventDefault()
@@ -1137,7 +1151,7 @@ export default function VODArchive() {
               disabled={merging}
             >
               {merging && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-              Add to queue
+              {t("merge.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1152,6 +1166,7 @@ export default function VODArchive() {
 // counting them would leave the bar sitting still through the large ones and
 // leaping through the small.
 function BulkDeleteProgress({ job }: { job: BulkJob }) {
+  const { t } = useTranslation("vods", { keyPrefix: "archive.bulk" })
   const done = job.status === "done"
   const remaining = job.totalCount - job.doneCount - job.failedCount
   const pct = job.totalBytes > 0
@@ -1162,15 +1177,15 @@ function BulkDeleteProgress({ job }: { job: BulkJob }) {
 
   let title: string
   if (!done) {
-    title = "Deleting recordings…"
+    title = t("running")
   } else if (job.stoppedReason && !job.stoppedByUser) {
-    title = `Stopped after ${job.doneCount} of ${job.totalCount}`
+    title = t("stoppedOf", { done: job.doneCount, total: job.totalCount })
   } else if (job.stoppedByUser) {
-    title = `Stopped after ${job.doneCount} recording${job.doneCount === 1 ? "" : "s"}`
+    title = t("stopped", { count: job.doneCount })
   } else if (job.failedCount > 0) {
-    title = `Deleted ${job.doneCount}, skipped ${job.failedCount}`
+    title = t("deletedSkipped", { done: job.doneCount, skipped: job.failedCount })
   } else {
-    title = `Deleted ${job.doneCount} recording${job.doneCount === 1 ? "" : "s"}`
+    title = t("deleted", { count: job.doneCount })
   }
 
   return (
@@ -1178,21 +1193,12 @@ function BulkDeleteProgress({ job }: { job: BulkJob }) {
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription className="tabular-nums">
-          {done ? (
-            <>
-              <span className="font-medium text-foreground">
-                {formatBytes(job.doneBytes, "0 B")}
-              </span>{" "}
-              freed
-            </>
-          ) : (
-            <>
-              <span className="font-medium text-foreground">
-                {formatBytes(job.doneBytes, "0 B")}
-              </span>{" "}
-              of {formatBytes(job.totalBytes)} freed
-            </>
-          )}
+          <Trans
+            t={t}
+            i18nKey={done ? "freed" : "freedOf"}
+            values={{ size: formatBytes(job.doneBytes, formatSize(0)), total: formatBytes(job.totalBytes) }}
+            components={{ strong: <span className="font-medium text-foreground" /> }}
+          />
         </AlertDialogDescription>
       </AlertDialogHeader>
       <div className="flex flex-col gap-1.5">
@@ -1200,8 +1206,10 @@ function BulkDeleteProgress({ job }: { job: BulkJob }) {
         {/* tabular-nums: proportional digits change width as they count, which
             makes the line twitch on every update. */}
         <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
-          <span>{job.doneCount} deleted</span>
-          <span>{done ? `${job.failedCount} skipped` : `${remaining} remaining`}</span>
+          <span>{t("doneCount", { count: job.doneCount })}</span>
+          <span>
+            {done ? t("skippedCount", { count: job.failedCount }) : t("remainingCount", { count: remaining })}
+          </span>
         </div>
       </div>
       {job.stoppedReason && (
@@ -1209,8 +1217,9 @@ function BulkDeleteProgress({ job }: { job: BulkJob }) {
       )}
       {done && job.failedCount > 0 && (
         <p className="rounded-md bg-muted px-2 py-1.5 text-xs break-words text-muted-foreground">
-          {job.failedCount} recording{job.failedCount === 1 ? "" : "s"} could not be
-          deleted{job.firstError ? `: ${job.firstError}` : "."}
+          {job.firstError
+            ? t("failedWhy", { count: job.failedCount, error: job.firstError })
+            : t("failed", { count: job.failedCount })}
         </p>
       )}
     </>
@@ -1218,5 +1227,5 @@ function BulkDeleteProgress({ job }: { job: BulkJob }) {
 }
 
 function TabCount({ n }: { n: number }) {
-  return <span className="text-xs tabular-nums text-muted-foreground">{n.toLocaleString()}</span>
+  return <span className="text-xs tabular-nums text-muted-foreground">{formatNumber(n)}</span>
 }

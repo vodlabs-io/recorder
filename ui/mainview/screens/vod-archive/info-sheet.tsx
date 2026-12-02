@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import * as React from "react"
 import { useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -144,6 +145,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 function StateBadge({ s }: { s: VOD }) {
+  const { t } = useTranslation("vods", { keyPrefix: "info" })
   if (s.state === "ready") return null
   if (s.state === "moving") {
     return (
@@ -155,7 +157,7 @@ function StateBadge({ s }: { s: VOD }) {
   return (
     <Badge variant="secondary" className="font-normal">
       <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-      {s.state === "processing" ? "Processing" : "Encoding"}
+      {s.state === "processing" ? t("processing") : t("encoding")}
     </Badge>
   )
 }
@@ -198,6 +200,8 @@ function InfoBody({
   readOnly: boolean
   due?: RetentionForecast
 }) {
+  const { t } = useTranslation("vods", { keyPrefix: "info" })
+  const { t: tc } = useTranslation("common")
   const files = s.files ?? []
   const busy = s.state !== "ready"
   const canPlay = canPlayVODs()
@@ -216,7 +220,7 @@ function InfoBody({
       {/* pr-10 keeps the title clear of the sheet's own close button. */}
       <SheetHeader className="gap-1 pr-10 pb-0">
         <SheetTitle className="truncate">
-          {s.display_name || s.username || "Unknown streamer"}
+          {s.display_name || s.username || tc("unknownStreamer")}
         </SheetTitle>
         <SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {s.platform && <span>{platformDisplayName(s.platform)}</span>}
@@ -248,7 +252,7 @@ function InfoBody({
           {playable && (
             <Button onClick={() => playVOD(s.dir, files[0].name, playerTitles(s, files[0].name))}>
               <Clapperboard className="h-4 w-4" />
-              Play{files.length > 1 && player === "os" ? " part 1" : ""}
+              {files.length > 1 && player === "os" ? t("playPart1") : t("play")}
             </Button>
           )}
           {canDownload && !busy && files.length > 0 && (
@@ -257,7 +261,7 @@ function InfoBody({
               onClick={() => downloadVOD(s.dir, files[0].name)}
             >
               <Download className="h-4 w-4" />
-              Download{files.length > 1 ? " part 1" : ""}
+              {files.length > 1 ? t("downloadPart1") : t("download")}
             </Button>
           )}
           {canOpen && (
@@ -266,7 +270,7 @@ function InfoBody({
               onClick={() => void getDaemonClient().openPath(s.dir)}
             >
               <FolderOpen className="h-4 w-4" />
-              Reveal
+              {t("reveal")}
             </Button>
           )}
           {channelURL && (
@@ -275,7 +279,7 @@ function InfoBody({
               onClick={() => void getDaemonClient().openExternal(channelURL)}
             >
               <ExternalLink className="h-4 w-4" />
-              Channel
+              {t("channel")}
             </Button>
           )}
         </div>
@@ -286,20 +290,20 @@ function InfoBody({
           // — often several times over a long one — and each title is stamped
           // with when the recorder first saw it, which is also roughly where in
           // the recording it starts.
-          <Section title={titles.length === 1 ? "Stream title" : "Stream titles"}>
+          <Section title={titles.length === 1 ? t("streamTitle") : t("streamTitles")}>
             {titles.length === 1 ? (
               <p className="text-sm break-words">{titles[0].text}</p>
             ) : (
               <div className="flex flex-col divide-y rounded-md border">
-                {titles.map((t, i) => (
+                {titles.map((title, i) => (
                   <div
-                    key={`${t.at ?? i}-${t.text}`}
+                    key={`${title.at ?? i}-${title.text}`}
                     className="flex items-baseline gap-2.5 px-2.5 py-2 text-xs"
                   >
                     <span className="min-w-14 shrink-0 text-right tabular-nums text-muted-foreground">
-                      {formatTimeOfDay(t.at)}
+                      {formatTimeOfDay(title.at)}
                     </span>
-                    <span className="min-w-0 flex-1 break-words">{t.text}</span>
+                    <span className="min-w-0 flex-1 break-words">{title.text}</span>
                   </div>
                 ))}
               </div>
@@ -307,50 +311,48 @@ function InfoBody({
           </Section>
         )}
 
-        <Section title="Recording">
-          <Row label="Duration" value={formatDurationSec(s.duration_sec)} />
-          <Row label="Size" value={formatBytes(s.total_bytes)} />
+        <Section title={t("recording")}>
+          <Row label={t("duration")} value={formatDurationSec(s.duration_sec)} />
+          <Row label={t("size")} value={formatBytes(s.total_bytes)} />
           <Row
-            label="Average bitrate"
+            label={t("bitrate")}
             value={formatBitrate(s.total_bytes, s.duration_sec)}
           />
           <Row
-            label="Files"
+            label={t("files")}
             value={
               files.length === 0
-                ? "none yet"
+                ? t("noFiles")
                 : files.length === 1
-                  ? "1 file"
-                  : `${files.length} parts`
+                  ? t("oneFile")
+                  : t("parts", { count: files.length })
             }
           />
         </Section>
 
-        <Section title="Timeline">
-          <Row label="Started" value={s.start ? formatDate(s.start) : "—"} />
-          <Row label="Ended" value={s.end ? formatDate(s.end) : "—"} />
+        <Section title={t("timeline")}>
+          <Row label={t("started")} value={s.start ? formatDate(s.start) : "—"} />
+          <Row label={t("ended")} value={s.end ? formatDate(s.end) : "—"} />
           <Row
-            label="Wall clock"
+            label={t("wallClock")}
             value={span === undefined ? "—" : formatDurationSec(span)}
-            title="Time from the first frame to the last, including any stretch spent reconnecting."
+            title={t("wallClockHint")}
           />
           {gap !== undefined && (
             <>
-              <Row label="Not recorded" value={formatDurationSec(gap)} warn />
+              <Row label={t("notRecorded")} value={formatDurationSec(gap)} warn />
               {/* The one number here a user cannot get anywhere else, so it
                   gets a sentence rather than being left to be puzzled over. */}
               <p className="flex gap-1.5 text-xs text-muted-foreground">
                 <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-500" />
-                <span>
-                  Some footage could not be recorded due to an upstream pause or network lag.
-                </span>
+                <span>{t("gapHint")}</span>
               </p>
             </>
           )}
         </Section>
 
         {files.length > 0 && (
-          <Section title={files.length === 1 ? "File" : "Parts"}>
+          <Section title={files.length === 1 ? t("fileSection") : t("partsSection")}>
             <div className="flex flex-col divide-y rounded-md border">
               {files.map((f, i) => {
                 const openable = canPlay && !busy
@@ -368,8 +370,8 @@ function InfoBody({
                       !openable
                         ? f.name
                         : canOpen
-                          ? `Open in video player (${f.name})`
-                          : `Play ${f.name}`
+                          ? t("openPart", { file: f.name })
+                          : t("playPart", { file: f.name })
                     }
                   >
                     <Film className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -389,7 +391,7 @@ function InfoBody({
                       variant="ghost"
                       size="icon"
                       className="mr-1 h-7 w-7 shrink-0"
-                      title={`Download ${f.name}`}
+                      title={t("downloadPart", { file: f.name })}
                       onClick={() => downloadVOD(s.dir, f.name)}
                     >
                       <Download className="h-3.5 w-3.5" />
@@ -402,56 +404,49 @@ function InfoBody({
           </Section>
         )}
 
-        <Section title="Keep">
+        <Section title={t("keep")}>
           <div className="flex items-center gap-2 text-sm">
             <FavoriteButton session={s} />
-            <span>{s.favorite ? "In your favorites" : "Not a favorite"}</span>
+            <span>{s.favorite ? t("favorite") : t("notFavorite")}</span>
           </div>
           <ProtectionSection session={s} readOnly={readOnly} due={due} />
         </Section>
 
-        <Section title="Location">
+        <Section title={t("location")}>
           {/* The path wraps rather than truncates: it is the thing people come
               to this panel to read off, and a nested archive path is long. */}
           <div className="flex items-start gap-1 rounded-md bg-muted px-2.5 py-2">
             <span className="min-w-0 flex-1 font-mono text-xs break-all">{s.dir}</span>
-            <CopyButton text={s.dir} label="Copy folder path" />
+            <CopyButton text={s.dir} label={t("copyPath")} />
           </div>
           <Row
-            label={readOnly ? "Scan folder" : "Storage root"}
+            label={readOnly ? t("scanFolder") : t("storageRoot")}
             value={s.root || "—"}
             title={s.root}
             muted
           />
           {readOnly && (
-            <p className="text-xs text-muted-foreground">
-              Read-only: nothing is written here, and this VOD's parts cannot be
-              merged in place.
-            </p>
+            <p className="text-xs text-muted-foreground">{t("readOnly")}</p>
           )}
         </Section>
 
-        <Section title="Details">
+        <Section title={t("details")}>
           <Row
-            label="Session ID"
+            label={t("sessionId")}
             value={s.session_id || "—"}
             title={s.session_id}
             muted
           />
           <Row
-            label="Source"
-            value={s.from_manifest ? "Session manifest" : "Scanned from disk"}
+            label={t("source")}
+            value={s.from_manifest ? t("manifest") : t("scanned")}
             muted
           />
           {!s.from_manifest && (
             // Without a manifest the scanner infers what it can from the folder
             // layout and file mtimes, so blanks and rough times here are the
             // expected result rather than a fault worth chasing.
-            <p className="text-xs text-muted-foreground">
-              This folder has no session manifest. The streamer, platform and times
-              above were recovered from the folder layout and file timestamps, so some
-              may be missing or approximate.
-            </p>
+            <p className="text-xs text-muted-foreground">{t("noManifest")}</p>
           )}
         </Section>
       </div>

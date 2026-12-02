@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -42,10 +44,15 @@ const ROLE_ICON = {
   scan: Lock,
 } as const
 
-const ROLE_LABEL: Record<FolderRole, string> = {
-  download: "Download folder",
-  archive: "Archive folder",
-  scan: "Scan folder · read-only",
+function roleLabel(role: FolderRole, t: TFunction<"vods", "folders">): string {
+  switch (role) {
+    case "download":
+      return t("download")
+    case "archive":
+      return t("archive")
+    case "scan":
+      return t("scan")
+  }
 }
 
 // Order folders by what they are, not by name: the two folders the daemon
@@ -82,6 +89,7 @@ export function FoldersPopover({
   onHiddenChange,
   onFoldersChanged,
 }: Props) {
+  const { t } = useTranslation("vods", { keyPrefix: "folders" })
   const canChoose = getDaemonClient().capabilities.chooseDirectory
   const [open, setOpen] = useState(false)
   const [cfg, setCfg] = useState<UserConfig | null>(null)
@@ -173,7 +181,7 @@ export function FoldersPopover({
         render={
           <Button variant="outline" size="sm" className="h-8">
             <Folders className="h-4 w-4" />
-            {filtering ? `Folders ${shownCount}/${rows.length}` : "Folders"}
+            {filtering ? t("buttonFiltered", { shown: shownCount, total: rows.length }) : t("button")}
             {unavailableRoots.length > 0 && (
               <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
             )}
@@ -183,7 +191,7 @@ export function FoldersPopover({
       <PopoverContent align="start" className="w-96 gap-2">
         {rows.length === 0 ? (
           <p className="px-1 py-2 text-sm text-muted-foreground">
-            {cfg ? "No folders configured." : "Loading folders…"}
+            {cfg ? t("none") : t("loading")}
           </p>
         ) : (
           <ul className="flex flex-col">
@@ -198,21 +206,21 @@ export function FoldersPopover({
                     className="mt-0.5"
                     checked={!hidden.has(r.path)}
                     onCheckedChange={(v) => toggle(r.path, v === true)}
-                    aria-label={`Show VODs in ${r.path}`}
+                    aria-label={t("show", { path: r.path })}
                   />
                   <div className="min-w-0 flex-1">
                     <PathLabel path={r.path} />
                     <p className="flex items-center gap-1 text-xs text-muted-foreground">
                       <Icon className="h-3 w-3 shrink-0" />
-                      <span>{ROLE_LABEL[r.role]}</span>
+                      <span>{roleLabel(r.role, t)}</span>
                       <span aria-hidden>·</span>
                       {r.unavailable ? (
                         <span className="text-amber-600 dark:text-amber-500">
-                          unavailable
+                          {t("unavailable")}
                         </span>
                       ) : (
                         <span className="tabular-nums">
-                          {r.count.toLocaleString()} VOD{r.count === 1 ? "" : "s"}
+                          {t("count", { count: r.count })}
                         </span>
                       )}
                     </p>
@@ -226,16 +234,14 @@ export function FoldersPopover({
                             size="icon"
                             className="h-6 w-6 shrink-0"
                             disabled={saving}
-                            aria-label={`Stop scanning ${r.path}`}
+                            aria-label={t("stop", { path: r.path })}
                             onClick={() => remove(r.path)}
                           >
                             <X className="h-3.5 w-3.5" />
                           </Button>
                         }
                       />
-                      <TooltipContent>
-                        Stop scanning. Nothing on disk is deleted.
-                      </TooltipContent>
+                      <TooltipContent>{t("stopHint")}</TooltipContent>
                     </Tooltip>
                   )}
                 </li>
@@ -258,13 +264,13 @@ export function FoldersPopover({
               ) : (
                 <Plus className="h-4 w-4" />
               )}
-              Add scan folder…
+              {t("add")}
             </Button>
           ) : (
             <div className="flex items-center gap-2">
               <Input
                 className="h-8 flex-1 font-mono text-xs"
-                placeholder="/mnt/olddisk/vods"
+                placeholder={t("placeholder")}
                 value={typedPath}
                 disabled={saving || !cfg}
                 onChange={(e) => setTypedPath(e.target.value)}
@@ -281,14 +287,11 @@ export function FoldersPopover({
                 disabled={saving || !cfg || typedPath.trim() === ""}
                 onClick={addTyped}
               >
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : t("addTyped")}
               </Button>
             </div>
           )}
-          <p className={cn("mt-2 px-1 text-xs text-muted-foreground")}>
-            A scan folder is only read: recordings are never moved into one, and
-            its VODs cannot be merged.
-          </p>
+          <p className={cn("mt-2 px-1 text-xs text-muted-foreground")}>{t("hint")}</p>
           {error && <p className="mt-2 px-1 text-xs text-destructive">{error}</p>}
         </div>
       </PopoverContent>
