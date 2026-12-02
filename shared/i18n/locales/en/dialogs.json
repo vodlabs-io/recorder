@@ -1,0 +1,17 @@
+{
+	"quit": {
+		"inProgress_one": "{{count}} recording in progress",
+		"inProgress_other": "{{count}} recordings in progress",
+		"saving_one": "{{count}} recording still saving",
+		"saving_other": "{{count}} recordings still saving",
+		"finishingTitle": "Finishing up…",
+		"finishingText": "Saving your recordings. The app will close automatically when it's done.",
+		"working": "Working…",
+		"quitNow": "Quit now",
+		"title": "Quit {{app}}?",
+		"description": "Quitting stops recording and finishes saving your files in the background before the app closes.",
+		"descriptionPending": "{{pending}}. Quitting stops recording and finishes saving your files in the background before the app closes.",
+		"cancel": "Cancel",
+		"quit": "Quit"
+	}
+}

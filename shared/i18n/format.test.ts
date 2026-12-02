@@ -12,6 +12,7 @@ import {
 	formatNumber,
 	formatPercent,
 	formatSpeed,
+	formatUnit,
 	type DateStyle,
 } from "./format";
 
@@ -58,6 +59,15 @@ describe("formatElapsed", () => {
 		expect(formatElapsed(3723, "en")).toBe("1:02:03");
 		expect(formatElapsed(100 * 3600, "en")).toBe("100:00:00");
 		expect(formatElapsed(-3, "en")).toBe("0:00:00");
+	});
+});
+
+describe("formatUnit", () => {
+	test("English narrow and long", () => {
+		expect(formatUnit(3, "day", "en")).toBe("3d");
+		expect(formatUnit(5, "hour", "en")).toBe("5h");
+		expect(formatUnit(12, "minute", "en")).toBe("12m");
+		expect(formatUnit(2, "minute", "en", "long")).toBe("2 minutes");
 	});
 });
 

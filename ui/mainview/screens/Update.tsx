@@ -1,3 +1,6 @@
+import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
+import { defaultVariables } from "@shared/i18n/languages"
 import { useEffect, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
@@ -35,29 +38,31 @@ type Row = {
 // phaseMeta maps a phase to the indicator tier and its one-line summary. The
 // dot vocabulary is the app-wide semaphore (see status-indicator.tsx); "ready"
 // and "up-to-date" don't pulse because nothing is happening.
-function phaseMeta(row: Row): {
+function phaseMeta(row: Row, t: TFunction<"update">): {
   state: "ok" | "info" | "error" | "idle"
   pulse?: boolean
   label: string
 } {
   switch (row.phase) {
     case "checking":
-      return { state: "info", label: "Checking for updates…" }
+      return { state: "info", label: t("phase.checking") }
     case "downloading":
       return {
         state: "info",
-        label: `Downloading ${row.availableVersion ?? "update"}…`,
+        label: row.availableVersion
+          ? t("phase.downloading", { version: row.availableVersion })
+          : t("phase.downloadingUpdate"),
       }
     case "ready":
       return {
         state: "ok",
         pulse: false,
-        label: `${row.availableVersion ?? "Update"} ready to install`,
+        label: row.availableVersion ? t("phase.ready", { version: row.availableVersion }) : t("phase.readyUpdate"),
       }
     case "up-to-date":
-      return { state: "ok", pulse: false, label: "Up to date" }
+      return { state: "ok", pulse: false, label: t("phase.upToDate") }
     case "error":
-      return { state: "error", label: "Update failed" }
+      return { state: "error", label: t("phase.failed") }
     case "disabled":
       // A read-only host or a build we don't manage: the message carries the
       // detail (docker instructions, dev build, "install from the desktop app").
@@ -65,17 +70,18 @@ function phaseMeta(row: Row): {
         state: row.availableVersion ? "info" : "idle",
         pulse: false,
         label: row.availableVersion
-          ? `Version ${row.availableVersion} available`
-          : "Updates are off",
+          ? t("phase.available", { version: row.availableVersion })
+          : t("phase.off"),
       }
     case "idle":
     default:
-      return { state: "idle", label: "Not checked yet" }
+      return { state: "idle", label: t("phase.idle") }
   }
 }
 
 function UpdateRow({ row }: { row: Row }) {
-  const meta = phaseMeta(row)
+  const { t } = useTranslation("update")
+  const meta = phaseMeta(row, t)
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -118,6 +124,7 @@ function UpdateRow({ row }: { row: Row }) {
 }
 
 export function Update() {
+  const { t } = useTranslation("update")
   const connection = appStore((s) => s.connection)
   const connected = connection.state === "connected"
   const daemon = appStore((s) => s.daemon)
@@ -145,7 +152,7 @@ export function Update() {
   if (client.capabilities.appUpdate) {
     rows.push({
       key: "app",
-      name: "VodLabs Recorder",
+      name: defaultVariables.app,
       currentVersion: app.currentVersion,
       availableVersion: app.availableVersion,
       phase: app.phase,
@@ -160,17 +167,17 @@ export function Update() {
   const daemonKnown = connected && !!daemonUpdate.currentVersion
   rows.push({
     key: "daemon",
-    name: "Recorder service",
+    name: t("service"),
     currentVersion: daemonKnown ? daemonUpdate.currentVersion : "",
     availableVersion: daemonKnown ? daemonUpdate.availableVersion : null,
     phase: !connected ? "idle" : daemonKnown ? daemonUpdate.phase : "checking",
     progress: daemonUpdate.progress,
     message: !connected
-      ? "Not connected."
+      ? t("notConnected")
       : daemonKnown
         ? daemonUpdate.message
         : null,
-    badge: daemonUpdate.container ? "container" : null,
+    badge: daemonUpdate.container ? t("container") : null,
   })
 
   const busy =
@@ -210,10 +217,7 @@ export function Update() {
     <>
       <ConnectionBanner />
       <div className="mx-auto my-4 flex w-full max-w-table flex-col gap-4 px-4">
-        <p className="text-sm text-muted-foreground">
-          The app and the recorder service update together. New versions download
-          automatically.
-        </p>
+        <p className="text-sm text-muted-foreground">{t("intro")}</p>
 
         <Card>
           <CardContent className="space-y-5">
@@ -227,16 +231,14 @@ export function Update() {
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>
                   {install.phase === "restarting-daemon"
-                    ? "Restarting the recorder…"
+                    ? t("restarting")
                     : install.phase === "installing-app"
-                      ? "Installing…"
-                      : "Install and restart"}
+                      ? t("installing")
+                      : t("install")}
                 </span>
               </Button>
               {install.phase === "installing-app" && (
-                <p className="text-xs text-muted-foreground">
-                  The app will close and reopen on its own.
-                </p>
+                <p className="text-xs text-muted-foreground">{t("reopen")}</p>
               )}
             </CardFooter>
           )}
@@ -250,17 +252,16 @@ export function Update() {
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Install update?</AlertDialogTitle>
+            <AlertDialogTitle>{t("confirm.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {describePending(pending)}. Installing restarts the recorder. It
-              stops recording and saves what it has so far.
+              {t("confirm.description", { pending: describePending(pending) })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <Button variant="outline" onClick={() => setConfirming(false)}>
-              Cancel
+              {t("confirm.cancel")}
             </Button>
-            <Button onClick={confirmInstall}>Install</Button>
+            <Button onClick={confirmInstall}>{t("confirm.install")}</Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

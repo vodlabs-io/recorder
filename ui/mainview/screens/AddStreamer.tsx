@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next"
 import { useState, useRef, useEffect, type ReactElement } from "react"
 import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -42,6 +43,7 @@ export function AddStreamer({
   // empty state wants a labelled call to action) supply their own.
   trigger?: ReactElement
 }) {
+  const { t } = useTranslation("streamer")
   const platforms = appStore((s) => s.platforms)
   const addRequested = appStore((s) => s.addStreamerRequested)
 
@@ -131,14 +133,14 @@ export function AddStreamer({
     if (mode === "url") {
       const u = url.trim()
       if (!u) {
-        setError("URL is required.")
+        setError(t("add.urlRequired"))
         return
       }
       ref = { url: u }
     } else {
       const user = username.trim()
       if (!platform || !user) {
-        setError("Platform and username are required.")
+        setError(t("add.platformRequired"))
         return
       }
       ref = { platform, username: user }
@@ -153,7 +155,7 @@ export function AddStreamer({
       // to the cloud to decode the same URL again.
       const added = await client.addStreamer({ ...ref, monitor: monitorNow })
       if (added.refused === "monitor_unsupported") {
-        setError(added.message ?? "This site can only be recorded once.")
+        setError(added.message ?? t("add.onceOnly"))
         setOfferOnce(true)
         return
       }
@@ -220,10 +222,10 @@ export function AddStreamer({
                 row. The 1fr / auto / 1fr columns keep the tabs centered in the
                 dialog regardless of the title's width. */}
             <div className="grid grid-cols-[1fr_auto_1fr] items-center">
-              <DialogTitle>Add Streamer</DialogTitle>
+              <DialogTitle>{t("add.title")}</DialogTitle>
               <TabsList variant="line">
-                <TabsTrigger value="url">URL</TabsTrigger>
-                <TabsTrigger value="username">Username</TabsTrigger>
+                <TabsTrigger value="url">{t("add.byUrl")}</TabsTrigger>
+                <TabsTrigger value="username">{t("add.byUsername")}</TabsTrigger>
               </TabsList>
             </div>
           </DialogHeader>
@@ -236,11 +238,11 @@ export function AddStreamer({
             <TabsContent value="url">
               {/* URL */}
               <div className="grid grid-cols-3 items-center gap-x-4">
-                <Label className="justify-end text-right">URL</Label>
+                <Label className="justify-end text-right">{t("add.url")}</Label>
                 <Input
                   ref={urlInputRef}
                   className="col-span-2"
-                  placeholder="https://…"
+                  placeholder={t("add.urlPlaceholder")}
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   onKeyDown={(e) => {
@@ -253,7 +255,7 @@ export function AddStreamer({
             <TabsContent value="username" className="space-y-5">
               {/* Platform */}
               <div className="grid grid-cols-3 items-center gap-x-4">
-                <Label className="justify-end text-right">Platform</Label>
+                <Label className="justify-end text-right">{t("add.platform")}</Label>
                 <div className="col-span-2">
                   {/* A page that can only be recorded once is named by its
                       URL, never by a username. */}
@@ -269,7 +271,7 @@ export function AddStreamer({
                         focusing mouseup would clear the selection. */}
                     <ComboboxInput
                       className="w-50"
-                      placeholder="Select platform"
+                      placeholder={t("add.platformPlaceholder")}
                       onFocus={(e) => {
                         e.currentTarget.select()
                         selectOnFocus.current = true
@@ -280,7 +282,7 @@ export function AddStreamer({
                       }}
                     />
                     <ComboboxContent>
-                      <ComboboxEmpty>No platforms found.</ComboboxEmpty>
+                      <ComboboxEmpty>{t("add.noPlatforms")}</ComboboxEmpty>
                       <ComboboxList>
                         {(name: string) => (
                           <ComboboxItem key={name} value={name}>
@@ -295,7 +297,7 @@ export function AddStreamer({
 
               {/* Username */}
               <div className="grid grid-cols-3 items-center gap-x-4">
-                <Label className="justify-end text-right">Username</Label>
+                <Label className="justify-end text-right">{t("add.username")}</Label>
                 <Input
                   ref={usernameInputRef}
                   className="col-span-2"
@@ -319,9 +321,9 @@ export function AddStreamer({
               onDeletePartFilesChange={setDeletePartFiles}
               variantPlaceholder={defaults?.variant ?? ""}
               outputTemplatePlaceholder={defaults?.output_template}
-              splitSizePlaceholder={defaults?.split_size || "Off"}
-              splitDurationPlaceholder={defaults?.split_duration || "Off"}
-              archiveDirPlaceholder={defaults?.archive_dir || "Off"}
+              splitSizePlaceholder={defaults?.split_size || t("off")}
+              splitDurationPlaceholder={defaults?.split_duration || t("off")}
+              archiveDirPlaceholder={defaults?.archive_dir || t("off")}
               splitSize={splitSize}
               onSplitSizeChange={setSplitSize}
               splitDuration={splitDuration}
@@ -342,19 +344,19 @@ export function AddStreamer({
                   void submit(false)
                 }}
               >
-                Record once
+                {t("add.recordOnce")}
               </Button>
             )}
           </div>
         </Tabs>
 
         <DialogFooter>
-          <DialogClose render={<Button variant="outline">Cancel</Button>} />
+          <DialogClose render={<Button variant="outline">{t("add.cancel")}</Button>} />
           {/* The add resolves the account against the cloud before it is
               accepted, so this can sit for a few seconds on a slow lookup —
               "Checking…" says what the wait is actually for. */}
           <Button onClick={() => void submit()} disabled={submitting}>
-            {submitting ? "Checking…" : "Add"}
+            {submitting ? t("add.checking") : t("add.submit")}
           </Button>
         </DialogFooter>
       </DialogContent>

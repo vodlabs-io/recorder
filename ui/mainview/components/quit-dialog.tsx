@@ -1,5 +1,6 @@
 import * as React from "react"
 import { Loader2 } from "lucide-react"
+import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import {
   AlertDialog,
@@ -10,6 +11,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { getDaemonClient, type QuitPrompt } from "@/lib/daemon"
+import { i18n } from "@/i18n"
+import { formatList } from "@/i18n/format"
 
 const client = getDaemonClient()
 
@@ -18,18 +21,14 @@ const client = getDaemonClient()
 // app exits on its own once the daemon has drained and closed).
 type Phase = "idle" | "prompt" | "finishing"
 
-function pluralize(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? "" : "s"}`
-}
-
 // describePending summarizes what stopping the daemon will interrupt or finish,
 // e.g. "2 recordings in progress and 1 still saving". Shared with the Update
 // tab, which warns off the same counts before an install restarts the daemon.
 export function describePending({ recording, processing }: QuitPrompt): string {
   const parts: string[] = []
-  if (recording > 0) parts.push(`${pluralize(recording, "recording")} in progress`)
-  if (processing > 0) parts.push(`${pluralize(processing, "recording")} still saving`)
-  return parts.join(" and ")
+  if (recording > 0) parts.push(i18n.t("dialogs:quit.inProgress", { count: recording }))
+  if (processing > 0) parts.push(i18n.t("dialogs:quit.saving", { count: processing }))
+  return formatList(parts)
 }
 
 /**
@@ -40,6 +39,7 @@ export function describePending({ recording, processing }: QuitPrompt): string {
  * the app root.
  */
 export function QuitDialog() {
+  const { t } = useTranslation("dialogs", { keyPrefix: "quit" })
   const [{ phase, pending }, setState] = React.useState<{
     phase: Phase
     pending: QuitPrompt | null
@@ -89,37 +89,34 @@ export function QuitDialog() {
         {phase === "finishing" ? (
           <>
             <AlertDialogHeader>
-              <AlertDialogTitle>Finishing up…</AlertDialogTitle>
-              <AlertDialogDescription>
-                Saving your recordings. The app will
-                close automatically when it's done.
-              </AlertDialogDescription>
+              <AlertDialogTitle>{t("finishingTitle")}</AlertDialogTitle>
+              <AlertDialogDescription>{t("finishingText")}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <div className="mr-auto flex items-center text-muted-foreground text-sm">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Working…
+                {t("working")}
               </div>
               <Button variant="destructive" onClick={handleForce}>
-                Quit now
+                {t("quitNow")}
               </Button>
             </AlertDialogFooter>
           </>
         ) : (
           <>
             <AlertDialogHeader>
-              <AlertDialogTitle>Quit VodLabs Recorder?</AlertDialogTitle>
+              <AlertDialogTitle>{t("title")}</AlertDialogTitle>
               <AlertDialogDescription>
-                {pending ? describePending(pending) + ". " : ""}
-                Quitting stops recording and finishes saving your files in the
-                background before the app closes.
+                {pending
+                  ? t("descriptionPending", { pending: describePending(pending) })
+                  : t("description")}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <Button variant="outline" onClick={handleCancel}>
-                Cancel
+                {t("cancel")}
               </Button>
-              <Button onClick={handleConfirm}>Quit</Button>
+              <Button onClick={handleConfirm}>{t("quit")}</Button>
             </AlertDialogFooter>
           </>
         )}

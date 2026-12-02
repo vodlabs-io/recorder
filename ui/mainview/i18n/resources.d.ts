@@ -48,6 +48,38 @@ export default interface Resources {
 		  "vods": "VODs"
 	  }
   },
+  "accounts": {
+	  "addCookies": "Add cookies",
+	  "columns": {
+		  "account": "Account",
+		  "actions": "Actions",
+		  "expires": "Login expires",
+		  "platform": "Platform",
+		  "status": "Status"
+	  },
+	  "expiry": {
+		  "expired": "Expired",
+		  "expiring": "Expiring",
+		  "in": "in {{time}}",
+		  "noDate": "No set date"
+	  },
+	  "headless": "This recorder runs without the desktop app (in Docker, say), so logins are added by pasting a cookie header from a browser where you are signed in. They are not renewed for you — re-paste one when it expires. Its status stays unknown until then.",
+	  "headlessAge": "Age-restricted {{platform}} rooms also need the desktop app, and are skipped here. Everything else records normally.",
+	  "intro": "Sign in to streaming platforms to record private, 18+ live streams, and high-quality live streams. Some platforms require a login to monitor and record (all streamers are restricted until you sign in). Your logins stay on this device and are never uploaded to vodlabs.",
+	  "noExpiry": "This login has no expiry date. It lasts until the platform signs you out.",
+	  "none": "No platforms support login yet.",
+	  "opening": "Opening…",
+	  "pasteCookies": "Paste cookies",
+	  "signIn": "Sign in",
+	  "signInAgain": "Sign in again",
+	  "signOut": "Sign out",
+	  "signedIn": "signed in",
+	  "status": {
+		  "active": "Active",
+		  "expired": "Expired",
+		  "signedOut": "Not signed in"
+	  }
+  },
   "cleanup": {
 	  "apply": {
 		  "cleanUpNow": "Clean up now",
@@ -435,6 +467,23 @@ export default interface Resources {
 		  "search": "Search streamers..."
 	  }
   },
+  "dialogs": {
+	  "quit": {
+		  "cancel": "Cancel",
+		  "description": "Quitting stops recording and finishes saving your files in the background before the app closes.",
+		  "descriptionPending": "{{pending}}. Quitting stops recording and finishes saving your files in the background before the app closes.",
+		  "finishingText": "Saving your recordings. The app will close automatically when it's done.",
+		  "finishingTitle": "Finishing up…",
+		  "inProgress_one": "{{count}} recording in progress",
+		  "inProgress_other": "{{count}} recordings in progress",
+		  "quit": "Quit",
+		  "quitNow": "Quit now",
+		  "saving_one": "{{count}} recording still saving",
+		  "saving_other": "{{count}} recordings still saving",
+		  "title": "Quit {{app}}?",
+		  "working": "Working…"
+	  }
+  },
   "encoding": {
 	  "actions": {
 		  "cancel": "Cancel",
@@ -643,6 +692,55 @@ export default interface Resources {
 	  },
 	  "whatsSent": "What's sent",
 	  "yourAccount": "your account"
+  },
+  "streamer": {
+	  "add": {
+		  "byUrl": "URL",
+		  "byUsername": "Username",
+		  "cancel": "Cancel",
+		  "checking": "Checking…",
+		  "noPlatforms": "No platforms found.",
+		  "onceOnly": "This site can only be recorded once.",
+		  "platform": "Platform",
+		  "platformPlaceholder": "Select platform",
+		  "platformRequired": "Platform and username are required.",
+		  "recordOnce": "Record once",
+		  "submit": "Add",
+		  "title": "Add Streamer",
+		  "url": "URL",
+		  "urlPlaceholder": "https://…",
+		  "urlRequired": "URL is required.",
+		  "username": "Username"
+	  },
+	  "off": "Off"
+  },
+  "update": {
+	  "confirm": {
+		  "cancel": "Cancel",
+		  "description": "{{pending}}. Installing restarts the recorder. It stops recording and saves what it has so far.",
+		  "install": "Install",
+		  "title": "Install update?"
+	  },
+	  "container": "container",
+	  "install": "Install and restart",
+	  "installing": "Installing…",
+	  "intro": "The app and the recorder service update together. New versions download automatically.",
+	  "notConnected": "Not connected.",
+	  "phase": {
+		  "available": "Version {{version}} available",
+		  "checking": "Checking for updates…",
+		  "downloading": "Downloading {{version}}…",
+		  "downloadingUpdate": "Downloading update…",
+		  "failed": "Update failed",
+		  "idle": "Not checked yet",
+		  "off": "Updates are off",
+		  "ready": "{{version}} ready to install",
+		  "readyUpdate": "Update ready to install",
+		  "upToDate": "Up to date"
+	  },
+	  "reopen": "The app will close and reopen on its own.",
+	  "restarting": "Restarting the recorder…",
+	  "service": "Recorder service"
   },
   "vods": {
 	  "archive": {

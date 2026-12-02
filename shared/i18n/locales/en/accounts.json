@@ -1,0 +1,32 @@
+{
+	"expiry": {
+		"expired": "Expired",
+		"noDate": "No set date",
+		"expiring": "Expiring",
+		"in": "in {{time}}"
+	},
+	"status": {
+		"signedOut": "Not signed in",
+		"active": "Active",
+		"expired": "Expired"
+	},
+	"intro": "Sign in to streaming platforms to record private, 18+ live streams, and high-quality live streams. Some platforms require a login to monitor and record (all streamers are restricted until you sign in). Your logins stay on this device and are never uploaded to vodlabs.",
+	"headless": "This recorder runs without the desktop app (in Docker, say), so logins are added by pasting a cookie header from a browser where you are signed in. They are not renewed for you — re-paste one when it expires. Its status stays unknown until then.",
+	"headlessAge": "Age-restricted {{platform}} rooms also need the desktop app, and are skipped here. Everything else records normally.",
+	"columns": {
+		"platform": "Platform",
+		"account": "Account",
+		"status": "Status",
+		"expires": "Login expires",
+		"actions": "Actions"
+	},
+	"none": "No platforms support login yet.",
+	"signedIn": "signed in",
+	"noExpiry": "This login has no expiry date. It lasts until the platform signs you out.",
+	"opening": "Opening…",
+	"signIn": "Sign in",
+	"pasteCookies": "Paste cookies",
+	"addCookies": "Add cookies",
+	"signInAgain": "Sign in again",
+	"signOut": "Sign out"
+}

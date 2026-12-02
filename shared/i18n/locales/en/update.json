@@ -1,0 +1,28 @@
+{
+	"phase": {
+		"checking": "Checking for updates…",
+		"downloading": "Downloading {{version}}…",
+		"downloadingUpdate": "Downloading update…",
+		"ready": "{{version}} ready to install",
+		"readyUpdate": "Update ready to install",
+		"upToDate": "Up to date",
+		"failed": "Update failed",
+		"available": "Version {{version}} available",
+		"off": "Updates are off",
+		"idle": "Not checked yet"
+	},
+	"service": "Recorder service",
+	"notConnected": "Not connected.",
+	"container": "container",
+	"intro": "The app and the recorder service update together. New versions download automatically.",
+	"restarting": "Restarting the recorder…",
+	"installing": "Installing…",
+	"install": "Install and restart",
+	"reopen": "The app will close and reopen on its own.",
+	"confirm": {
+		"title": "Install update?",
+		"description": "{{pending}}. Installing restarts the recorder. It stops recording and saves what it has so far.",
+		"cancel": "Cancel",
+		"install": "Install"
+	}
+}

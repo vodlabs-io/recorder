@@ -88,6 +88,16 @@ export function formatElapsed(totalSec: number, locale: string): string {
 	return `${hours}:${two.format(Math.floor((s % 3600) / 60))}:${two.format(s % 60)}`;
 }
 
+// formatUnit renders a number in one unit, narrow by default: "3d", "5h".
+export function formatUnit(
+	n: number,
+	unit: DurationUnit | "week" | "month" | "year",
+	locale: string,
+	display: "narrow" | "short" | "long" = "narrow",
+): string {
+	return unitFormat(locale, unit, { unitDisplay: display }).format(n);
+}
+
 // formatCountdown renders time left as a clock without empty hours: "5:07",
 // or "1:02:03" from an hour up.
 export function formatCountdown(totalSec: number, locale: string): string {

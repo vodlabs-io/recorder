@@ -1,3 +1,6 @@
+import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
+import { formatUnit } from "@/i18n/format"
 import { useMemo, useState } from "react"
 import {
   ChevronDown,
@@ -39,18 +42,22 @@ function statusRank(a: PlatformLoginView | null): number {
   return a.healthy ? 2 : 0
 }
 
-function formatExpiry(a: PlatformLoginView | null): string {
+function formatExpiry(a: PlatformLoginView | null, t: TFunction<"accounts">): string {
   if (!a) return "—"
-  if (!a.healthy) return "Expired"
+  if (!a.healthy) return t("expiry.expired")
   // No expiry date: the login lasts until the platform signs it out.
-  if (!a.expiresHint) return "No set date"
+  if (!a.expiresHint) return t("expiry.noDate")
   const sec = a.expiresHint - Math.floor(Date.now() / 1000)
-  if (sec <= 0) return "Expiring"
+  if (sec <= 0) return t("expiry.expiring")
   const d = Math.floor(sec / 86400)
-  if (d >= 1) return `in ${d}d`
   const h = Math.floor(sec / 3600)
-  if (h >= 1) return `in ${h}h`
-  return `in ${Math.max(1, Math.floor(sec / 60))}m`
+  const time =
+    d >= 1
+      ? formatUnit(d, "day")
+      : h >= 1
+        ? formatUnit(h, "hour")
+        : formatUnit(Math.max(1, Math.floor(sec / 60)), "minute")
+  return t("expiry.in", { time })
 }
 
 function SortHeader({
@@ -97,11 +104,12 @@ function SortHeader({
 }
 
 function StatusCell({ account }: { account: PlatformLoginView | null }) {
+  const { t } = useTranslation("accounts", { keyPrefix: "status" })
   const { color, label } = !account
-    ? { color: "bg-slate-500", label: "Not signed in" }
+    ? { color: "bg-slate-500", label: t("signedOut") }
     : account.healthy
-      ? { color: "bg-green-500", label: "Active" }
-      : { color: "bg-yellow-500", label: "Expired" }
+      ? { color: "bg-green-500", label: t("active") }
+      : { color: "bg-yellow-500", label: t("expired") }
   return (
     <span className="flex items-center gap-2">
       <span className={cn("inline-flex h-2.5 w-2.5 rounded-full", color)} />
@@ -111,6 +119,8 @@ function StatusCell({ account }: { account: PlatformLoginView | null }) {
 }
 
 export function Accounts() {
+  const { t } = useTranslation("accounts")
+  const { t: tc } = useTranslation("common")
   const connection = appStore((s) => s.connection)
   const connected = connection.state === "connected"
   const accounts = appStore((s) => s.accounts)
@@ -169,28 +179,15 @@ export function Accounts() {
       <div className="mx-auto my-4 flex w-full max-w-table flex-col gap-4 px-4">
         <div className="flex items-start gap-2">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">
-            Sign in to streaming platforms to record private, 18+ live streams, 
-            and high-quality live streams. Some platforms require a login to 
-            monitor and record (all streamers are restricted until you sign in). 
-            Your logins stay on this device and are never uploaded to vodlabs.
-          </p>
+          <p className="text-sm text-muted-foreground">{t("intro")}</p>
         </div>
 
         {!canWebviewLogin && (
           <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-3">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="text-sm text-muted-foreground">
-              <p>
-                This recorder runs without the desktop app (in Docker, say), so
-                logins are added by pasting a cookie header from a browser where
-                you are signed in. They are not renewed for you — re-paste one
-                when it expires. Its status stays unknown until then.
-              </p>
-              <p className="mt-1">
-                Age-restricted TikTok rooms also need the desktop app, and are
-                skipped here. Everything else records normally.
-              </p>
+              <p>{t("headless")}</p>
+              <p className="mt-1">{t("headlessAge", { platform: "TikTok" })}</p>
             </div>
           </div>
         )}
@@ -203,25 +200,23 @@ export function Accounts() {
               <TableHeader>
                 <TableRow>
                   <TableHead>
-                    <SortHeader label="Platform" col="platform" sort={sort} setSort={setSort} />
+                    <SortHeader label={t("columns.platform")} col="platform" sort={sort} setSort={setSort} />
                   </TableHead>
-                  <TableHead>Account</TableHead>
+                  <TableHead>{t("columns.account")}</TableHead>
                   <TableHead>
-                    <SortHeader label="Status" col="status" sort={sort} setSort={setSort} />
+                    <SortHeader label={t("columns.status")} col="status" sort={sort} setSort={setSort} />
                   </TableHead>
                   <TableHead>
-                    <SortHeader label="Login expires" col="expires" sort={sort} setSort={setSort} />
+                    <SortHeader label={t("columns.expires")} col="expires" sort={sort} setSort={setSort} />
                   </TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="text-right">{t("columns.actions")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className="text-center text-sm text-muted-foreground">
-                      {connected
-                        ? "No platforms support login yet."
-                        : "Daemon not connected."}
+                      {connected ? t("none") : tc("daemonNotConnected")}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -232,7 +227,7 @@ export function Accounts() {
                       <TableRow key={row.platform}>
                         <TableCell className="font-medium">{row.displayName}</TableCell>
                         <TableCell className="text-sm text-muted-foreground">
-                          {row.account?.account || (signedIn ? "signed in" : "—")}
+                          {row.account?.account || (signedIn ? t("signedIn") : "—")}
                         </TableCell>
                         <TableCell>
                           <StatusCell account={row.account} />
@@ -241,11 +236,11 @@ export function Accounts() {
                           className="text-sm tabular-nums"
                           title={
                             row.account?.healthy && !row.account.expiresHint
-                              ? "This login has no expiry date. It lasts until the platform signs you out."
+                              ? t("noExpiry")
                               : undefined
                           }
                         >
-                          {formatExpiry(row.account)}
+                          {formatExpiry(row.account, t)}
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
@@ -257,7 +252,7 @@ export function Accounts() {
                                     disabled={rowBusy || !connected}
                                     onClick={() => signIn(row.platform)}
                                   >
-                                    {rowBusy ? "Opening…" : "Sign in"}
+                                    {rowBusy ? t("opening") : t("signIn")}
                                   </Button>
                                 )}
                                 <Button
@@ -266,7 +261,7 @@ export function Accounts() {
                                   disabled={rowBusy || !connected}
                                   onClick={() => setPastePlatform(row.platform)}
                                 >
-                                  {canWebviewLogin ? "Paste cookies" : "Add cookies"}
+                                  {canWebviewLogin ? t("pasteCookies") : t("addCookies")}
                                 </Button>
                               </>
                             ) : (
@@ -277,7 +272,7 @@ export function Accounts() {
                                     disabled={rowBusy || !connected}
                                     onClick={() => signIn(row.platform)}
                                   >
-                                    {rowBusy ? "Opening…" : "Sign in again"}
+                                    {rowBusy ? t("opening") : t("signInAgain")}
                                   </Button>
                                 )}
                                 <Button
@@ -286,7 +281,7 @@ export function Accounts() {
                                   disabled={rowBusy || !connected}
                                   onClick={() => signOut(row.platform)}
                                 >
-                                  {rowBusy ? "…" : "Sign out"}
+                                  {rowBusy ? "…" : t("signOut")}
                                 </Button>
                               </>
                             )}

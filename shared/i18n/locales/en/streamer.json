@@ -1,0 +1,21 @@
+{
+	"add": {
+		"urlRequired": "URL is required.",
+		"platformRequired": "Platform and username are required.",
+		"onceOnly": "This site can only be recorded once.",
+		"title": "Add Streamer",
+		"byUrl": "URL",
+		"byUsername": "Username",
+		"url": "URL",
+		"urlPlaceholder": "https://…",
+		"platform": "Platform",
+		"platformPlaceholder": "Select platform",
+		"noPlatforms": "No platforms found.",
+		"username": "Username",
+		"recordOnce": "Record once",
+		"cancel": "Cancel",
+		"checking": "Checking…",
+		"submit": "Add"
+	},
+	"off": "Off"
+}
