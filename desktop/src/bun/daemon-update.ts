@@ -1,4 +1,7 @@
 import { devBuildMessage } from "./dev-build";
+import { i18n } from "./i18n";
+
+const t = i18n.getFixedT(null, "desktop");
 import type { DaemonUpdateStatus } from "../../../shared/types";
 import {
   DEFAULT_BIN_REPO,
@@ -159,8 +162,7 @@ export class DaemonUpdater {
         phase: "disabled",
         availableVersion: null,
         progress: null,
-        message:
-          "The recorder runs in Docker — update it with:\n  docker compose pull && docker compose up -d",
+        message: t("update.docker", { command: "docker compose pull && docker compose up -d" }),
       });
       return this.status;
     }
@@ -169,7 +171,7 @@ export class DaemonUpdater {
         phase: "disabled",
         availableVersion: null,
         progress: null,
-        message: "Running a daemon pinned by VLREC_DAEMON_PATH; updates are off.",
+        message: t("update.pinned", { variable: "VLREC_DAEMON_PATH" }),
       });
       return this.status;
     }
@@ -195,7 +197,7 @@ export class DaemonUpdater {
         phase: "disabled",
         availableVersion: null,
         progress: null,
-        message: `Development build (${current}); updates are off.`,
+        message: t("update.devVersion", { version: current }),
       });
       return this.status;
     }
@@ -245,8 +247,8 @@ export class DaemonUpdater {
       this.readyVersion = recommended;
       this.set({ phase: "ready", progress: null });
       void notifyOnce("daemon", recommended, {
-        title: "Recorder update ready to install",
-        body: `Recorder ${recommended} is ready. Open the app → Update to install it.`,
+        title: t("notify.daemonReady"),
+        body: t("notify.daemonReadyBody", { version: recommended }),
       });
     } catch (err) {
       this.readyPath = null;
@@ -302,8 +304,7 @@ export class DaemonUpdater {
       // where it is; forcing it down would cut a remux mid-file.
       await this.host.resetSession();
       await this.host.waitForReady(READY_TIMEOUT_MS);
-      const message =
-        "The recorder is still saving files. Try installing again in a few minutes.";
+      const message = t("update.stillSaving");
       this.set({ phase: "ready", message });
       return { ok: false, message };
     }
@@ -325,8 +326,8 @@ export class DaemonUpdater {
       recovered = await this.launch(oldPath);
     }
     const message = recovered
-      ? `Couldn't start version ${target}. Still running ${previous}.`
-      : `Couldn't start version ${target}, and the previous version didn't come back. Restart the app to recover.`;
+      ? t("update.startFailed", { target, previous })
+      : t("update.startFailedLost", { target });
     this.readyPath = null;
     this.readyVersion = null;
     this.set({ phase: "error", progress: null, message });

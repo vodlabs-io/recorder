@@ -1,4 +1,8 @@
 import type { RetentionStatus } from "../../../shared/types";
+import { formatBytes } from "../../../shared/i18n/format";
+import { i18n, locale } from "./i18n";
+
+const t = i18n.getFixedT(null, "desktop", "notify");
 
 // MARK: Cleanup notifications
 //
@@ -9,18 +13,6 @@ import type { RetentionStatus } from "../../../shared/types";
 // restart doesn't re-announce an old run.
 
 export type Notify = (title: string, body: string) => void;
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes < 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let v = bytes;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
-}
 
 export class CleanupNotifier {
   private lastRun: number | null = null;
@@ -42,15 +34,14 @@ export class CleanupNotifier {
     if (run && run.id !== this.lastRun) {
       this.lastRun = run.id;
       if (status.policy.notify && run.deleted > 0 && run.state !== "paused") {
-        const n = run.deleted;
         this.notify(
-          `Cleanup freed ${formatBytes(run.freed_bytes)}`,
-          `Deleted ${n} recording${n === 1 ? "" : "s"}. The VOD Archive's history says which and why.`,
+          t("cleanupFreed", { size: formatBytes(run.freed_bytes, locale()) }),
+          t("cleanupDeleted", { count: run.deleted }),
         );
       }
     }
     if (paused && paused !== this.pausedSince) {
-      this.notify("Cleanup paused", status.paused!.message);
+      this.notify(t("cleanupPaused"), status.paused!.message);
     }
     this.pausedSince = paused;
   }

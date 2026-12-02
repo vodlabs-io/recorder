@@ -1,5 +1,6 @@
 import { accessSync, constants } from "node:fs";
 import { dirname } from "node:path";
+import { i18n } from "./i18n";
 
 // installFolder returns the folder the app was installed into: the parent of
 // the bin folder holding the bundled bun (Contents/ on macOS).
@@ -19,5 +20,6 @@ export function installFolderWritable(execPath: string): boolean {
   }
 }
 
-export const READ_ONLY_INSTALL_MESSAGE =
-  "VodLabs Recorder can't update itself in this folder. Update it the way you installed it.";
+export function readOnlyInstallMessage(): string {
+  return i18n.t("desktop:update.readOnly");
+}

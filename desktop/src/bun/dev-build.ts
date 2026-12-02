@@ -1,3 +1,7 @@
+import { i18n } from "./i18n";
+
+const t = i18n.getFixedT(null, "desktop", "update");
+
 // devBuildInfo describes the git checkout a development build runs from, e.g.
 // "main @ 1a2b3c4, modified". A dev build runs from build/ inside the checkout,
 // so git finds it from this file's folder. Null when there is no checkout.
@@ -20,7 +24,5 @@ export function devBuildInfo(): string | null {
 
 // devBuildMessage is the Update tab line for a development build.
 export function devBuildMessage(from: string | null): string {
-  return from
-    ? `Development build from ${from}; updates are off.`
-    : "Development build; updates are off.";
+  return from ? t("devFrom", { from }) : t("dev");
 }

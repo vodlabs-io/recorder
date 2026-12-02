@@ -15,6 +15,7 @@ import type { PlatformInfo, LoginFlow, StorageCookie } from "../../../shared/typ
 import { COOKIE_PREFIX, withLoginView } from "./browser-context";
 import { enableLoginPopups } from "./login-popups";
 import { createPartitionedWindow } from "./partitioned-window";
+import { i18n } from "./i18n";
 
 // DaemonCookie is the cookie shape the daemon's platformlogin.set endpoint
 // expects (snake_case, matching internal/platformauth.Cookie's JSON tags).
@@ -302,7 +303,7 @@ export async function runPlatformLogin(
     // top of one is never painted on Windows (see partitioned-window.ts).
     const { win, view } = createPartitionedWindow(
       {
-        title: `Sign in to ${label}`,
+        title: i18n.t("desktop:signInTitle", { platform: label }),
         frame,
         url: login.url,
         sandbox: true,

@@ -1,7 +1,8 @@
 import { Updater } from "electrobun/main";
 import type { AppUpdateStatus } from "../../../shared/types";
 import { devBuildInfo, devBuildMessage } from "./dev-build";
-import { installFolderWritable, READ_ONLY_INSTALL_MESSAGE } from "./install-folder";
+import { installFolderWritable, readOnlyInstallMessage } from "./install-folder";
+import { i18n } from "./i18n";
 import { notifyOnce } from "./update-notify";
 
 // MARK: App self-update
@@ -146,7 +147,7 @@ export class AppUpdater {
         this.set({
           phase: "disabled",
           availableVersion: res.updateAvailable ? res.version : null,
-          message: READ_ONLY_INSTALL_MESSAGE,
+          message: readOnlyInstallMessage(),
           progress: null,
         });
         return this.status;
@@ -164,8 +165,8 @@ export class AppUpdater {
       await Updater.downloadUpdate();
       this.set({ phase: "ready", progress: null });
       void notifyOnce("app", res.version, {
-        title: "Update ready to install",
-        body: `VodLabs Recorder ${res.version} is ready. Open the app → Update to install it.`,
+        title: i18n.t("desktop:notify.appReady"),
+        body: i18n.t("desktop:notify.appReadyBody", { version: res.version }),
       });
       return this.status;
     } catch (err) {

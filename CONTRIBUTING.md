@@ -108,8 +108,7 @@ on it.
 
 ## Text in the app
 
-The app's text is moving into message catalogs, screen by screen, so it can be
-translated; the About screen is done. English is written by hand in
+The app's text is in message catalogs, so it can be translated. English is written by hand in
 `shared/i18n/locales/en/<namespace>.json`, one namespace per screen plus
 `common` for text several screens share, and the code refers to it by key with
 [react-i18next](https://react.i18next.com):
@@ -133,6 +132,9 @@ t("common:open")
   `Intl` (`shared/i18n/format.ts`, bound to the UI's language in
   `@/i18n/format`), not hand-built strings.
 - Diagnostics and bug-report text stay in English: maintainers read them.
+- The desktop host (tray, notifications, app menu, the status lines it sends
+  the window) has its own instance in `desktop/src/bun/i18n.ts`, reading the
+  `desktop` namespace in the OS's language.
 
 After changing a catalog, run `bun run i18n:extract` to drop keys nothing
 uses and regenerate the types that make `t()` reject unknown keys and missing

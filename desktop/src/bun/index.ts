@@ -94,6 +94,10 @@ import {
 } from "./daemon-process";
 
 import { desktopLogPath, installFileLogging } from "./log-file";
+import { i18n, locale } from "./i18n";
+import { formatPercent } from "../../../shared/i18n/format";
+
+const t = i18n.getFixedT(null, "desktop");
 
 // Before anything else logs: everything above this point lands only on stdout.
 installFileLogging();
@@ -128,6 +132,7 @@ const cleanupNotifier = new CleanupNotifier((title, body) => {
 // The events bridge it to the webview RPC and the desktop-only concerns.
 const session = new DaemonSession({
   connect,
+  reconnectingMessage: () => t("connection.reconnecting"),
   events: {
     // Push the snapshot to the webview. Report delivery so a push dropped
     // before the RPC transport is wired is re-sent on the next change (the
@@ -670,7 +675,7 @@ function daemonHost(): DaemonHost {
       // shutdown mode first so an instant disconnect can't race into the
       // reconnect banner — reset() clears it again.
       session.beginShutdown();
-      setConnection({ state: "connecting", message: "Updating the recorder…" });
+      setConnection({ state: "connecting", message: t("connection.updating") });
       await session
         .request<string>(Subjects.shutdown)
         .catch(() => {
@@ -681,7 +686,7 @@ function daemonHost(): DaemonHost {
     resetSession: () => session.reset(),
     spawn: (exePath) => {
       spawnDaemon(exePath);
-      setConnection({ state: "connecting", message: "Starting the recorder…" });
+      setConnection({ state: "connecting", message: t("connection.starting") });
     },
     waitForReady: waitForDaemonReady,
   };
@@ -726,7 +731,7 @@ async function installUpdates(): Promise<boolean> {
     setTimeout(() => {
       if (installState.phase === "installing-app") {
         quitting = false;
-        setInstall("error", "The update didn't install. Try again, or reinstall the app.");
+        setInstall("error", t("update.installFailed"));
       }
     }, APPLY_FAILSAFE_MS);
     return true;
@@ -764,7 +769,7 @@ const EXTERNAL_DAEMON_POLL_MS = 1000;
 async function waitForExternalDaemon(): Promise<void> {
   setConnection({
     state: "connecting",
-    message: "Waiting for a daemon...",
+    message: t("connection.waiting"),
   });
   console.log(
     "Dev build: not spawning a daemon. Waiting for one on " +
@@ -805,7 +810,7 @@ async function ensureConnected(): Promise<void> {
     }
     setConnection({
       state: "disconnected",
-      message: "The recorder is running but not responding.",
+      message: t("connection.notResponding"),
     });
     return;
   }
@@ -826,14 +831,13 @@ async function ensureConnected(): Promise<void> {
     if (!exe) {
       setConnection({
         state: "no-binary",
-        message:
-          "Couldn't download the recorder. Check your internet connection and try again.",
+        message: t("connection.downloadFailed"),
       });
       return;
     }
 
     const proc = spawnDaemon(exe);
-    setConnection({ state: "connecting", message: "Starting the recorder…" });
+    setConnection({ state: "connecting", message: t("connection.starting") });
     if (await waitForDaemonReady(DAEMON_SPAWN_TIMEOUT_MS, proc)) return;
     if (attempt === 1 && killedAtLaunch(proc) && discardCachedDaemon(exe)) {
       console.error(`macOS killed ${exe} at launch; discarded it, finding another daemon`);
@@ -842,7 +846,7 @@ async function ensureConnected(): Promise<void> {
     }
     setConnection({
       state: "disconnected",
-      message: "The recorder was started but did not become ready in time.",
+      message: t("connection.notReady"),
     });
     return;
   }
@@ -961,7 +965,7 @@ async function refreshAllLogins(): Promise<void> {
 async function tryDownloadDaemon(): Promise<string | null> {
   setConnection({
     state: "downloading",
-    message: "Setting up the recorder daemon… (one-time setup)",
+    message: t("connection.setup"),
   });
   try {
     const repo = process.env.VLREC_BIN_REPO ?? DEFAULT_BIN_REPO;
@@ -969,7 +973,7 @@ async function tryDownloadDaemon(): Promise<string | null> {
     return await downloadDaemon(repo, version, (pct) =>
       setConnection({
         state: "downloading",
-        message: `Downloading the recorder daemon… ${pct}%`,
+        message: t("connection.downloading", { percent: formatPercent(pct, locale()) }),
       }),
     );
   } catch (err) {
@@ -1232,14 +1236,14 @@ ApplicationMenu.setApplicationMenu([
       // A custom action (not role: "quit") so quitting routes through
       // requestQuit for a graceful daemon shutdown. Keeps the standard Cmd+Q.
       {
-        label: "Quit VodLabs Recorder",
+        label: t("menu.quit"),
         action: "quit",
         accelerator: "CmdOrCtrl+Q",
       },
     ],
   },
   {
-    label: "Edit",
+    label: t("menu.edit"),
     submenu: [
       { role: "undo" },
       { role: "redo" },
@@ -1253,7 +1257,7 @@ ApplicationMenu.setApplicationMenu([
     ],
   },
   {
-    label: "Window",
+    label: t("menu.window"),
     submenu: [
       { role: "minimize" },
       { role: "zoom" },
@@ -1410,10 +1414,10 @@ async function openRecordingsFolder(): Promise<void> {
   try {
     const config = await session.request<UserConfig>(Subjects.configGet);
     const folder = config.archive_dir || config.download_dir;
-    if (!folder) throw new Error("No download folder is set.");
-    if (!Utils.openPath(folder)) throw new Error(`${folder} isn't available.`);
+    if (!folder) throw new Error(t("notify.noFolder"));
+    if (!Utils.openPath(folder)) throw new Error(t("notify.folderUnavailable", { folder }));
   } catch (err) {
-    trayActionFailed("Couldn't open the recordings folder", err);
+    trayActionFailed(t("notify.openFolderFailed"), err);
   }
 }
 
@@ -1422,7 +1426,7 @@ async function setEncodingPaused(paused: boolean): Promise<void> {
     await session.request(paused ? Subjects.encodePause : Subjects.encodeResume);
     await refreshEncodeQueue();
   } catch (err) {
-    trayActionFailed(`Couldn't ${paused ? "pause" : "resume"} encoding`, err);
+    trayActionFailed(paused ? t("notify.pauseFailed") : t("notify.resumeFailed"), err);
   }
 }
 
