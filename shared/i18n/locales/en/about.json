@@ -1,0 +1,48 @@
+{
+	"stats": {
+		"subscribed": "Subscribed",
+		"recording": "Recording",
+		"vods": "VODs",
+		"appVersion": "App version",
+		"devVersion": "{{version}} dev",
+		"daemonVersion": "Daemon version",
+		"daemonUptime": "Daemon uptime"
+	},
+	"links": {
+		"website": "Website",
+		"docs": "Documentation",
+		"source": "Source code",
+		"privacy": "Privacy",
+		"license": "License",
+		"notices": "Third-party notices"
+	},
+	"actions": {
+		"reportBug": "Report a bug",
+		"copyDiagnostics": "Copy diagnostics",
+		"copied": "Copied",
+		"openLogs": "Open logs folder"
+	},
+	"disclaimer": "VodLabs Recorder is source-available software. It is not affiliated with, or endorsed by, any of the platforms it records from.",
+	"daemon": {
+		"loading": "Loading daemon info…",
+		"url": "Daemon URL",
+		"containerPaths": "The listed paths are inside the Docker container. Host paths are set by the volumes in your {{file}}. View logs with <cmd>{{command}}</cmd>."
+	},
+	"paths": {
+		"download": "Download folder",
+		"archive": "Archive folder",
+		"config": "Config file",
+		"streamers": "Streamers file",
+		"daemonLog": "Daemon log",
+		"sessionLog": "Session log",
+		"processingLog": "Processing log",
+		"cloudLog": "Cloud log",
+		"scraperLog": "Scraper log",
+		"desktopLog": "Desktop log",
+		"inContainer": "in container"
+	},
+	"backend": {
+		"version": "backend {{version}}",
+		"uptime": "up {{uptime}}"
+	}
+}

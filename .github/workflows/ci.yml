@@ -63,6 +63,7 @@ jobs:
       # Vite resolve electrobun/* imports from.
       - run: bunx electrobun prepare
       - run: bunx tsc --noEmit
+      - run: bun run i18n:check
       - run: bun test
       - run: bunx vite build
       - run: bun run web:build

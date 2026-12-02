@@ -106,6 +106,35 @@ built without it serves a page saying so. `scripts/docker-build.sh` builds
 the image, and `bun scripts/docker-smoke.ts <image>` runs the checks CI runs
 on it.
 
+## Text in the app
+
+The app's text is moving into message catalogs, screen by screen, so it can be
+translated; the About screen is done. English is written by hand in
+`shared/i18n/locales/en/<namespace>.json`, one namespace per screen plus
+`common` for text several screens share, and the code refers to it by key with
+[react-i18next](https://react.i18next.com):
+
+```tsx
+const { t } = useTranslation(["about", "common"])
+t("stats.devVersion", { version })     // "{{version}} dev"
+t("common:open")
+<Trans t={t} i18nKey="daemon.containerPaths"
+  values={{ command: "docker compose logs -f" }}
+  components={{ cmd: <span className="font-mono" /> }} />
+```
+
+- Write whole sentences with `{{variables}}`, never pieces joined in code, so a
+  translation can reorder them. Markup inside a sentence goes through `<Trans>`.
+- Commands, file names and product names are variables, not catalog text.
+- Counts use plural keys (`files_one`, `files_other`) and
+  `t("files", { count })`; numbers, sizes, dates and durations go through
+  `Intl` (`shared/i18n/format.ts`), not hand-built strings.
+- Diagnostics and bug-report text stay in English: maintainers read them.
+
+After changing a catalog, run `bun run i18n:extract` to drop keys nothing
+uses and regenerate the types that make `t()` reject unknown keys and missing
+variables. `bun run i18n:lint` lists the text not yet in a catalog.
+
 ## Before you open a pull request
 
 Run the checks CI runs:
@@ -114,6 +143,7 @@ Run the checks CI runs:
 go vet ./... && go test ./...
 bun test
 bunx tsc --noEmit
+bun run i18n:check
 ```
 
 Some tests exercise the network rules in `internal/cloud`; none need a live

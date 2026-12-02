@@ -3,6 +3,7 @@
 // (The desktop entry's disable-react-perf-track shim is a WKWebView-specific
 // workaround and isn't needed in a real browser.)
 import "./install-daemon-client";
+import "@/i18n";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@/index.css";

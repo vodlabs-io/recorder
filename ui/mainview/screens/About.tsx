@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react"
+import { Trans, useTranslation } from "react-i18next"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -16,24 +17,12 @@ import { refreshErrorReports } from "@/lib/error-reports"
 import { PollingIntervals } from "@/components/polling-intervals"
 import { appStore } from "@/state/app-state"
 import { getDaemonClient, type DaemonInfo } from "@/lib/daemon"
+import { formatDuration } from "@shared/i18n/format"
 
 // uptimeTickMs is how often the uptime figure is recomputed. It is rendered no
 // finer than minutes, so a slow tick keeps it honest without re-rendering the
 // screen every second.
 const uptimeTickMs = 30_000
-
-// formatUptime renders seconds as the two coarsest units that matter, so a
-// daemon up for weeks doesn't print a minute count nobody reads.
-function formatUptime(totalSec: number): string {
-  const s = Math.max(0, Math.floor(totalSec))
-  const d = Math.floor(s / 86400)
-  const h = Math.floor(s / 3600) % 24
-  const m = Math.floor(s / 60) % 60
-  if (d > 0) return `${d}d ${h}h`
-  if (h > 0) return `${h}h ${m}m`
-  if (m > 0) return `${m}m`
-  return `${s}s`
-}
 
 // Stat is one cell of the summary card. Nothing wraps: the card is a single
 // fixed-height row that grows sideways as cells are added.
@@ -57,6 +46,7 @@ function PathRow({
   // container's filesystem, so there's nothing the host can open.
   openable?: boolean
 }) {
+  const { t } = useTranslation(["about", "common"])
   if (!path) return null
   // Hosts without a file manager to reveal paths in (the Web UI)
   // show the bare path; "in container" keeps its badge either way.
@@ -67,7 +57,7 @@ function PathRow({
       <span className="wrap-break-word font-mono text-xs">{path}</span>
       {!openable ? (
         <Badge variant="outline" className="font-normal text-muted-foreground">
-          in container
+          {t("paths.inContainer")}
         </Badge>
       ) : canOpen ? (
         <Button
@@ -78,7 +68,7 @@ function PathRow({
           onClick={() => getDaemonClient().openPath(path)}
         >
           <FolderOpen className="h-4 w-4" />
-          <span>Open</span>
+          <span>{t("common:open")}</span>
         </Button>
       ) : (
         <span />
@@ -111,11 +101,13 @@ function logFolderOf(logPath: string): string {
 
 
 export function About() {
+  const { t, i18n } = useTranslation(["about", "common"])
   const connection = appStore((s) => s.connection)
   const connected = connection.state === "connected"
   const daemon = appStore((s) => s.daemon)
   const appVersion = appStore((s) => s.updateState.app.currentVersion)
-  // A development build also names the checkout it runs from.
+  // A development build also names the checkout it runs from. Like the rest of
+  // the diagnostics and the bug form, it stays in English for maintainers.
   const appBuild = appStore((s) => s.updateState.app.build)
   const appDetails = appBuild ? `${appVersion} (dev build from ${appBuild})` : appVersion
 
@@ -183,10 +175,10 @@ export function About() {
 
   const logFolder = logFolderOf(info?.daemon_log_file_path ?? "")
 
-  const uptime =
-    connected && daemon.startTime !== null
-      ? formatUptime(Math.floor(now / 1000) - daemon.startTime)
-      : "—"
+  const uptimeSec =
+    connected && daemon.startTime !== null ? Math.floor(now / 1000) - daemon.startTime : null
+  const language = i18n.resolvedLanguage ?? "en"
+  const uptime = uptimeSec === null ? "—" : formatDuration(uptimeSec, language)
 
   // Everything a maintainer asks for after "what happened", in one paste. It
   // is built from what is already on this screen, so a user can read it before
@@ -199,7 +191,7 @@ export function About() {
       `Service:  ${info?.cloud_api_url ?? "—"}`,
       `Reachable: ${daemon.service ? (daemon.service.reachable ? "yes" : `no, since ${daemon.service.since}`) : "—"}`,
       `Streamers: ${daemon.subscriptionCount}, recording ${daemon.workerCount}`,
-      `Uptime:   ${uptime}`,
+      `Uptime:   ${uptimeSec === null ? "—" : formatDuration(uptimeSec, "en")}`,
       `Logs:     ${info?.daemon_log_file_path ?? "—"}`,
     ]
     try {
@@ -226,50 +218,53 @@ export function About() {
             {/* One row, however many cells: the card keeps its height and
                 scrolls sideways rather than clipping on a narrow window. */}
             <div className="flex gap-6 overflow-x-auto">
-              <Stat label="Subscribed" value={daemon.subscriptionCount} />
-              <Stat label="Recording" value={daemon.workerCount} />
-              <Stat label="VODs" value={vodTotal ?? "—"} />
+              <Stat label={t("stats.subscribed")} value={daemon.subscriptionCount} />
+              <Stat label={t("stats.recording")} value={daemon.workerCount} />
+              <Stat label={t("stats.vods")} value={vodTotal ?? "—"} />
               {/* The Web UI has no build of its own to report. */}
               {appVersion && (
-                <Stat label="App version" value={appBuild ? `${appVersion} dev` : appVersion} />
+                <Stat
+                  label={t("stats.appVersion")}
+                  value={appBuild ? t("stats.devVersion", { version: appVersion }) : appVersion}
+                />
               )}
               <Stat
-                label="Daemon version"
+                label={t("stats.daemonVersion")}
                 value={info?.version || daemon.version || "—"}
               />
-              <Stat label="Daemon uptime" value={uptime} />
+              <Stat label={t("stats.daemonUptime")} value={uptime} />
             </div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-              <LinkOut href="https://vodlabs.io">Website</LinkOut>
-              <LinkOut href="https://vodlabs.io/docs">Documentation</LinkOut>
-              <LinkOut href="https://github.com/vodlabs-io/recorder">Source code</LinkOut>
-              <LinkOut href="https://vodlabs.io/privacy">Privacy</LinkOut>
+              <LinkOut href="https://vodlabs.io">{t("links.website")}</LinkOut>
+              <LinkOut href="https://vodlabs.io/docs">{t("links.docs")}</LinkOut>
+              <LinkOut href="https://github.com/vodlabs-io/recorder">{t("links.source")}</LinkOut>
+              <LinkOut href="https://vodlabs.io/privacy">{t("links.privacy")}</LinkOut>
               <LinkOut href="https://github.com/vodlabs-io/recorder/blob/main/LICENSE">
-                License
+                {t("links.license")}
               </LinkOut>
               <LinkOut href="https://github.com/vodlabs-io/recorder/blob/main/THIRD_PARTY_NOTICES.md">
-                Third-party notices
+                {t("links.notices")}
               </LinkOut>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={() => setBugOpen(true)}>
                 <Bug className="mr-1 h-3 w-3" />
-                Report a bug
+                {t("actions.reportBug")}
               </Button>
               <Button size="sm" variant="outline" onClick={copyDiagnostics}>
                 {copied ? (
                   <>
                     <Check className="mr-1 h-3 w-3" />
-                    Copied
+                    {t("actions.copied")}
                   </>
                 ) : (
                   <>
                     <ClipboardCopy className="mr-1 h-3 w-3" />
-                    Copy diagnostics
+                    {t("actions.copyDiagnostics")}
                   </>
                 )}
               </Button>
@@ -280,14 +275,11 @@ export function About() {
                   onClick={() => getDaemonClient().openPath(logFolder)}
                 >
                   <FolderOpen className="mr-1 h-3 w-3" />
-                  Open logs folder
+                  {t("actions.openLogs")}
                 </Button>
               )}
             </div>
-            <p className="text-xs text-muted-foreground">
-              VodLabs Recorder is source-available software. It is not affiliated
-              with, or endorsed by, any of the platforms it records from.
-            </p>
+            <p className="text-xs text-muted-foreground">{t("disclaimer")}</p>
           </CardContent>
         </Card>
         <Card>
@@ -299,7 +291,7 @@ export function About() {
           <CardContent>
             {!info ? (
               <p className="text-sm text-muted-foreground">
-                {connected ? "Loading daemon info…" : "Daemon not connected."}
+                {connected ? t("daemon.loading") : t("common:daemonNotConnected")}
                 {error ? ` ${error}` : ""}
               </p>
             ) : (
@@ -307,30 +299,30 @@ export function About() {
                 <div className="space-y-2">
                   <div className="grid grid-cols-[110px_1fr_auto] items-center gap-x-4">
                     <span className="text-right text-sm text-muted-foreground">
-                      Daemon URL
+                      {t("daemon.url")}
                     </span>
                     <span className="font-mono text-xs">{info.nats_url}</span>
                     <span />
                   </div>
 
                   <PathRow
-                    label="Download folder"
+                    label={t("paths.download")}
                     path={info.download_dir}
                     openable={!info.container}
                   />
                   {/* Empty when archiving is off, which PathRow renders as nothing. */}
                   <PathRow
-                    label="Archive folder"
+                    label={t("paths.archive")}
                     path={info.archive_dir}
                     openable={!info.container}
                   />
                   <PathRow
-                    label="Config file"
+                    label={t("paths.config")}
                     path={info.config_file_path}
                     openable={!info.container}
                   />
                   <PathRow
-                    label="Streamers file"
+                    label={t("paths.streamers")}
                     path={info.streamers_file_path}
                     openable={!info.container}
                   />
@@ -339,39 +331,39 @@ export function About() {
                   {!info.container && (
                     <>
                       <PathRow
-                        label="Daemon log"
+                        label={t("paths.daemonLog")}
                         path={info.daemon_log_file_path}
                       />
                       <PathRow
-                        label="Session log"
+                        label={t("paths.sessionLog")}
                         path={info.session_log_file_path}
                       />
                       <PathRow
-                        label="Processing log"
+                        label={t("paths.processingLog")}
                         path={info.processing_log_file_path}
                       />
                       <PathRow
-                        label="Cloud log"
+                        label={t("paths.cloudLog")}
                         path={info.cloud_log_file_path}
                       />
                       <PathRow
-                        label="Scraper log"
+                        label={t("paths.scraperLog")}
                         path={info.scraper_log_file_path}
                       />
                     </>
                   )}
                   {/* The app's own log, written wherever the app runs — including
                       alongside a containerized daemon. */}
-                  <PathRow label="Desktop log" path={desktopLog} />
+                  <PathRow label={t("paths.desktopLog")} path={desktopLog} />
                   {info.container && (
-
                     <p className="pt-1 text-xs text-muted-foreground">
-                      The listed paths are inside the Docker container.
-                      Host paths are set by the volumes in your compose.yaml. View logs with{" "}
-                      <span className="font-mono">docker compose logs -f</span>.
+                      <Trans
+                        t={t}
+                        i18nKey="daemon.containerPaths"
+                        values={{ file: "compose.yaml", command: "docker compose logs -f" }}
+                        components={{ cmd: <span className="font-mono" /> }}
+                      />
                     </p>
-
-
                   )}
                 </div>
               </div>
@@ -381,11 +373,13 @@ export function About() {
         {connected &&
           (daemon.serverVersion || daemon.serverStartedAt !== null) && (
             <p className="self-end text-xs text-muted-foreground">
-              {daemon.serverVersion && <>backend {daemon.serverVersion}</>}
+              {daemon.serverVersion && t("backend.version", { version: daemon.serverVersion })}
               {daemon.serverStartedAt !== null && (
                 <>
                   {daemon.serverVersion && " · "}
-                  up {formatUptime(Math.floor(now / 1000) - daemon.serverStartedAt)}
+                  {t("backend.uptime", {
+                    uptime: formatDuration(Math.floor(now / 1000) - daemon.serverStartedAt, language),
+                  })}
                 </>
               )}
             </p>
