@@ -45,6 +45,14 @@ func (j *job) processGroupJob(ctx context.Context, logger *slog.Logger, s *Servi
 	case outExists:
 		logger.Warn("Resuming group from existing output", "output", j.groupOutput)
 	default:
+		queued, err := s.fileMoveQueued(ctx, j.vod.SessionID, j.groupOutput)
+		if err != nil {
+			return err
+		}
+		if queued {
+			logger.Info("Group already produced and queued for move", "output", j.groupOutput)
+			return nil
+		}
 		return fmt.Errorf("group %s: inputs missing and no output present", j.groupOutput)
 	}
 
@@ -183,6 +191,11 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		}
 		defer os.Remove(mp4)
 		listed = append(listed, mp4)
+	}
+
+	if len(listed) == 0 {
+		return fmt.Errorf("group %s: none of its %d parts has a playlist; its parts are kept",
+			filepath.Base(outPath), len(inputs))
 	}
 
 	var sb strings.Builder

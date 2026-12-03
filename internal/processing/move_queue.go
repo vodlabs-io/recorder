@@ -101,15 +101,12 @@ func (s *Service) enqueueFileMove(ctx context.Context, j *job, fileName string) 
 		return nil // the user cancelled this session's moves
 	}
 
-	var existing int
-	err := s.db.QueryRowContext(ctx,
-		`SELECT 1 FROM move_jobs WHERE session_id = ? AND kind = 'file' AND file_name = ? LIMIT 1`,
-		j.vod.SessionID, fileName).Scan(&existing)
-	if err == nil {
-		return nil // already queued
+	queued, err := s.fileMoveQueued(ctx, j.vod.SessionID, fileName)
+	if err != nil {
+		return err
 	}
-	if err != sql.ErrNoRows {
-		return fmt.Errorf("check existing move: %w", err)
+	if queued {
+		return nil
 	}
 
 	if _, err := s.db.ExecContext(ctx,
@@ -125,6 +122,22 @@ func (s *Service) enqueueFileMove(ctx context.Context, j *job, fileName string) 
 	s.store.SetMoveState(ctx, j.strKey(), j.vod.SessionID, true, false)
 	s.signalMove()
 	return nil
+}
+
+// fileMoveQueued reports whether a session's file has a move row, pending or
+// done.
+func (s *Service) fileMoveQueued(ctx context.Context, sessionID, fileName string) (bool, error) {
+	var existing int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT 1 FROM move_jobs WHERE session_id = ? AND kind = 'file' AND file_name = ? LIMIT 1`,
+		sessionID, fileName).Scan(&existing)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check existing move: %w", err)
+	}
+	return true, nil
 }
 
 // archivingDisabled reports whether archiving is switched off for this
