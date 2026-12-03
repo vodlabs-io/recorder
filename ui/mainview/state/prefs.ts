@@ -27,6 +27,7 @@ export const DEFAULT_PREFS: Partial<Preferences> = {
     dashboard_page_size: DEFAULT_PAGE_SIZE,
     welcome_seen: false,
     player: 'app',
+    hevc_hint_seen: false,
 }
 
 export const createPreferenceSlice = (set: any, get: any): PreferenceSlice => ({

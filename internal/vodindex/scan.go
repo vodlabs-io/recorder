@@ -49,6 +49,9 @@ type File struct {
 	End         time.Time `json:"end,omitzero"`
 	DurationSec float64   `json:"duration_sec,omitempty"`
 	HasThumb    bool      `json:"has_thumb"`
+	// VideoCodec is the file's video codec as vod.json names it ("h264",
+	// "hevc"), empty when unknown.
+	VideoCodec string `json:"video_codec,omitempty"`
 	// Missing marks a file vod.json names that is not on disk. Its bytes are
 	// left out of the VOD's total.
 	Missing bool `json:"missing,omitempty"`
@@ -558,6 +561,7 @@ func buildSession(root, dir string, c dirContents) VOD {
 					End:         mf.End,
 					DurationSec: mf.DurationSec,
 					HasThumb:    thumb(mf.Name),
+					VideoCodec:  mf.VideoCodec,
 				}
 				if df, ok := onDisk[mf.Name]; ok {
 					if df.bytes > 0 {
