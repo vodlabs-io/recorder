@@ -301,6 +301,7 @@ export class ShowcaseDaemonClient implements DaemonClient {
   mediaUrl = (dir: string, file: string) => this.mediaRoute("media", dir, file)
   previewTrackUrl = (dir: string, file: string) => this.mediaRoute("thumbs.vtt", dir, file)
   recordingStreamUrls = () => null
+  downloadMediaUrl = () => ""
   prepareMedia = () => Promise.resolve(!!this.media)
 
   private mediaRoute(route: string, dir: string, file: string): string {

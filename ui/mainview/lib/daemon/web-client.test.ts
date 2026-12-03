@@ -26,6 +26,7 @@ describe("media URLs", () => {
     expect(u.media("/r", "vod.mp4", true)).toBe(
       "https://home.example/recorder/api/vods/file?dir=%2Fr&file=vod.mp4&download=1",
     )
+    expect(u.download(12, 0)).toBe("https://home.example/recorder/api/downloads/file?id=12&file=0")
   })
 })
 

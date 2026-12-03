@@ -310,6 +310,10 @@ export interface DaemonClient extends RetentionMethods, SharingMethods, Download
   // previews on the stream's timeline. The playlist is 404 when a file can't
   // be streamed that way (WebM). null until prepareMedia resolves true.
   recordingStreamUrls(dir: string, start: string): RecordingStreamUrls | null;
+  // URL that plays file (its index) of a Download while it downloads: the
+  // daemon fetches what is played first, and a read waits for what hasn't
+  // come yet. "" until prepareMedia resolves true.
+  downloadMediaUrl(id: number, file: number): string;
 
   // Ends this browser's Web UI session and goes to the sign-in page. Only
   // meaningful when capabilities.webSession.

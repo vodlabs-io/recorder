@@ -22,6 +22,7 @@ import {
 } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
 import { formatBytes, formatSpeed } from "@/lib/utils"
+import { canPlayDownloads, playDownload } from "@/lib/play-vod"
 import {
   downloadLabel,
   looksLikeLink,
@@ -37,6 +38,7 @@ import {
   Download,
   FolderOpen,
   Loader2,
+  MonitorPlay,
   Pause,
   Play,
   RotateCcw,
@@ -225,6 +227,7 @@ export default function Downloads() {
   const rates = rateOptions(rate)
   const firstQueued = (downloads ?? []).find((d) => d.status === "queued")?.id
   const canOpen = client.capabilities.openPath
+  const canWatch = canPlayDownloads()
 
   return (
     <>
@@ -352,6 +355,17 @@ export default function Downloads() {
                             onClick={() => void act(d.id, () => client.reorderDownload(d.id, "top"))}
                           >
                             <ChevronsUp className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {d.status === "downloading" && canWatch && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6"
+                            title="Watch while it downloads"
+                            onClick={() => playDownload(d.id, `${platformDisplayName(d.platform)} / ${who}`, what || undefined)}
+                          >
+                            <MonitorPlay className="h-4 w-4" />
                           </Button>
                         )}
                         {(d.status === "downloading" || d.status === "queued" || d.status === "waiting") && (

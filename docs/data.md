@@ -258,6 +258,11 @@ service answers with the VOD's description and short-lived permissions to
 fetch those pieces from the download cache. The cache sees your IP address
 and a permission that names your account and the file.
 
+You can watch a download in the app while it downloads. Your recorder then
+fetches the part being played first, and the rest in order from there; it
+asks for nothing beyond what the download would fetch anyway.
+([play.go](../internal/download/play.go))
+
 Your recorder checks each piece against its hash as it arrives, then hashes
 each whole file itself, so it never relies on the sharer's word for what it
 got. It then puts the VOD in your VOD Archive. The VOD's `vod.json` notes that
