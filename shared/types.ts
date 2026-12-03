@@ -607,6 +607,8 @@ export type VODFile = {
   end?: string;
   duration_sec?: number;
   has_thumb: boolean;
+  // The video codec vod.json names ("h264", "hevc"); absent when unknown.
+  video_codec?: string;
   // Named in vod.json but gone from disk; left out of the VOD's size.
   missing?: boolean;
 };
