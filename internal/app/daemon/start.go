@@ -260,6 +260,7 @@ func (a *App) start(ctx context.Context) (err error) {
 
 	// The account link and Sharing, after the API so their endpoints answer.
 	a.startSharing(ctx)
+	a.startDownloads(ctx)
 
 	return nil
 }

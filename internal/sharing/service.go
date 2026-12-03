@@ -2,6 +2,7 @@ package sharing
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -21,9 +22,13 @@ import (
 	"github.com/vodlabs-io/recorder/internal/vodindex"
 )
 
-// Cloud is what Sharing needs of the cloud client: signed requests.
+// Cloud is what Sharing needs of the cloud client: signed requests, and the
+// cloud connection upload jobs arrive on (upload.go).
 type Cloud interface {
 	DoSigned(ctx context.Context, method, endpoint, contentType string, body []byte, out any) error
+	Serve(subject string, handle func(cloud.Inbound), ready func(conn uint64)) (stop func())
+	Publish(subject string, data []byte) error
+	ClientID() string
 }
 
 // Account says whether this Recorder is linked to an account.
@@ -87,6 +92,13 @@ type Service struct {
 	calls    []time.Time // share calls in the last hour
 	backoff  time.Time   // no calls before this, after a 429
 	poke     chan struct{}
+
+	// Uploads to the share cache (upload.go).
+	up         uploads
+	upLimit    *Limiter
+	upSlots    chan struct{} // a value per piece going up
+	transfer   *http.Client
+	uploadPoke chan struct{}
 }
 
 // New loads Sharing's settings and index from opts.Dir.
@@ -104,11 +116,15 @@ func New(c Cloud, account Account, vods VODSource, opts Options) (*Service, erro
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Service{cloud: c, account: account, vods: vods, opts: opts, log: log, now: time.Now,
-		settings: settings, st: st, poke: make(chan struct{}, 1)}, nil
+		settings: settings, st: st, poke: make(chan struct{}, 1),
+		upLimit: NewLimiter(settings.uploadRate()), upSlots: make(chan struct{}, uploadSlots), transfer: TransferClient(),
+		uploadPoke: make(chan struct{}, 1)}, nil
 }
 
-// Run passes every few minutes, and on Poke, until ctx ends.
+// Run passes every few minutes, and on Poke, until ctx ends. Uploads to the
+// share cache run beside the passes.
 func (s *Service) Run(ctx context.Context) {
+	go s.runUploads(ctx)
 	t := time.NewTimer(30 * time.Second) // let the archive's first scan finish
 	defer t.Stop()
 	for {
@@ -121,6 +137,8 @@ func (s *Service) Run(ctx context.Context) {
 		if err := s.Pass(ctx); err != nil && ctx.Err() == nil {
 			s.log.Warn("Sharing pass failed", "error", err)
 		}
+		// What the backend holds may have changed.
+		s.pokeUploads()
 		t.Reset(passEvery)
 	}
 }
@@ -376,6 +394,24 @@ func (s *Service) cachedFile(path string) (fileEntry, bool) {
 		return fileEntry{}, false
 	}
 	return fe, true
+}
+
+// Seed keeps the hashes of a file whose bytes were checked against them, as a
+// finished Download's are, so Sharing doesn't read the file again.
+func (s *Service) Seed(path string, h FileHash) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Size() != h.Size || h.PieceSize != PieceSize(h.Size) || !ValidHash(h.SHA256) ||
+		int64(len(h.Pieces)) != PieceCount(h.Size, h.PieceSize)*sha256.Size || !ValidHash(h.BTRoot) {
+		return fmt.Errorf("%w: hashes that don't fit %s", ErrInvalid, filepath.Base(path))
+	}
+	if _, err := s.storeHash(path, h); err != nil {
+		return err
+	}
+	s.Poke()
+	return nil
 }
 
 func (s *Service) storeHash(path string, h FileHash) (fileEntry, error) {
@@ -649,7 +685,7 @@ func (s *Service) call(ctx context.Context, req syncRequest) (syncResponse, erro
 	if err != nil {
 		return resp, err
 	}
-	if err := s.spend(); err != nil {
+	if err := s.spend(ctx); err != nil {
 		return resp, err
 	}
 	err = s.cloud.DoSigned(ctx, http.MethodPost, endpointSync, "application/json", body, &resp)
@@ -674,11 +710,16 @@ func (s *Service) call(ctx context.Context, req syncRequest) (syncResponse, erro
 // down; the pass stops and the next one carries on.
 var errRateLimited = errors.New("sharing: too many calls for now")
 
-func (s *Service) spend() error {
+// callGap spaces share calls out, so a burst (the manifests of a VOD of many
+// files) stays under the backend's per-second limit.
+var callGap = 200 * time.Millisecond
+
+// spend takes a call from the hourly budget, and waits for its turn.
+func (s *Service) spend(ctx context.Context) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := s.now()
 	if now.Before(s.backoff) {
+		s.mu.Unlock()
 		return errRateLimited
 	}
 	cut := 0
@@ -687,9 +728,24 @@ func (s *Service) spend() error {
 	}
 	s.calls = s.calls[cut:]
 	if len(s.calls) >= callsPerHour {
+		s.mu.Unlock()
 		return errRateLimited
 	}
-	s.calls = append(s.calls, now)
+	at := now
+	if n := len(s.calls); n > 0 && s.calls[n-1].Add(callGap).After(at) {
+		at = s.calls[n-1].Add(callGap)
+	}
+	s.calls = append(s.calls, at)
+	s.mu.Unlock()
+	if wait := at.Sub(now); wait > 0 {
+		t := time.NewTimer(wait)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
 	return nil
 }
 
@@ -730,7 +786,7 @@ func (s *Service) loadRules(ctx context.Context) (Rules, error) {
 		return r, nil
 	}
 	s.mu.Unlock()
-	if err := s.spend(); err != nil {
+	if err := s.spend(ctx); err != nil {
 		return Rules{}, err
 	}
 	var r Rules
@@ -828,7 +884,7 @@ func (s *Service) upload(ctx context.Context, c candidate, need string, rules Ru
 		}
 		body, _ := json.Marshal(manifestBody{Size: fe.Size, PieceSize: fe.PieceSize,
 			Pieces: base64.StdEncoding.EncodeToString(pieces), BTRoot: fe.BTRoot})
-		if err := s.spend(); err != nil {
+		if err := s.spend(ctx); err != nil {
 			return err
 		}
 		return s.classify(s.cloud.DoSigned(ctx, http.MethodPut, endpointManifests+sha, "application/json", body, nil))
@@ -874,7 +930,7 @@ func (s *Service) putImage(ctx context.Context, id, kind, path string, q url.Val
 	if len(q) > 0 {
 		endpoint += "?" + q.Encode()
 	}
-	if err := s.spend(); err != nil {
+	if err := s.spend(ctx); err != nil {
 		return err
 	}
 	return s.classify(s.cloud.DoSigned(ctx, http.MethodPut, endpoint, "image/jpeg", data, nil))

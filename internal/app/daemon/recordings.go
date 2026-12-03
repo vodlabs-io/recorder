@@ -327,6 +327,8 @@ func (a *App) vodActiveWork(ctx context.Context) []vodindex.ActiveWork {
 	for _, dir := range a.erasingDirs() {
 		work = append(work, vodindex.ActiveWork{BaseOutDir: dir, State: vodindex.StateRecording})
 	}
+	// So is a downloaded VOD still being copied into the Archive folder.
+	work = append(work, a.downloadWork()...)
 	return work
 }
 

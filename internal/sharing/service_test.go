@@ -39,7 +39,44 @@ type fakeBackend struct {
 	calls      []string
 	offCalls   int
 	forbid     string // answer every call 403 with this code
+	// The cloud connection upload jobs arrive on (upload.go).
+	serving   int // Serve calls not stopped
+	handle    func(cloud.Inbound)
+	ready     func(uint64)
+	published []outbound
+	offline   bool // Publish fails
 }
+
+func (b *fakeBackend) Serve(subject string, handle func(cloud.Inbound), ready func(uint64)) func() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if subject != workSubject {
+		panic("served " + subject)
+	}
+	b.serving++
+	b.handle, b.ready = handle, ready
+	var stopped bool
+	return func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if !stopped {
+			stopped = true
+			b.serving--
+		}
+	}
+}
+
+func (b *fakeBackend) Publish(subject string, data []byte) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.offline {
+		return cloud.ErrNotConnected
+	}
+	b.published = append(b.published, outbound{subject, data})
+	return nil
+}
+
+func (b *fakeBackend) ClientID() string { return "REC1" }
 
 func newFakeBackend() *fakeBackend {
 	return &fakeBackend{held: map[string]int64{}, manifests: map[string]manifestBody{},
@@ -554,4 +591,57 @@ func TestExclusionsAreSeparateRules(t *testing.T) {
 	if err := s.Exclude(Exclusion{Kind: ExcludeStreamer, Platform: "twitch"}); err == nil {
 		t.Fatal("a streamer exclusion without a username")
 	}
+}
+
+func TestSeedKeepsADownloadsHashes(t *testing.T) {
+	b, a := newFakeBackend(), &archive{t: t, root: t.TempDir()}
+	dir := a.add(vodSpec{platform: "twitch", username: "one", session: "s1", start: t0, access: "signed_out",
+		sizes: []int{5000}})
+	s := newTestService(t, b, a, linked(true))
+	path := filepath.Join(dir, "vod.mp4")
+	h, err := HashFile(context.Background(), path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short := h
+	short.Size--
+	if err := s.Seed(path, short); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Seed took hashes of another size: %v", err)
+	}
+	if err := s.Seed(path, h); err != nil {
+		t.Fatal(err)
+	}
+	fe, ok := s.cachedFile(path)
+	if !ok || fe.SHA256 != h.SHA256 || fe.BTRoot != h.BTRoot {
+		t.Fatalf("cached %+v, %v", fe, ok)
+	}
+}
+
+// A burst of share calls goes out callGap apart, and a cancelled wait
+// gives up.
+func TestSpendSpacesCalls(t *testing.T) {
+	defer func(g time.Duration) { callGap = g }(callGap)
+	callGap = 50 * time.Millisecond
+	s := &Service{now: time.Now}
+	ctx := context.Background()
+	start := time.Now()
+	for range 4 {
+		if err := s.spend(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took := time.Since(start); took < 3*callGap {
+		t.Errorf("4 calls took %v, want at least %v", took, 3*callGap)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := s.spend(cancelled); !errors.Is(err, context.Canceled) {
+		t.Errorf("spend with a cancelled context = %v", err)
+	}
+}
+
+func TestMain(m *testing.M) {
+	// Calls needn't be spaced out against a fake backend.
+	callGap = time.Millisecond
+	os.Exit(m.Run())
 }

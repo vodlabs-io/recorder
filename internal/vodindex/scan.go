@@ -78,7 +78,12 @@ type VOD struct {
 	// the move is simply running.
 	Reason       string `json:"reason,omitempty"`
 	FromManifest bool   `json:"from_manifest"`
-	Files        []File `json:"files"`
+	// Imported is when a Download brought the VOD in, from its vod.json's
+	// origin; zero for a VOD recorded here. SharedVOD is the Shared VOD it
+	// came from.
+	Imported  time.Time `json:"imported,omitzero"`
+	SharedVOD string    `json:"shared_vod,omitempty"`
+	Files     []File    `json:"files"`
 	// Titles are the stream titles the platform reported while the session was
 	// recording, oldest first — a long broadcast is usually retitled more than
 	// once. Empty for a session whose folder has no metadata sidecar, and for
@@ -536,8 +541,11 @@ func buildSession(root, dir string, c dirContents) VOD {
 	}
 
 	if hasManifest {
-		if m, err := recording.ReadManifest(dir); err == nil {
+		if m, origin, err := readManifest(dir); err == nil {
 			s.FromManifest = true
+			if origin.Kind == OriginDownload {
+				s.Imported, s.SharedVOD = origin.ImportedAt, origin.SharedVOD
+			}
 			s.Platform = m.Platform
 			s.Username = m.Username
 			s.SessionID = m.SessionID

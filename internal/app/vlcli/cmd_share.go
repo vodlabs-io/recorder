@@ -244,7 +244,15 @@ func printShareSummary(res *vlapi.ShareStatus) {
 	if len(res.Exclusions) > 0 {
 		fmt.Printf("Excluded: %s\n", describeExclusions(res.Exclusions))
 	}
+	if up := res.Uploads; up.UploadedToday > 0 || up.Active > 0 {
+		fmt.Printf("Sent for downloads today: %s", humanBytes(uint64(up.UploadedToday)))
+		if up.Active > 0 {
+			fmt.Printf(" (sending %d pieces now)", up.Active)
+		}
+		fmt.Println()
+	}
 	fmt.Printf("Hashing speed: up to %s/s\n", humanBytes(uint64(res.HashRate)))
+	fmt.Printf("Upload speed for downloads: up to %s/s\n", humanBytes(uint64(res.Uploads.Rate)))
 }
 
 // reasonText says why a VOD is not shared, in words.

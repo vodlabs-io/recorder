@@ -143,6 +143,12 @@ export type AppRPCType = {
         params: { subject: string; payload: unknown };
         response: unknown;
       };
+      // The Download queue: a daemon proxy limited to the download.*
+      // subjects (see DOWNLOAD_SUBJECTS).
+      downloadRequest: {
+        params: { subject: string; payload: unknown };
+        response: unknown;
+      };
       cancelMoves: {
         params: { platform?: string; username?: string };
         response: VODCancelMovesResponse;

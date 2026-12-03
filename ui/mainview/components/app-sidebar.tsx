@@ -52,13 +52,18 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const client = getDaemonClient();
   // Settings › Sharing shows only where sign-in does (see SHARING_OPEN).
   const sharingVisible = useSharingVisible();
+  // Downloads shows with sharing, and stays while anything is still queued
+  // so a download started before sharing closed can be seen through.
+  const downloadsPending = appStore((s) => s.downloads.pending);
+  const downloadsURL = sidebarItems.navDownloads.url;
+  const downloadsVisible = sharingVisible || downloadsPending > 0;
 
   return (
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarContent>
         <SidebarGroup>
           <SidebarMenu>
-            {sidebarItems.navMain.map((item) => (
+            {sidebarItems.navMain.filter((item) => downloadsVisible || item.url !== downloadsURL).map((item) => (
               <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton
                     className="cursor-default"
@@ -78,6 +83,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     // invisible; pin the foreground in both states.
                     <SidebarMenuBadge className="bg-primary text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-active/menu-button:text-primary-foreground">
                       {encodePending}
+                    </SidebarMenuBadge>
+                  )}
+                  {item.url === downloadsURL && downloadsPending > 0 && (
+                    <SidebarMenuBadge className="bg-primary text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-active/menu-button:text-primary-foreground">
+                      {downloadsPending}
                     </SidebarMenuBadge>
                   )}
               </SidebarMenuItem>

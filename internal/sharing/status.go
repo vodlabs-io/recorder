@@ -70,6 +70,9 @@ type Status struct {
 	Preparing   hashProgress `json:"preparing"`
 	Exclusions  []Exclusion  `json:"exclusions"`
 	HashRate    int64        `json:"hash_rate"`
+	// Uploads are pieces this Recorder put in the share cache for people
+	// downloading what it shares.
+	Uploads UploadStatus `json:"uploads"`
 }
 
 // Status reports where Sharing stands, and with vods every VOD the last pass
@@ -88,7 +91,10 @@ func (s *Service) Status(vods bool) (Status, []VODShare) {
 		Preparing:   s.hashing,
 		Exclusions:  append([]Exclusion{}, s.settings.Exclusions...),
 		HashRate:    s.settings.hashRate(),
+		Uploads:     s.up.status,
 	}
+	st.Uploads.Rate = s.settings.uploadRate()
+	st.Uploads.UploadedToday = s.uploadedTodayLocked()
 	for _, v := range s.report {
 		st.Counts[v.State]++
 	}

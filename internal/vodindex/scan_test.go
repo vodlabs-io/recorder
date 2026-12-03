@@ -2,6 +2,7 @@ package vodindex
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -634,5 +635,46 @@ func TestScanMarksFlatLayouts(t *testing.T) {
 				t.Fatalf("%s not marked legacy", sidecar)
 			}
 		})
+	}
+}
+
+func TestScanCarriesTheDownloadOrigin(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "twitch", "kai", "2024-03-09_18-30-00")
+	writeFile(t, filepath.Join(dir, "vod.mp4"), 2048)
+	start := time.Date(2024, 3, 9, 18, 30, 0, 0, time.UTC)
+	imported := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	m := struct {
+		recording.Manifest
+		Origin Origin `json:"origin"`
+	}{
+		Manifest: recording.Manifest{Version: 1, Platform: "twitch", Username: "kai", SessionID: "shared-1",
+			Writer: "download", Start: start, End: start.Add(time.Hour), TotalBytes: 2048,
+			Files: []recording.ManifestFile{{Name: "vod.mp4", Bytes: 2048}}},
+		Origin: Origin{Kind: OriginDownload, SharedVOD: "abc", ImportedAt: imported},
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, recording.ManifestName), 0)
+	if err := os.WriteFile(filepath.Join(dir, recording.ManifestName), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := sessionByDir(t, Scan(context.Background(), []string{root}, nil), dir)
+	if !s.FromManifest || !s.Imported.Equal(imported) || s.SharedVOD != "abc" || !s.Start.Equal(start) {
+		t.Fatalf("imported VOD %+v", s)
+	}
+
+	// A VOD recorded here has no origin.
+	other := filepath.Join(root, "twitch", "kai", "2026-11-30_10-00-00")
+	writeFile(t, filepath.Join(other, "vod.mp4"), 10)
+	if err := recording.WriteManifest(other, recording.Manifest{Version: 1, Platform: "twitch", Username: "kai",
+		SessionID: "s2", Start: imported, Files: []recording.ManifestFile{{Name: "vod.mp4"}}}); err != nil {
+		t.Fatal(err)
+	}
+	s = sessionByDir(t, Scan(context.Background(), []string{root}, nil), other)
+	if !s.Imported.IsZero() || s.SharedVOD != "" {
+		t.Fatalf("recorded VOD %+v", s)
 	}
 }

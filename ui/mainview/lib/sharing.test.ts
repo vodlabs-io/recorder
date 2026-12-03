@@ -4,6 +4,7 @@ import {
   describeExclusion,
   hashRateOptions,
   isShared,
+  uploadRateOptions,
   reasonText,
   sameExclusion,
   stateText,
@@ -113,5 +114,20 @@ describe("hashRateOptions", () => {
     const values = options.map((o) => o.value || 50 << 20)
     expect(values).toEqual([...values].sort((a, b) => a - b))
     expect(options.find((o) => o.value === 75 << 20)?.label).toBe("75 MB/s")
+  })
+})
+
+describe("uploadRateOptions", () => {
+  test("shows the daemon's default as the default choice", () => {
+    expect(uploadRateOptions(1_250_000).choice).toBe(0)
+  })
+
+  test("adds a rate set some other way, in order", () => {
+    const { choice, options } = uploadRateOptions(3_000_000)
+    expect(choice).toBe(3_000_000)
+    const i = options.findIndex((o) => o.value === 3_000_000)
+    expect(options[i].label).toBe("24 Mbit/s")
+    expect(options[i - 1].value).toBe(0)
+    expect(options[i + 1].value).toBe(25 * 125_000)
   })
 })

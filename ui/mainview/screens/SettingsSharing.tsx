@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { AlertTriangle, EyeOff, LogIn, Share2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -28,6 +28,7 @@ import {
   describeExclusion,
   hashRateOptions,
   isShared,
+  uploadRateOptions,
   reasonText,
   sameExclusion,
   stateText,
@@ -123,8 +124,10 @@ export default function SettingsSharing() {
                 Lists your VODs on vod.garden, so people who missed a stream can find them; while
                 Sharing is a closed test, only VodLabs staff see the listings. For each VOD it sends
                 the Streamer, the title, the times, file sizes and hashes, a poster and a storyboard.
-                The video, your folder names and paths, your logs and your platform logins are never
-                sent, and VODs of paid, age-gated or adult streams aren't shared.{" "}
+                When someone downloads one of your VODs, its video goes up to VodLabs' download
+                cache piece by piece, at the upload speed below; nobody connects to this computer.
+                Your folder names and paths, your logs and your platform logins are never sent, and
+                VODs of paid, age-gated or adult streams aren't shared.{" "}
                 <button
                   className="underline underline-offset-2"
                   onClick={() => void client.openExternal(DATA_DOC_URL)}
@@ -137,11 +140,27 @@ export default function SettingsSharing() {
             {status && <Summary status={status} />}
 
             {status && (
-              <HashRateRow
-                rate={status.hash_rate}
+              <RateRow
+                label="Hashing speed"
+                {...hashRateOptions(status.hash_rate)}
                 disabled={!connected || busy}
                 onChange={(r) => void change(() => client.setSharing({ hash_rate: r }))}
-              />
+              >
+                How fast VOD files are read to hash them before they're shared. Slower leaves more of a
+                disk or NAS for recording.
+              </RateRow>
+            )}
+
+            {status && (
+              <RateRow
+                label="Upload speed"
+                {...uploadRateOptions(status.uploads?.rate ?? 0)}
+                disabled={!connected || busy}
+                onChange={(r) => void change(() => client.setSharing({ upload_rate: r }))}
+              >
+                How fast pieces of your VODs go up to the download cache when someone downloads them.
+                Slower leaves more of your connection for recording.
+              </RateRow>
             )}
 
             {(error || changeError) && (
@@ -253,6 +272,7 @@ function Summary({ status }: { status: ShareStatus }) {
   const prep = status.preparing
   const pct = prep.bytes > 0 ? Math.min(100, Math.round((prep.done_bytes / prep.bytes) * 100)) : 0
   const checked = status.confirmed_at ?? status.last_pass
+  const up = status.uploads
   return (
     <SettingsRow
       label="Status"
@@ -275,6 +295,12 @@ function Summary({ status }: { status: ShareStatus }) {
           </SettingsHint>
         </div>
       )}
+      {up && (up.uploaded_today > 0 || up.active > 0) && (
+        <SettingsHint>
+          Sent for downloads today: {formatBytes(up.uploaded_today)}
+          {up.active > 0 ? ` (sending ${up.active} ${up.active === 1 ? "piece" : "pieces"} now)` : ""}
+        </SettingsHint>
+      )}
       {checked && (
         <SettingsHint>Last checked {new Date(checked).toLocaleString()}</SettingsHint>
       )}
@@ -282,19 +308,24 @@ function Summary({ status }: { status: ShareStatus }) {
   )
 }
 
-function HashRateRow({
-  rate,
+function RateRow({
+  label,
+  choice,
+  options,
   disabled,
   onChange,
+  children,
 }: {
-  rate: number
+  label: string
+  choice: number
+  options: { value: number; label: string }[]
   disabled: boolean
   onChange: (rate: number) => void
+  children: ReactNode
 }) {
-  const { choice, options } = hashRateOptions(rate)
   return (
     <SettingsRow
-      label="Hashing speed"
+      label={label}
       control={
         <Select
           value={String(choice)}
@@ -319,10 +350,7 @@ function HashRateRow({
         </Select>
       }
     >
-      <SettingsHint>
-        How fast VOD files are read to hash them before they're shared. Slower leaves more of a
-        disk or NAS for recording.
-      </SettingsHint>
+      <SettingsHint>{children}</SettingsHint>
     </SettingsRow>
   )
 }

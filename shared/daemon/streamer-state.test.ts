@@ -154,3 +154,26 @@ describe("StreamerState.snapshot", () => {
     expect(v.avatarUrl).toBeUndefined();
   });
 });
+
+describe("StreamerState download queue", () => {
+  test("reads the queue's rev, count and every running Download's progress", () => {
+    const s = new StreamerState();
+    expect(s.snapshot().downloads).toEqual({ queueRev: null, pending: 0, progress: [] });
+    s.applyKvEntry("download.queue_rev", "PUT", "7");
+    s.applyKvEntry("download.pending", "PUT", "3");
+    s.applyKvEntry(
+      "download.progress",
+      "PUT",
+      JSON.stringify([
+        { id: 1, stage: "download", have: 10, size: 100, speed: 5, sources: 2 },
+        { stage: "verify" },
+      ]),
+    );
+    const d = s.snapshot().downloads;
+    expect(d.queueRev).toBe("7");
+    expect(d.pending).toBe(3);
+    expect(d.progress).toEqual([{ id: 1, stage: "download", have: 10, size: 100, speed: 5, sources: 2 }]);
+    s.applyKvEntry("download.progress", "PUT", "not json");
+    expect(s.snapshot().downloads.progress).toEqual([]);
+  });
+});

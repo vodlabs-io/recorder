@@ -249,6 +249,91 @@ export type StreamersSnapshot = {
   // Encode queue live state (rides the local-only encode.> KV prefix; never
   // bridged to the Dashboard).
   encode: EncodeState;
+  // Download queue live state (the local-only download.> KV prefix, likewise).
+  downloads: DownloadState;
+};
+
+// DownloadState is the snapshot's Download queue section: the queue's
+// revision marker (re-fetch the list when it moves), how many Downloads are
+// not finished, and the running ones' progress.
+export type DownloadState = {
+  queueRev: string | null;
+  pending: number;
+  progress: DownloadProgress[];
+};
+
+// DownloadProgress mirrors download.Progress (the download.progress KV key):
+// one running Download.
+export type DownloadProgress = {
+  id: number;
+  stage: "download" | "verify" | "import" | "move";
+  have: number;
+  size: number;
+  // Bytes a second over the last few seconds.
+  speed?: number;
+  eta_sec?: number;
+  // How many Sharers are online for what is still missing.
+  sources: number;
+};
+
+export type DownloadStatus =
+  | "queued"
+  | "waiting"
+  | "downloading"
+  | "paused"
+  | "verifying"
+  | "done"
+  | "failed"
+  | "cancelled";
+
+// DownloadJob mirrors download.Download (the download.* endpoints): one
+// Shared VOD in the Download queue.
+export type DownloadJob = {
+  id: number;
+  vod: string;
+  platform: string;
+  username: string;
+  display_name?: string;
+  title?: string;
+  category?: string;
+  started_at?: string;
+  ended_at?: string;
+  duration?: number;
+  size: number;
+  have: number;
+  position: number;
+  status: DownloadStatus;
+  // Qualifies verifying: "verify", "import" or "move".
+  stage?: string;
+  // Why it is paused (user, allowance, disk), waiting (sharer, cache,
+  // account, network) or failed (withdrawn, not_found, files, verify, import,
+  // refused).
+  reason?: string;
+  error?: string;
+  // When a paused or waiting Download tries again by itself.
+  resume_at?: string;
+  // The VOD's folder once it is imported.
+  dir?: string;
+  warning?: string;
+  created_at: string;
+  completed_at?: string;
+};
+
+// DownloadAllowance mirrors download.Allowance: the day's allowance as the
+// backend last reported it.
+export type DownloadAllowance = {
+  allowance_bytes: number;
+  remaining_bytes: number;
+  resets_at: string;
+};
+
+// DownloadQueue mirrors download.Queue (download.list).
+export type DownloadQueue = {
+  downloads: DownloadJob[];
+  paused: boolean;
+  // Speed limit in bytes a second; 0 is none.
+  rate: number;
+  allowance?: DownloadAllowance;
 };
 
 // EncodeState is the snapshot's encode section: the queue's revision marker
@@ -988,5 +1073,26 @@ export type ShareStatus = {
   exclusions: ShareExclusion[];
   // How fast VOD files are read for hashing, in bytes a second.
   hash_rate: number;
+  // Pieces sent up to the share cache for people downloading what this
+  // Recorder shares. Older daemons leave it out.
+  uploads?: ShareUploads;
   vods?: ShareVOD[];
+};
+
+// ShareUploads mirrors sharing.UploadStatus.
+export type ShareUploads = {
+  // The backend's word on the share cache: on or off; absent before the first
+  // poll.
+  cache?: string;
+  // Pieces going up now.
+  active: number;
+  // Bytes the backend counted from this Recorder today (UTC).
+  uploaded_today: number;
+  // Since the Recorder started.
+  pieces: number;
+  bytes: number;
+  last_at?: string;
+  last_error?: string;
+  // The upload limit, in bytes a second.
+  rate: number;
 };

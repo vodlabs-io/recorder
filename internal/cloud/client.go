@@ -134,6 +134,7 @@ type Client struct {
 	onVersionChecked  versionCheckedCallback // Callback invoked after upstream version info arrives from heartbeat handler
 	prevStopped       map[string]struct{}    // Snapshot of switched-off IDs from the previous newSubscription; used to detect off→on transitions
 	intervals         intervalsCache         // Short-lived cache for GetIntervals (estimated polling intervals)
+	served            servedSet              // Subjects features outside this package serve over the connection (serve.go)
 }
 
 func Init(

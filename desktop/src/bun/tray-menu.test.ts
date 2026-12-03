@@ -72,6 +72,7 @@ function snapshot(over: {
     streamers: over.streamers ?? [],
     accounts: over.accounts ?? [],
     encode: over.encode ?? { queueRev: null, pending: 0, progress: null },
+    downloads: { queueRev: null, pending: 0, progress: [] },
     daemon: {
       version: null,
       recommendedVersion: null,

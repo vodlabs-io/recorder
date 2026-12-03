@@ -76,7 +76,7 @@ func (d *Deleter) Delete(ctx context.Context, req Request) (Deletion, error) {
 	row := Deletion{
 		RunID: req.RunID, Cause: req.Cause, Summary: req.Summary, Source: req.Source,
 		Key: v.Key, Dir: dir, Root: root, Platform: v.Platform, Username: v.Username,
-		DisplayName: v.DisplayName, Title: v.Title, Start: v.When(), DurationSec: v.DurationSec,
+		DisplayName: v.DisplayName, Title: v.Title, Start: v.Recorded(), DurationSec: v.DurationSec,
 		Bytes: v.Bytes,
 	}
 	if n, err := FolderBytes(dir); err == nil {
