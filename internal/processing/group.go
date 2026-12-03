@@ -194,7 +194,8 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 	}
 	j.writeLogFile(fmt.Sprintf("Concatenating group %s: %d parts\n", filepath.Base(outPath), len(inputs)))
 
-	if err := j.runFFmpeg(ctx, j.concatArgs(concatFilePath, outPath), outPath, logger); err != nil {
+	hevc := len(listed) > 0 && hevcVideo(ctx, logger, listed[0])
+	if err := j.runFFmpeg(ctx, j.concatArgs(concatFilePath, outPath, hevc), outPath, logger); err != nil {
 		return err
 	}
 	if err := j.verifyGroupLength(ctx, logger, inBytes, wantSec, outPath); err != nil {
@@ -333,8 +334,9 @@ func endPlaylist(path string) error {
 // concatArgs returns the ffmpeg arguments for concatenating a group. FLV output
 // gets faststart and timestamp-repair flags, WebM output the timestamp repair;
 // HLS just stream-copies the joined playlists. Every branch is a stream copy:
-// nothing is encoded while a session records.
-func (j *job) concatArgs(concatFilePath, outPath string) []string {
+// nothing is encoded while a session records. hevc labels the MP4 branches'
+// HEVC video for Apple's players (see hevcVideo).
+func (j *job) concatArgs(concatFilePath, outPath string, hevc bool) []string {
 	rec := j.provenanceRecord(filepath.Base(outPath))
 	var args []string
 	switch j.vod.WriterName {
@@ -378,6 +380,9 @@ func (j *job) concatArgs(concatFilePath, outPath string) []string {
 			"-i", concatFilePath,
 			"-c", "copy",
 		}
+	}
+	if hevc && j.vod.WriterName != "webmwriter" {
+		args = append(args, hevcTagArgs...)
 	}
 	args = append(args, provenance.MetadataArgs(rec)...)
 	return append(args, "-y", outPath)

@@ -54,7 +54,7 @@ func assertProvenance(t *testing.T, args []string, wantFaststart bool) {
 }
 
 func TestFLVConvertArgsCarryProvenance(t *testing.T) {
-	assertProvenance(t, flvConvertArgs("/in.ts", "/out.mp4", "VLWM1 prod=vodlabs-recorder"), true)
+	assertProvenance(t, flvConvertArgs("/in.ts", "/out.mp4", "VLWM1 prod=vodlabs-recorder", false), true)
 }
 
 func TestConcatArgsCarryProvenance(t *testing.T) {
@@ -70,7 +70,7 @@ func TestConcatArgsCarryProvenance(t *testing.T) {
 	} {
 		t.Run(tc.writer, func(t *testing.T) {
 			j := &job{vod: recording.Output{WriterName: tc.writer, SessionID: "QtZte88eXN"}}
-			assertProvenance(t, j.concatArgs("/list.txt", "/out.mp4"), tc.wantFaststart)
+			assertProvenance(t, j.concatArgs("/list.txt", "/out.mp4", false), tc.wantFaststart)
 		})
 	}
 }
