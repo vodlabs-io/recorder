@@ -162,7 +162,9 @@ func (j *job) process(ctx context.Context, logger *slog.Logger, s *Service) erro
 	j.vod.ProcessState = recording.ProcessFinished
 
 	logger.Info("Job completed")
-	if err := j.updateStatus(ctx, db, "completed", ""); err != nil {
+	// Recorded even if shutdown begins now: a finished group has already moved
+	// its output and freed its inputs, so running it again would fail.
+	if err := j.updateStatus(context.WithoutCancel(ctx), db, "completed", ""); err != nil {
 		return err
 	}
 	// A produced group or a finalized session changes what the VOD Archive
