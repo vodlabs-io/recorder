@@ -130,6 +130,20 @@ func (streams List) anyResolution() bool {
 	return false
 }
 
+// Without returns the list less the variants whose quality ids skip names.
+func (streams List) Without(skip map[string]bool) List {
+	if len(skip) == 0 {
+		return streams
+	}
+	out := make(List, 0, len(streams))
+	for _, s := range streams {
+		if !skip[s.QualityID] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // IsAudioOnlyVariant reports whether a variant preference asks for a stream with
 // no video. A session recording one produces files with no video track by
 // design, which is otherwise the signature of a failed remux.

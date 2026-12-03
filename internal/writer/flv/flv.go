@@ -385,9 +385,11 @@ func (w *flvWriter) streamToFile(ctx context.Context, stream io.ReadCloser) erro
 		if n > 0 {
 			if _, writeErr := w.sink.Write(buffer[:n]); writeErr != nil {
 				// A codec-configuration change ends the part cleanly; the
-				// worker rotates to a fresh output. Sink (disk) failures are
-				// fatal write errors.
-				if errors.Is(writeErr, flvfix.ErrConfigChange) {
+				// worker rotates to a fresh output. Video in a codec that
+				// cannot be recorded ends it for the session to pick another
+				// variant. Sink (disk) failures are fatal write errors.
+				var unsupported *flvfix.UnsupportedVideoError
+				if errors.Is(writeErr, flvfix.ErrConfigChange) || errors.As(writeErr, &unsupported) {
 					return writeErr
 				}
 				return fmt.Errorf("%w: %v", vlerror.ErrWriteFailed, writeErr)
@@ -568,6 +570,12 @@ func (w *flvWriter) Run(ctx context.Context) error {
 			// session rejoins in the codec named.
 			var codecErr *agora.CodecError
 			if errors.As(err, &codecErr) {
+				return err
+			}
+			// Nor can reconnecting record video in a codec the recorder
+			// cannot convert; the session records another variant.
+			var unsupported *flvfix.UnsupportedVideoError
+			if errors.As(err, &unsupported) {
 				return err
 			}
 			if isRecoverableError(err) {

@@ -286,3 +286,37 @@ func TestCancelledPartAbortsStream(t *testing.T) {
 		t.Fatal("a cancelled part must not hand its stream on")
 	}
 }
+
+// TestUnsupportedVideoEndsThePart pins the error the session worker keys its
+// fallback on: a stream whose video cannot be recorded ends the part at once,
+// without the reconnects a dropped connection gets.
+func TestUnsupportedVideoEndsThePart(t *testing.T) {
+	av1 := func(ts int64) []byte { return buildTag(9, ts, []byte{0x1d, 0x01, 0, 0, 0, 0x12, 0x00, 0x0a}) }
+	src := append(fileHeader(), aCfg(0)...)
+	for ts := int64(0); ts < 200; ts += 40 {
+		src = append(src, av1(ts)...)
+	}
+
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Write(src)
+	}))
+	defer srv.Close()
+
+	cfg := Config{
+		URL: srv.URL, OutDir: t.TempDir(), Sanitize: true,
+		Retries: 3, ReconnectDelay: time.Millisecond,
+	}
+	err := recordPart(t, t.Context(), cfg, "pt1.ts")
+	var unsupported *flvfix.UnsupportedVideoError
+	if !errors.As(err, &unsupported) || unsupported.Codec != "av1" {
+		t.Fatalf("want an UnsupportedVideoError for av1, got %v", err)
+	}
+	if errors.Is(err, vlerror.ErrWriteFailed) {
+		t.Fatalf("err %v reads as a disk failure", err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("made %d requests, want 1", got)
+	}
+}

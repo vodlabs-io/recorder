@@ -792,3 +792,46 @@ func TestTruncateDropsAPartialTagFromACutConnection(t *testing.T) {
 		t.Fatalf("truncated %d bytes, want %d", s.Stats().truncatedTailBytes, len(cut)/2)
 	}
 }
+
+// av1Frame is a video tag in the unofficial AV1 codec id (13), as TikTok has
+// sent its "origin" variant while labelling it H.264: OBUs inline, no sequence
+// header tag.
+func av1Frame(ts int64, key bool) []byte {
+	first := byte(0x2d)
+	if key {
+		first = 0x1d
+	}
+	return buildTag(tagVideo, ts, []byte{first, 0x01, 0, 0, 0, 0x12, 0x00, 0x0a, 0x0b})
+}
+
+func TestUnsupportedVideoEndsTheStream(t *testing.T) {
+	src := stream(fileHeader(), scriptTag(), aCfgTag(0),
+		av1Frame(0, true), aRaw(0), av1Frame(40, false), aRaw(20), av1Frame(80, false), aRaw(40))
+	out, _, err := run(t, src)
+	var uv *UnsupportedVideoError
+	if !errors.As(err, &uv) || uv.Codec != "av1" {
+		t.Fatalf("err = %v, want an UnsupportedVideoError for av1", err)
+	}
+	for _, tag := range parseOutput(t, out.Bytes()) {
+		if tag.typ == tagVideo {
+			t.Fatalf("AV1 video reached the output: %+v", tag)
+		}
+	}
+}
+
+// A single stray tag in another codec is dropped, not taken for the stream's.
+func TestOneUnsupportedVideoTagIsDropped(t *testing.T) {
+	src := stream(fileHeader(), scriptTag(), vCfgTag(0, 0x41, 22), aCfgTag(0),
+		gopSegment(0, 1000), av1Frame(1000, false), gopSegment(1040, 2000))
+	out, _, err := run(t, src)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	tags := parseOutput(t, out.Bytes())
+	checkInvariants(t, tags)
+	for _, tag := range tags {
+		if tag.typ == tagVideo && len(tag.payload) > 0 && tag.payload[0]&0x0f == 13 {
+			t.Fatal("the stray AV1 tag reached the output")
+		}
+	}
+}

@@ -34,6 +34,21 @@ import (
 // requires a new output (see RotateOutput).
 var ErrConfigChange = errors.New("flv codec configuration changed")
 
+// UnsupportedVideoError is returned by Write when the stream's video is in a
+// codec the recorder cannot convert to MP4, such as AV1 under its unofficial
+// classic codec id. None of that video reaches the output.
+type UnsupportedVideoError struct {
+	Codec string
+}
+
+func (e *UnsupportedVideoError) Error() string {
+	return "flv video codec not recordable: " + e.Codec
+}
+
+// unsupportedVideoRun is how many video tags in a row in such a codec end the
+// stream, so that one corrupt tag does not.
+const unsupportedVideoRun = 3
+
 // errSinkWrite wraps errors from the underlying output writer so callers can
 // distinguish disk failures from stream problems.
 var errSinkWrite = errors.New("flv sanitizer sink write failed")
@@ -129,6 +144,10 @@ type Sanitizer struct {
 	dedupHighOut int64 // output-ts of the latest dropped tag in the window
 
 	videoNeedKeyframe bool
+
+	// unsupportedVideo counts the video tags in a row in a codec the recorder
+	// cannot convert.
+	unsupportedVideo int
 
 	// Active codec configs: identity form for comparison, full tag bytes
 	// (header+payload, no PreviousTagSize) for deferred/rotated emission.
@@ -240,8 +259,8 @@ func (s *Sanitizer) Written() int64 { return s.written }
 func (s *Sanitizer) Stats() Stats { return s.stats }
 
 // Write feeds raw stream bytes. It always consumes all of p (buffering any
-// incomplete trailing unit) and may return ErrConfigChange, errSinkWrite, or a
-// previously sticky error.
+// incomplete trailing unit) and may return ErrConfigChange, an
+// *UnsupportedVideoError, errSinkWrite, or a previously sticky error.
 func (s *Sanitizer) Write(p []byte) (int, error) {
 	if s.err != nil {
 		return 0, s.err
@@ -616,6 +635,14 @@ func (s *Sanitizer) handleTag(full []byte) (consumed bool, err error) {
 		}
 		return true, s.onMedia(full, streamAudio, false)
 	case tagVideo:
+		if codec := unsupportedVideo(payload); codec != "" {
+			s.unsupportedVideo++
+			if s.unsupportedVideo >= unsupportedVideoRun {
+				return true, &UnsupportedVideoError{Codec: codec}
+			}
+			return true, nil
+		}
+		s.unsupportedVideo = 0
 		vi := parseVideoInfo(payload)
 		if vi.config {
 			return s.onConfig(tag, payload, true)

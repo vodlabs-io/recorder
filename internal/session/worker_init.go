@@ -189,10 +189,30 @@ func (w *worker) adoptCodec(codec string) bool {
 	return true
 }
 
+// skipVariant passes over the selected variant, whose video is in a codec the
+// recorder cannot convert, for the next one the preference selects, and
+// reports whether there was one.
+func (w *worker) skipVariant(codec string) bool {
+	str := w.str.Load()
+	if w.selectedStream == nil || str == nil {
+		return false
+	}
+	w.logger.Info("Video codec cannot be recorded; recording another variant",
+		"variant", w.selectedStream.QualityID, "codec", codec)
+	if w.skippedVariants == nil {
+		w.skippedVariants = map[string]bool{}
+	}
+	w.skippedVariants[w.selectedStream.QualityID] = true
+	if str.Streams.Without(w.skippedVariants).Select(w.config.Variant) == nil {
+		return false
+	}
+	return w.initStream(*str) == nil
+}
+
 // initStream initializes/logs stream information and selects the writer
 func (w *worker) initStream(str streamer.StreamerState) error {
 	// Select the stream based on the variant preference
-	selectedStream := w.inSessionCodec(str.Streams.Select(w.config.Variant))
+	selectedStream := w.inSessionCodec(str.Streams.Without(w.skippedVariants).Select(w.config.Variant))
 
 	if w.selectedStream == nil && selectedStream == nil {
 		return fmt.Errorf("stream not found")

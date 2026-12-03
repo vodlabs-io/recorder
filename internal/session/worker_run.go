@@ -268,6 +268,10 @@ func (w *worker) Run(ctx context.Context) error {
 			// An Agora broadcaster sending the other video codec: rejoin in it.
 			var codecErr *agora.CodecError
 			codecMismatch := errors.As(err, &codecErr)
+			// Video in a codec the recorder cannot convert: record another
+			// variant.
+			var unsupported *flvfix.UnsupportedVideoError
+			unrecordable := errors.As(err, &unsupported)
 			prevMismatch := w.codecMismatched
 			w.codecMismatched = codecMismatch
 			refreshAfterPart, skipLagDelay = reconnectPlan(err, w.output.CurrentPart.Bytes)
@@ -331,6 +335,12 @@ func (w *worker) Run(ctx context.Context) error {
 					state = streamerOffline
 					continue
 				}
+			}
+			if unrecordable && ctx.Err() == nil {
+				if w.skipVariant(unsupported.Codec) {
+					continue
+				}
+				return fmt.Errorf("no variant to record in a codec the recorder can convert: %w", err)
 			}
 			state = streamLagging
 		}

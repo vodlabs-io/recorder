@@ -1,6 +1,7 @@
 package streamer
 
 import (
+	"encoding/json"
 	"log/slog"
 
 	"github.com/vodlabs-io/recorder/internal/cookiemint"
@@ -16,10 +17,13 @@ type StreamerState struct {
 	// unique, so it is a label only: clients show it in place of the username,
 	// and everything that identifies, keys or names a file uses the username.
 	// Empty means there is nothing better to show than the username.
-	DisplayName string      `json:"display_name,omitempty"`
-	Status      LiveStatus  `json:"status"`                // Current state of the streamer
-	PrevStatus  LiveStatus  `json:"prev_status,omitempty"` // Previous status, for detecting changes
-	Streams     stream.List `json:"streams,omitempty"`     // Available stream variants (e.g. different qualities)
+	DisplayName string     `json:"display_name,omitempty"`
+	Status      LiveStatus `json:"status"`                // Current state of the streamer
+	PrevStatus  LiveStatus `json:"prev_status,omitempty"` // Previous status, for detecting changes
+	// Streams are the variants to record, worst to best. Where the cloud also
+	// sends the full ladder (full_streams), that is what Streams holds; see
+	// FullLadder.
+	Streams stream.List `json:"streams,omitempty"`
 	// StreamsTTL is how many seconds the URLs in Streams stay usable, zero when
 	// they outlive a recording. A platform that signs a short-lived grant sets
 	// it, and the session re-resolves on that cadence instead of waiting for the
@@ -44,6 +48,28 @@ type StreamerState struct {
 	LastStatusChange int64                 `json:"last_status_change,omitempty"` // Unix timestamp
 	SessionStats     recording.Stats       `json:"session_stats"`                // Bytes recorded, duration, speed
 	Monitor          *bool                 `json:"monitor,omitempty"`            // Whether the streamer's status will be monitored while not live
+}
+
+// FullLadder makes a state's full_streams, the whole quality ladder the cloud
+// sends for some platforms, replace its streams. That ladder can hold video
+// the recorder only learns it cannot record once the stream is open; it then
+// records the next variant down.
+var FullLadder = true
+
+func (s *StreamerState) UnmarshalJSON(data []byte) error {
+	type plain StreamerState
+	var v struct {
+		plain
+		FullStreams stream.List `json:"full_streams"`
+	}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*s = StreamerState(v.plain)
+	if FullLadder && len(v.FullStreams) > 0 {
+		s.Streams = v.FullStreams
+	}
+	return nil
 }
 
 func (s StreamerState) Recordable() bool {

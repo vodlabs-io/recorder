@@ -114,6 +114,9 @@ type worker struct {
 	agoraCodecSet bool
 	// codecMismatched marks a last part that ended on a codec mismatch.
 	codecMismatched bool
+	// skippedVariants names, by quality id, the variants whose video turned out
+	// to be in a codec the recorder cannot convert. Selection passes them over.
+	skippedVariants map[string]bool
 	// restart asks for a fresh check once the session has ended, so a new
 	// session takes over the broadcast this one could not record.
 	restart bool
@@ -502,7 +505,7 @@ func (w *worker) refreshStreamURL(ctx context.Context) (string, error) {
 	if str == nil || str.Status != streamer.StatusLive {
 		return "", errors.New("streamer is no longer live")
 	}
-	selected := w.inSessionCodec(str.Streams.Select(w.config.Variant))
+	selected := w.inSessionCodec(str.Streams.Without(w.skippedVariants).Select(w.config.Variant))
 	if selected == nil {
 		return "", errors.New("no stream variant to record")
 	}
