@@ -117,6 +117,22 @@ your recordings at once, and when its database of favorites and protection
 was reset. Open **Settings › Cleanup** to see what it would delete, then
 resume it or change the limits.
 
+## A recording won't play, or plays sound without a picture
+
+Some platforms send their best quality only in HEVC (H.265), a newer video
+format, so a recording made at `best` can be HEVC. TikTok does this for most
+LIVEs above 720p. The recorder saves the video as it arrives, without
+re-encoding, so the file keeps that format.
+
+- **Windows:** the built-in player needs Microsoft's
+  [HEVC Video Extensions](https://apps.microsoft.com/detail/9NMZLZ57R3T7) from
+  the Microsoft Store. Some PCs come with them. The app says so once when it
+  sees a recording it can't play.
+- **Any system:** [VLC](https://www.videolan.org/vlc/) plays HEVC as it is, as
+  do Macs, iPhones, Android phones, and Chrome, Edge and Safari.
+- **Files that play everywhere:** set the streamer's quality to `720p`. On
+  TikTok that records H.264, at up to 720p.
+
 ## A recording has several files
 
 A new file starts whenever the stream's video format changes, for example

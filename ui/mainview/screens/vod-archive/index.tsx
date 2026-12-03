@@ -30,6 +30,7 @@ import { Label } from "@/components/ui/label"
 import { ConnectionBanner } from "@/components/connection-banner"
 import { LowSpaceBanner } from "@/components/storage-space"
 import { UnavailableRootsBanner } from "@/components/unavailable-roots-banner"
+import { HEVCPlaybackBanner } from "@/components/hevc-playback-banner"
 import { appStore } from "@/state/app-state"
 import { cn } from "@/lib/utils"
 import { getDaemonClient, type VOD } from "@/lib/daemon"
@@ -654,6 +655,7 @@ export default function VODArchive() {
       <ConnectionBanner />
       <LowSpaceBanner />
       <UnavailableRootsBanner roots={unavailableRoots} />
+      <HEVCPlaybackBanner />
       <div className="m-4 flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Tabs value={tab} onValueChange={(v) => setTab((v as TabKey) ?? "all")}>
