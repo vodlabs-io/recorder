@@ -2,7 +2,7 @@
 // message is written in it first, and it stands in for any message a
 // translation lacks.
 export const sourceLanguage = "en";
-export const supportedLanguages: readonly string[] = [sourceLanguage];
+export const supportedLanguages: readonly string[] = [sourceLanguage, "es", "pt-BR"];
 
 // The parts of a tag that decide whether one catalog serves another: Chinese in
 // Traditional script (zh-TW) can't be served by a Simplified catalog (zh-Hans),
@@ -42,6 +42,33 @@ export function resolveLanguage(
 		if (tag) return tag;
 	}
 	return sourceLanguage;
+}
+
+// A language the user picked in Settings, or "system" to follow the OS.
+export type LanguageChoice = string;
+export const systemLanguage: LanguageChoice = "system";
+
+// languageFor is the catalog shown to a user who chose `choice`, with
+// `system` the OS's languages, most preferred first. A chosen language no
+// catalog serves gives way to the system's.
+export function languageFor(
+	choice: LanguageChoice,
+	system: readonly string[],
+	supported: readonly string[] = supportedLanguages,
+): string {
+	return resolveLanguage(choice === systemLanguage ? system : [choice, ...system], supported);
+}
+
+// languageName is a language's name in that language, as a language list shows
+// it: "Español", "Português (Brasil)". `tag` itself when the runtime has no name.
+export function languageName(tag: string, inLanguage: string = tag): string {
+	try {
+		const name = new Intl.DisplayNames([inLanguage], { type: "language" }).of(tag);
+		if (!name) return tag;
+		return name.charAt(0).toLocaleUpperCase(inLanguage) + name.slice(1);
+	} catch {
+		return tag;
+	}
 }
 
 // formattingLocale is the locale numbers and dates are written in for a user

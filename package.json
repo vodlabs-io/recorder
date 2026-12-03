@@ -17,7 +17,8 @@
 		"build:stable": "electrobun prepare && vite build && electrobun build --env=stable",
 		"i18n:extract": "i18next-cli extract --with-types",
 		"i18n:check": "i18next-cli extract --ci --dry-run && i18next-cli types --ci",
-		"i18n:lint": "i18next-cli lint"
+		"i18n:lint": "i18next-cli lint",
+		"i18n:missing": "bun scripts/i18n-missing.ts"
 	},
 	"dependencies": {
 		"@base-ui/react": "^1.9.0",

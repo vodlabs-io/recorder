@@ -1,0 +1,48 @@
+{
+	"stats": {
+		"subscribed": "Inscritos",
+		"recording": "Gravando",
+		"vods": "VODs",
+		"appVersion": "Versão do app",
+		"devVersion": "{{version}} dev",
+		"daemonVersion": "Versão do serviço",
+		"daemonUptime": "Tempo ativo do serviço"
+	},
+	"links": {
+		"website": "Site",
+		"docs": "Documentação",
+		"source": "Código-fonte",
+		"privacy": "Privacidade",
+		"license": "Licença",
+		"notices": "Avisos de terceiros"
+	},
+	"actions": {
+		"reportBug": "Relatar um erro",
+		"copyDiagnostics": "Copiar diagnóstico",
+		"copied": "Copiado",
+		"openLogs": "Abrir pasta de logs"
+	},
+	"disclaimer": "O código-fonte do {{app}} é público. Ele não é afiliado a nenhuma das plataformas de onde grava nem endossado por elas.",
+	"daemon": {
+		"loading": "Carregando informações do serviço…",
+		"url": "URL do serviço",
+		"containerPaths": "Os caminhos listados estão dentro do contêiner Docker. Os caminhos no computador são definidos pelos volumes do seu {{file}}. Veja os logs com <cmd>{{command}}</cmd>."
+	},
+	"paths": {
+		"download": "Pasta de download",
+		"archive": "Pasta de arquivamento",
+		"config": "Arquivo de configuração",
+		"streamers": "Arquivo de streamers",
+		"daemonLog": "Log do serviço",
+		"sessionLog": "Log da sessão",
+		"processingLog": "Log de processamento",
+		"cloudLog": "Log da nuvem",
+		"scraperLog": "Log do scraper",
+		"desktopLog": "Log do app de desktop",
+		"inContainer": "no contêiner"
+	},
+	"backend": {
+		"version": "backend {{version}}",
+		"uptime": "ativo há {{uptime}}"
+	}
+}

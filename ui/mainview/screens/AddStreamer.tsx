@@ -205,7 +205,7 @@ export function AddStreamer({
       <DialogTrigger
         render={
           trigger ?? (
-            <Button variant="outline" className="ml-auto" disabled={disabled}>
+            <Button variant="outline" className="ml-auto" disabled={disabled} aria-label={t("add.title")}>
               <Plus />
             </Button>
           )

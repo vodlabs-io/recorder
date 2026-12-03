@@ -1,0 +1,70 @@
+{
+	"quit": {
+		"inProgress_one": "{{count}} grabación en curso",
+		"inProgress_many": "{{count}} grabaciones en curso",
+		"inProgress_other": "{{count}} grabaciones en curso",
+		"saving_one": "{{count}} grabación todavía guardándose",
+		"saving_many": "{{count}} grabaciones todavía guardándose",
+		"saving_other": "{{count}} grabaciones todavía guardándose",
+		"finishingTitle": "Terminando…",
+		"finishingText": "Guardando tus grabaciones. La app se cerrará sola cuando termine.",
+		"working": "Trabajando…",
+		"quitNow": "Salir ahora",
+		"title": "¿Salir de {{app}}?",
+		"description": "Al salir, se deja de grabar y tus archivos terminan de guardarse en segundo plano antes de que la app se cierre.",
+		"descriptionPending": "{{pending}}. Al salir, se deja de grabar y tus archivos terminan de guardarse en segundo plano antes de que la app se cierre.",
+		"cancel": "Cancelar",
+		"quit": "Salir"
+	},
+	"welcome": {
+		"title": "Te damos la bienvenida a {{app}}",
+		"description": "Agrega los streamers que sigues y sus transmisiones se grabarán automáticamente cuando estén en vivo.",
+		"local": "La grabación se hace localmente en este equipo. El servicio {{brand}} Cloud monitorea a los streamers y te avisa cuando están en vivo.",
+		"logins": "Si inicias sesión en una plataforma desde la página Cuentas, esa sesión se guarda cifrada en este dispositivo y nunca se envía a {{brand}}.",
+		"privacy": "Política de privacidad",
+		"reports": "Enviar informes de errores",
+		"reportsText": "Cuando el grabador encuentra un error o se cierra inesperadamente, le cuenta a {{brand}} qué salió mal para que se pueda corregir. Los informes pueden nombrar streamers y carpetas, nunca tus sesiones. Puedes cambiarlo más adelante en Configuración.",
+		"whereTitle": "Dónde se guardan las grabaciones",
+		"whereText": "Las grabaciones se escriben aquí mientras se capturan. Lo mejor es un disco local con espacio de sobra.",
+		"chooseFolder": "Elegir otra carpeta",
+		"changeLater": "Puedes cambiarlo más adelante en Configuración.",
+		"catchingTitle": "No perderse transmisiones",
+		"catchingText": "Actívalo para retomar las grabaciones automáticamente después de reiniciar.",
+		"startAtLogin": "Abrir al iniciar sesión",
+		"startAtLoginText": "Abre {{app}} minimizado en la bandeja del sistema cuando inicias sesión en tu equipo.",
+		"skip": "Omitir",
+		"back": "Atrás",
+		"next": "Siguiente",
+		"finish": "Agrega tu primer streamer"
+	},
+	"bug": {
+		"title": "Informar un error",
+		"thanks": "Gracias. El informe llegó a {{brand}}.",
+		"intro": "Cuéntale a {{brand}} qué salió mal. Junto con el informe se envían la versión de tu grabador, su ID de cliente y el sistema operativo.",
+		"reportId": "ID del informe",
+		"noReply": "Los informes no reciben respuesta. Para hacer un seguimiento, o para hablarlo en público, abre un issue en GitHub: llevará el nombre de este informe.",
+		"placeholder": "¿Qué pasó y qué esperabas? Si es sobre una grabación, ¿de qué streamer o plataforma?",
+		"logs": "Adjuntar registros recientes",
+		"logsHint": "El final de cada archivo de registro. Los registros pueden nombrar los streamers que sigues, tus carpetas y las direcciones a las que se conectó el grabador, sin tu nombre de usuario, correos ni tokens. Nunca tus sesiones.",
+		"failed": "No se pudo enviar: {{error}}",
+		"unavailable": "Esta versión no puede enviar informes de errores. Abre un issue en GitHub.",
+		"issue": "Abrir un issue en GitHub",
+		"done": "Listo",
+		"sending": "Enviando…",
+		"send": "Enviar informe"
+	},
+	"player": {
+		"openSystem": "Abrir {{file}} en el reproductor del sistema",
+		"download": "Descargar {{file}}"
+	},
+	"cookies": {
+		"required": "Primero pega tu encabezado Cookie.",
+		"title": "Agregar cookies de {{platform}}",
+		"description": "Pega el encabezado <code>{{header}}</code> de una pestaña de {{platform}} con la sesión iniciada en tu navegador (Herramientas para desarrolladores → Red → una solicitud → Encabezados de solicitud → Cookie). Se queda en este dispositivo y nunca se sube.",
+		"insecure": "Esta página no usa HTTPS, así que las cookies que pegues viajan sin cifrar por tu red y cualquiera conectado a ella podría iniciar sesión como tú. Abre la interfaz web por HTTPS, o desde el propio equipo del grabador en localhost, antes de pegar una sesión.",
+		"placeholder": "nombre=valor; nombre2=valor2; …",
+		"cancel": "Cancelar",
+		"saving": "Guardando…",
+		"save": "Guardar sesión"
+	}
+}

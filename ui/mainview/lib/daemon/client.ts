@@ -289,6 +289,14 @@ export interface DaemonClient extends RetentionMethods, SharingMethods {
   getStartAtLogin(): Promise<StartAtLogin>;
   setStartAtLogin(enabled: boolean): Promise<StartAtLogin>;
 
+  // The OS's preferred languages, most preferred first, from a host that
+  // reads them better than its webview does (the desktop app); [] elsewhere.
+  getSystemLanguages(): Promise<string[]>;
+  // Tells the host the language the user picked in Settings ("system" to
+  // follow the OS), so the text it writes itself (tray, notifications, the app
+  // menu) follows. A no-op where there is no such host.
+  setAppLanguage(choice: string): Promise<void>;
+
   // prepareMedia readies the URLs below, resolving whether they work: the
   // desktop app first asks the daemon where its player listener is.
   prepareMedia(): Promise<boolean>;

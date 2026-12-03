@@ -1,0 +1,32 @@
+{
+	"expiry": {
+		"expired": "Vencida",
+		"noDate": "Sin fecha fija",
+		"expiring": "Por vencer",
+		"in": "en {{time}}"
+	},
+	"status": {
+		"signedOut": "Sin iniciar sesión",
+		"active": "Activa",
+		"expired": "Vencida"
+	},
+	"intro": "Inicia sesión en las plataformas de streaming para grabar transmisiones en vivo privadas, para mayores de 18 y en alta calidad. Algunas plataformas exigen iniciar sesión para monitorear y grabar (todos sus streamers quedan restringidos hasta que inicies sesión). Tus sesiones se quedan en este dispositivo y nunca se suben a vodlabs.",
+	"headless": "Este grabador funciona sin la app de escritorio (por ejemplo, en Docker), así que las sesiones se agregan pegando un encabezado de cookies de un navegador en el que hayas iniciado sesión. No se renuevan solas: vuelve a pegar uno cuando venza. Hasta entonces, su estado es desconocido.",
+	"headlessAge": "Las salas de {{platform}} con restricción de edad también necesitan la app de escritorio, así que aquí se omiten. Todo lo demás se graba con normalidad.",
+	"columns": {
+		"platform": "Plataforma",
+		"account": "Cuenta",
+		"status": "Estado",
+		"expires": "La sesión vence",
+		"actions": "Acciones"
+	},
+	"none": "Todavía ninguna plataforma admite inicio de sesión.",
+	"signedIn": "sesión iniciada",
+	"noExpiry": "Esta sesión no tiene fecha de vencimiento. Dura hasta que la plataforma cierre tu sesión.",
+	"opening": "Abriendo…",
+	"signIn": "Iniciar sesión",
+	"pasteCookies": "Pegar cookies",
+	"addCookies": "Agregar cookies",
+	"signInAgain": "Volver a iniciar sesión",
+	"signOut": "Cerrar sesión"
+}

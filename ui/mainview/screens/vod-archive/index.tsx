@@ -711,7 +711,7 @@ export default function VODArchive() {
             )}
           </InputGroup>
           <Select value={platform} onValueChange={(v) => setPlatform(v ?? "all")}>
-            <SelectTrigger className="h-8 w-36">
+            <SelectTrigger className="h-8 w-auto min-w-36">
               <SelectValue placeholder={t("platform")}>
                 {(value: string | null) =>
                   !value || value === "all" ? t("allPlatforms") : platformDisplayName(value)
@@ -750,7 +750,7 @@ export default function VODArchive() {
             max={dateBounds.max}
           />
           <Select value={sort} onValueChange={(v) => setSort((v ?? "newest") as SortKey)}>
-            <SelectTrigger className="h-8 w-32">
+            <SelectTrigger className="h-8 w-auto min-w-32">
               <SelectValue placeholder={t("sort.placeholder")}>
                 {(value: SortKey | null) => sortLabel(value ?? "newest", t)}
               </SelectValue>

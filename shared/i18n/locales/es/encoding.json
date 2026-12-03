@@ -1,0 +1,43 @@
+{
+	"stage": {
+		"copy": "Copiando",
+		"finalize": "Finalizando",
+		"encode": "Codificando"
+	},
+	"status": {
+		"queued": "En cola",
+		"done": "Listo",
+		"failed": "Falló",
+		"cancelled": "Cancelado"
+	},
+	"progress": {
+		"starting": "Iniciando…",
+		"copying": "Copiando al almacenamiento…",
+		"copyingPercent": "Copiando al almacenamiento… {{percent}}",
+		"left": "faltan {{time}}",
+		"speed": "velocidad {{speed}}×",
+		"encoding": "Codificando…"
+	},
+	"title": "Cola de codificación",
+	"resume": "Reanudar la cola",
+	"pause": "Pausar la cola",
+	"paused": "La cola está en pausa: el trabajo en curso termina, pero no empieza ninguno nuevo hasta que la reanudes.",
+	"loading": "Cargando la cola…",
+	"empty": "No hay trabajos de codificación. Usa \"Unir partes\" en un VOD de varias partes de la Biblioteca para agregar uno.",
+	"file": "{{from}} → {{to}}",
+	"parts_one": "{{count}} parte → {{to}}",
+	"parts_many": "{{count}} partes → {{to}}",
+	"parts_other": "{{count}} partes → {{to}}",
+	"keepingOriginal": "(conserva el original)",
+	"keepingOriginals": "(conserva los originales)",
+	"actions": {
+		"watch": "Ver",
+		"top": "Mover al principio",
+		"up": "Subir",
+		"down": "Bajar",
+		"cancel": "Cancelar",
+		"retry": "Reintentar",
+		"remove": "Quitar de la lista"
+	},
+	"error": "{{error}}<muted>: detalles en {{path}}</muted>"
+}

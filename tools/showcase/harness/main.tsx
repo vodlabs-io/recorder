@@ -18,8 +18,9 @@ setDaemonClient(
 const { StrictMode } = await import("react");
 const { createRoot } = await import("react-dom/client");
 await import("@/index.css");
-await import("@/i18n");
+const { i18nReady } = await import("@/i18n");
 const { default: App } = await import("@/App");
+await i18nReady;
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

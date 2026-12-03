@@ -1,0 +1,58 @@
+{
+	"connection": {
+		"connecting": "Conectando con el grabador…",
+		"downloading": "Preparando…",
+		"disconnected": "Grabador desconectado",
+		"unavailable": "Grabador no disponible",
+		"connected": "Conectado",
+		"retry": "Reintentar",
+		"reconnecting": "Reconectando con el servicio de grabación…",
+		"unreachable": "No se puede llegar al servicio de grabación. ¿Sigue en ejecución?"
+	},
+	"updateRequired": {
+		"title": "Este grabador es demasiado antiguo para usar el servicio de {{brand}}",
+		"text": "No se puede verificar ni grabar nada hasta que se actualice.",
+		"textVersion": "No se puede verificar ni grabar nada hasta que se actualice a la {{version}}.",
+		"update": "Actualizar"
+	},
+	"registration": {
+		"title": "Este grabador no pudo conectarse al servicio de {{brand}} para configurarse",
+		"text": "Sigue reintentando en segundo plano, y todo aquí empieza a funcionar en cuanto lo logre. Mientras tanto, no puede saber si alguien está en vivo. Revisa la conexión a internet de este equipo."
+	},
+	"lastError": "Último error: {{error}}",
+	"errorReports": {
+		"privacy": "Qué incluye un informe",
+		"no": "No, gracias",
+		"yes": "Enviar informes",
+		"title": "¿Quieres ayudar a corregir errores enviando informes de errores?",
+		"text": "Cuando el grabador encuentra un error o se cierra inesperadamente, le cuenta a {{brand}} qué salió mal. Los informes pueden nombrar streamers y carpetas, nunca tus sesiones. Puedes cambiarlo en Configuración."
+	},
+	"service": {
+		"unreachableTitle": "No se puede llegar al servicio de {{brand}}",
+		"unreachableText": "Sigue reintentando. Las grabaciones en curso continúan, pero no se puede verificar nada ni empieza ninguna grabación nueva hasta que vuelva.",
+		"blocked": "<title>Este grabador tiene bloqueados los servicios en la nube de {{brand}}</title> <muted>hasta el {{date}}. Mientras tanto, no se verifica nada ni empieza ninguna grabación nueva; las grabaciones en curso continúan.</muted>",
+		"blockedOpen": "<title>Este grabador tiene bloqueados los servicios en la nube de {{brand}}</title> <muted>sin fecha de fin. Mientras tanto, no se verifica nada ni empieza ninguna grabación nueva; las grabaciones en curso continúan.</muted>",
+		"clockTitle": "El reloj de este equipo está mal",
+		"clockText": "Está desfasado {{skew}}, así que el servicio de {{brand}} rechaza todas las solicitudes: no se puede agregar ni verificar ningún streamer, y no empieza ninguna grabación nueva. Configura bien la fecha, la hora y la zona horaria de este equipo; activar la hora automática en la configuración del sistema suele bastar. El aviso desaparece menos de un minuto después de corregirlo.",
+		"rateLimited": "La lista de streamers cambió demasiadas veces",
+		"subscribeFailed": "No se pudieron actualizar tus streamers en el servicio de {{brand}}",
+		"subscribeText": "Los streamers agregados desde la última actualización todavía no se verifican, así que no pueden empezar a grabarse. Sigue reintentando.",
+		"subscribeRetryAt": "Los streamers agregados desde la última actualización todavía no se verifican, así que no pueden empezar a grabarse. Se reintentará a las {{time}}."
+	},
+	"roots_one": "{{count}} carpeta de almacenamiento no está disponible: {{path}}",
+	"roots_many": "{{count}} carpetas de almacenamiento no están disponibles (¿disco desconectado?).",
+	"roots_other": "{{count}} carpetas de almacenamiento no están disponibles (¿disco desconectado?).",
+	"storage": {
+		"unavailable": "no disponible",
+		"unset": "(sin definir)",
+		"more_one": "+{{count}} carpeta más",
+		"more_many": "+{{count}} carpetas más",
+		"more_other": "+{{count}} carpetas más",
+		"free": "{{free}} libres de {{total}}",
+		"usage": "Uso del disco de {{label}}",
+		"title": "Espacio en disco",
+		"full": "<strong>Sin espacio:</strong> a <path>{{path}}</path> le quedan solo {{free}} libres. Las grabaciones no empezarán y las terminadas no se podrán mover hasta que liberes espacio.",
+		"low": "<strong>Queda poco espacio:</strong> a <path>{{path}}</path> le quedan {{free}} libres.",
+		"cleanup": "<a>Configura la limpieza automática</a> para eliminar grabaciones antiguas antes de que el disco se llene."
+	}
+}

@@ -591,9 +591,24 @@ export default interface Resources {
 		  "waiting": "Waiting for a daemon..."
 	  },
 	  "menu": {
+		  "about": "About",
+		  "bringAllToFront": "Bring All To Front",
+		  "copy": "Copy",
+		  "cut": "Cut",
+		  "delete": "Delete",
 		  "edit": "Edit",
+		  "hide": "Hide",
+		  "hideOthers": "Hide Others",
+		  "minimize": "Minimize",
+		  "paste": "Paste",
+		  "pasteAndMatchStyle": "Paste and Match Style",
 		  "quit": "Quit {{app}}",
-		  "window": "Window"
+		  "redo": "Redo",
+		  "selectAll": "Select All",
+		  "showAll": "Show All",
+		  "undo": "Undo",
+		  "window": "Window",
+		  "zoom": "Zoom"
 	  },
 	  "notify": {
 		  "appReady": "Update ready to install",
@@ -773,6 +788,8 @@ export default interface Resources {
 	  "empty": "No encoding jobs. Use \"Merge parts\" on a multi-part VOD in the Archive to queue one.",
 	  "error": "{{error}}<muted> — details in {{path}}</muted>",
 	  "file": "{{from}} → {{to}}",
+	  "keepingOriginal": "(keeping original)",
+	  "keepingOriginals": "(keeping originals)",
 	  "loading": "Loading queue…",
 	  "parts_one": "{{count}} part → {{to}}",
 	  "parts_other": "{{count}} parts → {{to}}",
@@ -838,6 +855,9 @@ export default interface Resources {
 	  "general": {
 		  "errorReports": "Send error reports",
 		  "errorReportsHint": "Tells {{brand}} when the recorder hits an error or crashes, so it can be fixed. Reports can name streamers and folders, never your logins.",
+		  "language": "Language",
+		  "languageHint": "The language {{app}} is shown in. A few messages from the recorder service are still in English.",
+		  "languageSystem": "System ({{language}})",
 		  "player": "Play recordings in",
 		  "playerHint": "{{app}} plays all of a recording's parts on one timeline. System player opens one part at a time in your default video app. A recording's menu offers the other one.",
 		  "playerSystem": "System player",

@@ -1,0 +1,53 @@
+{
+	"add": {
+		"urlRequired": "A URL é obrigatória.",
+		"platformRequired": "A plataforma e o nome de usuário são obrigatórios.",
+		"onceOnly": "Este site só pode ser gravado uma vez.",
+		"title": "Adicionar streamer",
+		"byUrl": "URL",
+		"byUsername": "Nome de usuário",
+		"url": "URL",
+		"urlPlaceholder": "https://…",
+		"platform": "Plataforma",
+		"platformPlaceholder": "Escolha a plataforma",
+		"noPlatforms": "Nenhuma plataforma encontrada.",
+		"username": "Nome de usuário",
+		"recordOnce": "Gravar uma vez",
+		"cancel": "Cancelar",
+		"checking": "Verificando…",
+		"submit": "Adicionar"
+	},
+	"off": "Desativado",
+	"options": {
+		"deleteParts": {
+			"inherit": "Usar o padrão geral",
+			"on": "Excluir após o processamento",
+			"off": "Manter as partes brutas"
+		},
+		"globalDefault": "Padrão geral",
+		"variant": "Variante",
+		"variantHint": "Qualidade a gravar (ex.: best, worst, 720p). Vazio = padrão geral.",
+		"template": "Modelo de saída",
+		"templateHint": "Estrutura de pastas própria deste streamer. Vazio = padrão geral.",
+		"deletePartsLabel": "Excluir arquivos das partes",
+		"splitSize": "Tamanho máximo do arquivo",
+		"splitSizeHint": "Divide o VOD ao atingir este tamanho bruto (ex.: \"2GB\"). Vazio = padrão geral; \"off\" = sem limite.",
+		"splitDuration": "Duração máxima",
+		"splitDurationHint": "Divide o VOD ao atingir esta duração (ex.: \"1h30m\"). Vazio = padrão geral; \"off\" = sem limite.",
+		"archive": "Pasta de arquivamento",
+		"archiveHint": "Move as gravações concluídas deste streamer da pasta de download para cá. Vazio = padrão geral; \"off\" = manter na pasta de download.",
+		"archiveHintContainer": "Move as gravações concluídas deste streamer da pasta de download para cá. Vazio = padrão geral; \"off\" = manter na pasta de download. No Docker, use um caminho do contêiner dentro de um volume montado (ex.: uma subpasta do volume de arquivamento, como <code>{{path}}</code>); caminhos do computador são recusados. Veja o guia do Docker ({{guide}} no repositório do gravador).",
+		"monitor": "Monitorar",
+		"monitorOn": "Gravar sempre que o streamer entrar ao vivo",
+		"monitorOff": "Gravar só a live atual (uma vez)",
+		"advanced": "Opções avançadas"
+	},
+	"dialog": {
+		"title": "Opções do streamer",
+		"protect": "Proteger as gravações deste streamer da limpeza",
+		"protectHint": "A limpeza automática nunca as exclui, nem as futuras.",
+		"cancel": "Cancelar",
+		"save": "Salvar",
+		"saving": "Salvando…"
+	}
+}

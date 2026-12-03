@@ -108,7 +108,22 @@
 	"menu": {
 		"quit": "Quit {{app}}",
 		"edit": "Edit",
-		"window": "Window"
+		"window": "Window",
+		"about": "About",
+		"hide": "Hide",
+		"hideOthers": "Hide Others",
+		"showAll": "Show All",
+		"undo": "Undo",
+		"redo": "Redo",
+		"cut": "Cut",
+		"copy": "Copy",
+		"paste": "Paste",
+		"pasteAndMatchStyle": "Paste and Match Style",
+		"delete": "Delete",
+		"selectAll": "Select All",
+		"minimize": "Minimize",
+		"zoom": "Zoom",
+		"bringAllToFront": "Bring All To Front"
 	},
 	"signInTitle": "Sign in to {{platform}}"
 }

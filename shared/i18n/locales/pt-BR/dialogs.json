@@ -1,0 +1,70 @@
+{
+	"quit": {
+		"inProgress_one": "{{count}} gravação em andamento",
+		"inProgress_many": "{{count}} gravações em andamento",
+		"inProgress_other": "{{count}} gravações em andamento",
+		"saving_one": "{{count}} gravação ainda sendo salva",
+		"saving_many": "{{count}} gravações ainda sendo salvas",
+		"saving_other": "{{count}} gravações ainda sendo salvas",
+		"finishingTitle": "Finalizando…",
+		"finishingText": "Salvando suas gravações. O app vai fechar sozinho quando terminar.",
+		"working": "Trabalhando…",
+		"quitNow": "Sair agora",
+		"title": "Sair do {{app}}?",
+		"description": "Sair para a gravação e termina de salvar seus arquivos em segundo plano antes de o app fechar.",
+		"descriptionPending": "{{pending}}. Sair para a gravação e termina de salvar seus arquivos em segundo plano antes de o app fechar.",
+		"cancel": "Cancelar",
+		"quit": "Sair"
+	},
+	"welcome": {
+		"title": "Boas-vindas ao {{app}}",
+		"description": "Adicione os streamers que você acompanha, e as transmissões deles são gravadas automaticamente quando entram ao vivo.",
+		"local": "A gravação acontece localmente neste computador. O serviço {{brand}} Cloud monitora os streamers e avisa você quando estão ao vivo.",
+		"logins": "Se você entrar em uma plataforma pela página Contas, esse login fica guardado neste dispositivo, criptografado, e nunca é enviado para a {{brand}}.",
+		"privacy": "Política de Privacidade",
+		"reports": "Enviar relatórios de erro",
+		"reportsText": "Quando o gravador encontra um erro ou trava, ele conta à {{brand}} o que deu errado para que possa ser corrigido. Os relatórios podem citar streamers e pastas, nunca seus logins. Você pode mudar isso depois nas Configurações.",
+		"whereTitle": "Onde ficam as gravações",
+		"whereText": "As gravações são salvas aqui enquanto são capturadas. Um disco local com bastante espaço livre é o ideal.",
+		"chooseFolder": "Escolher outra pasta",
+		"changeLater": "Você pode mudar isso depois nas Configurações.",
+		"catchingTitle": "Não perca nenhuma live",
+		"catchingText": "Ative para retomar as gravações automaticamente depois de reiniciar o computador.",
+		"startAtLogin": "Abrir ao iniciar a sessão",
+		"startAtLoginText": "Abre o {{app}} minimizado na bandeja do sistema quando você entra no computador.",
+		"skip": "Pular",
+		"back": "Voltar",
+		"next": "Próximo",
+		"finish": "Adicione seu primeiro streamer"
+	},
+	"bug": {
+		"title": "Relatar um erro",
+		"thanks": "Obrigado. O relatório chegou à {{brand}}.",
+		"intro": "Conte à {{brand}} o que deu errado. A versão do seu gravador, o ID do cliente e o sistema operacional são enviados junto.",
+		"reportId": "ID do relatório",
+		"noReply": "Os relatórios não recebem resposta. Para acompanhar, ou discutir em público, abra uma issue no GitHub: ela vai citar este relatório.",
+		"placeholder": "O que aconteceu e o que você esperava? Qual streamer ou plataforma, se for sobre uma gravação.",
+		"logs": "Anexar logs recentes",
+		"logsHint": "O final de cada arquivo de log. Os logs podem citar os streamers que você acompanha, suas pastas e os endereços aos quais o gravador se conectou, sem seu nome de usuário, e-mails e tokens. Nunca seus logins.",
+		"failed": "Não foi possível enviar: {{error}}",
+		"unavailable": "Esta versão não consegue enviar relatórios de bugs. Abra uma issue no GitHub.",
+		"issue": "Abrir uma issue no GitHub",
+		"done": "Concluído",
+		"sending": "Enviando…",
+		"send": "Enviar relatório"
+	},
+	"player": {
+		"openSystem": "Abrir {{file}} no player do sistema",
+		"download": "Baixar {{file}}"
+	},
+	"cookies": {
+		"required": "Cole seu cabeçalho Cookie primeiro.",
+		"title": "Adicionar cookies de {{platform}}",
+		"description": "Cole o cabeçalho <code>{{header}}</code> de uma aba de {{platform}} conectada no seu navegador (Ferramentas do desenvolvedor → Rede → uma solicitação → Cabeçalhos de solicitação → Cookie). Ele fica neste dispositivo e nunca é enviado.",
+		"insecure": "Esta página não usa HTTPS, então os cookies que você colar passam pela sua rede sem criptografia, e qualquer pessoa nela poderia entrar como você. Abra a interface web por HTTPS, ou no próprio computador do gravador em localhost, antes de colar um login.",
+		"placeholder": "nome=valor; nome2=valor2; …",
+		"cancel": "Cancelar",
+		"saving": "Salvando…",
+		"save": "Salvar login"
+	}
+}

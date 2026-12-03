@@ -37,6 +37,13 @@ No, only the video and audio.
 Yes. Each installation is independent: it has its own streamers, recordings
 and settings.
 
+**Is it available in my language?**
+The app speaks English, Spanish and Portuguese (Brazil). It follows your
+computer's language; to pick another, open **Settings › General › Language**.
+The `vod` command-line tool, logs and a few messages from the recorder
+service stay in English. [Translating the app](translating.md) explains how
+to help with a translation.
+
 **Can you add a platform?**
 Open a [feature request](https://github.com/vodlabs-io/recorder/issues/new/choose).
 Platform support is built into the VodLabs service as well as the app, so new

@@ -1,0 +1,32 @@
+{
+	"phase": {
+		"checking": "Procurando atualizações…",
+		"downloading": "Baixando {{version}}…",
+		"downloadingUpdate": "Baixando a atualização…",
+		"ready": "{{version}} pronta para instalar",
+		"readyUpdate": "Atualização pronta para instalar",
+		"upToDate": "Atualizado",
+		"failed": "A atualização falhou",
+		"available": "Versão {{version}} disponível",
+		"off": "As atualizações estão desativadas",
+		"idle": "Ainda não verificado"
+	},
+	"service": "Serviço de gravação",
+	"notConnected": "Não conectado.",
+	"container": "contêiner",
+	"intro": "O app e o serviço de gravação são atualizados juntos. As novas versões são baixadas automaticamente.",
+	"restarting": "Reiniciando o gravador…",
+	"installing": "Instalando…",
+	"install": "Instalar e reiniciar",
+	"reopen": "O app vai fechar e abrir de novo sozinho.",
+	"confirm": {
+		"title": "Instalar a atualização?",
+		"description": "{{pending}}. A instalação reinicia o gravador: ele para de gravar e salva o que já gravou.",
+		"cancel": "Cancelar",
+		"install": "Instalar"
+	},
+	"howTo": {
+		"container": "Atualize o contêiner com `{{command}}`.",
+		"desktop": "Instale pelo app de desktop ou execute `{{command}}`."
+	}
+}

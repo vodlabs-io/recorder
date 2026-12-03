@@ -1,0 +1,32 @@
+{
+	"phase": {
+		"checking": "Buscando actualizaciones…",
+		"downloading": "Descargando {{version}}…",
+		"downloadingUpdate": "Descargando la actualización…",
+		"ready": "{{version}} lista para instalar",
+		"readyUpdate": "Actualización lista para instalar",
+		"upToDate": "Actualizado",
+		"failed": "La actualización falló",
+		"available": "Versión {{version}} disponible",
+		"off": "Las actualizaciones están desactivadas",
+		"idle": "Todavía no se buscaron"
+	},
+	"service": "Servicio de grabación",
+	"notConnected": "No conectado.",
+	"container": "contenedor",
+	"intro": "La app y el servicio de grabación se actualizan juntos. Las versiones nuevas se descargan automáticamente.",
+	"restarting": "Reiniciando el grabador…",
+	"installing": "Instalando…",
+	"install": "Instalar y reiniciar",
+	"reopen": "La app se cerrará y se volverá a abrir sola.",
+	"confirm": {
+		"title": "¿Instalar la actualización?",
+		"description": "{{pending}}. Al instalar, el grabador se reinicia: deja de grabar y guarda lo que lleva grabado.",
+		"cancel": "Cancelar",
+		"install": "Instalar"
+	},
+	"howTo": {
+		"container": "Actualiza el contenedor con `{{command}}`.",
+		"desktop": "Instálala desde la app de escritorio o ejecuta `{{command}}`."
+	}
+}

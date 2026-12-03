@@ -1,0 +1,58 @@
+{
+	"connection": {
+		"connecting": "Conectando ao gravador…",
+		"downloading": "Preparando…",
+		"disconnected": "Gravador desconectado",
+		"unavailable": "Gravador indisponível",
+		"connected": "Conectado",
+		"retry": "Tentar de novo",
+		"reconnecting": "Reconectando ao serviço de gravação…",
+		"unreachable": "Não foi possível acessar o serviço de gravação. Ele ainda está em execução?"
+	},
+	"updateRequired": {
+		"title": "Este gravador é antigo demais para usar o serviço da {{brand}}",
+		"text": "Nada pode ser verificado nem gravado até ele ser atualizado.",
+		"textVersion": "Nada pode ser verificado nem gravado até ele ser atualizado para a {{version}}.",
+		"update": "Atualizar"
+	},
+	"registration": {
+		"title": "Este gravador não conseguiu acessar o serviço da {{brand}} para se configurar",
+		"text": "Ele continua tentando em segundo plano, e tudo aqui começa a funcionar assim que conseguir. Até lá, ele não consegue saber se alguém está ao vivo. Verifique a conexão com a internet deste computador."
+	},
+	"lastError": "Último erro: {{error}}",
+	"errorReports": {
+		"privacy": "O que vai em um relatório",
+		"no": "Não, obrigado",
+		"yes": "Enviar relatórios",
+		"title": "Quer ajudar a corrigir bugs enviando relatórios de erro?",
+		"text": "Quando o gravador encontra um erro ou trava, ele conta à {{brand}} o que deu errado. Os relatórios podem citar streamers e pastas, nunca seus logins. Você pode mudar isso nas Configurações."
+	},
+	"service": {
+		"unreachableTitle": "Não foi possível acessar o serviço da {{brand}}",
+		"unreachableText": "Ele continua tentando. As gravações em andamento continuam, mas nada pode ser verificado e nenhuma gravação nova começa até ele voltar.",
+		"blocked": "<title>Este gravador está bloqueado nos serviços em nuvem da {{brand}}</title> <muted>até {{date}}. Enquanto isso, nada é verificado e nenhuma gravação nova começa; as gravações em andamento continuam.</muted>",
+		"blockedOpen": "<title>Este gravador está bloqueado nos serviços em nuvem da {{brand}}</title> <muted>sem data de término. Enquanto isso, nada é verificado e nenhuma gravação nova começa; as gravações em andamento continuam.</muted>",
+		"clockTitle": "O relógio deste computador está errado",
+		"clockText": "Ele está {{skew}} fora, então o serviço da {{brand}} recusa todas as solicitações: nenhum streamer pode ser adicionado ou verificado, e nenhuma gravação nova começa. Ajuste a data, a hora e o fuso horário deste computador; ativar o horário automático nas configurações do sistema costuma resolver. O aviso some em até um minuto depois da correção.",
+		"rateLimited": "A lista de streamers mudou vezes demais",
+		"subscribeFailed": "Não foi possível atualizar seus streamers no serviço da {{brand}}",
+		"subscribeText": "Os streamers adicionados desde a última atualização ainda não são verificados, então não podem começar a gravar. Ele continua tentando.",
+		"subscribeRetryAt": "Os streamers adicionados desde a última atualização ainda não são verificados, então não podem começar a gravar. Ele tenta de novo às {{time}}."
+	},
+	"roots_one": "{{count}} pasta de armazenamento está indisponível: {{path}}",
+	"roots_many": "{{count}} pastas de armazenamento estão indisponíveis (unidade desconectada?).",
+	"roots_other": "{{count}} pastas de armazenamento estão indisponíveis (unidade desconectada?).",
+	"storage": {
+		"unavailable": "indisponível",
+		"unset": "(não definida)",
+		"more_one": "+{{count}} pasta",
+		"more_many": "+{{count}} pastas",
+		"more_other": "+{{count}} pastas",
+		"free": "{{free}} livres de {{total}}",
+		"usage": "Uso do disco de {{label}}",
+		"title": "Espaço em disco",
+		"full": "<strong>Sem espaço:</strong> <path>{{path}}</path> tem só {{free}} livres. As gravações não vão começar e as concluídas não podem ser movidas até você liberar espaço.",
+		"low": "<strong>Pouco espaço:</strong> <path>{{path}}</path> tem {{free}} livres.",
+		"cleanup": "<a>Configure a limpeza automática</a> para excluir gravações antigas antes que o disco encha."
+	}
+}

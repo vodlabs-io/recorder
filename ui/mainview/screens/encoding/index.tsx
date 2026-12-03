@@ -224,8 +224,9 @@ export default function Encoding() {
                         {j.type === "convert"
                           ? t("file", { from: j.inputs[0], to: j.output })
                           : t("parts", { count: j.inputs.length, to: j.output })}
-                        {!j.delete_parts &&
-                          (j.type === "convert" ? " (keeping original)" : " (keeping originals)")}
+                        {!j.delete_parts && (
+                          <> {j.type === "convert" ? t("keepingOriginal") : t("keepingOriginals")}</>
+                        )}
                       </span>
                       <span className="ml-auto flex shrink-0 items-center gap-1">
                         {j.warning && (

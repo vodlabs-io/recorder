@@ -17,3 +17,7 @@ mock.module("electrobun/main", () => ({
 	Updater: {},
 	Utils: {},
 }));
+
+// Tests read the host's English text, whatever the machine's OS language.
+const { setLanguageChoice } = await import("./src/bun/i18n");
+await setLanguageChoice("en");

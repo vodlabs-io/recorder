@@ -94,9 +94,12 @@ import {
 } from "./daemon-process";
 
 import { desktopLogPath, installFileLogging } from "./log-file";
-import { i18n, locale } from "./i18n";
+import { i18n, locale, setLanguageChoice, systemLanguages } from "./i18n";
+import { loadLanguageChoice, saveLanguageChoice } from "./language-choice";
 import { formatPercent } from "../../../shared/i18n/format";
 
+// The language picked in Settings, before the host writes any text.
+await setLanguageChoice(await loadLanguageChoice());
 const t = i18n.getFixedT(null, "desktop");
 
 // Before anything else logs: everything above this point lands only on stdout.
@@ -292,6 +295,15 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         supported: startAtLoginSupported(),
         enabled: await getStartAtLogin(),
       }),
+      getSystemLanguages: () => systemLanguages(),
+      setAppLanguage: async ({ choice }) => {
+        await saveLanguageChoice(choice);
+        if (await setLanguageChoice(choice)) {
+          setAppMenu();
+          renderTray();
+        }
+        return true;
+      },
       setStartAtLogin: async ({ enabled }) => ({
         supported: startAtLoginSupported(),
         enabled: await setStartAtLogin(enabled),
@@ -1223,49 +1235,54 @@ function showMainWindow(): void {
   createMainWindow();
 }
 
-ApplicationMenu.setApplicationMenu([
-  {
-    label: "VodLabs Recorder",
-    submenu: [
-      { role: "about" },
-      { type: "separator" },
-      { role: "hide" },
-      { role: "hideOthers" },
-      { role: "showAll" },
-      { type: "separator" },
-      // A custom action (not role: "quit") so quitting routes through
-      // requestQuit for a graceful daemon shutdown. Keeps the standard Cmd+Q.
-      {
-        label: t("menu.quit"),
-        action: "quit",
-        accelerator: "CmdOrCtrl+Q",
-      },
-    ],
-  },
-  {
-    label: t("menu.edit"),
-    submenu: [
-      { role: "undo" },
-      { role: "redo" },
-      { type: "separator" },
-      { role: "cut" },
-      { role: "copy" },
-      { role: "paste" },
-      { role: "pasteAndMatchStyle" },
-      { role: "delete" },
-      { role: "selectAll" },
-    ],
-  },
-  {
-    label: t("menu.window"),
-    submenu: [
-      { role: "minimize" },
-      { role: "zoom" },
-      { type: "separator" },
-      { role: "bringAllToFront" },
-    ],
-  },
-]);
+// setAppMenu (re)builds the app menu in the current language. Electrobun
+// labels the standard items (role) in English unless given a label.
+function setAppMenu(): void {
+  ApplicationMenu.setApplicationMenu([
+    {
+      label: "VodLabs Recorder",
+      submenu: [
+        { role: "about", label: t("menu.about") },
+        { type: "separator" },
+        { role: "hide", label: t("menu.hide") },
+        { role: "hideOthers", label: t("menu.hideOthers") },
+        { role: "showAll", label: t("menu.showAll") },
+        { type: "separator" },
+        // A custom action (not role: "quit") so quitting routes through
+        // requestQuit for a graceful daemon shutdown. Keeps the standard Cmd+Q.
+        {
+          label: t("menu.quit"),
+          action: "quit",
+          accelerator: "CmdOrCtrl+Q",
+        },
+      ],
+    },
+    {
+      label: t("menu.edit"),
+      submenu: [
+        { role: "undo", label: t("menu.undo") },
+        { role: "redo", label: t("menu.redo") },
+        { type: "separator" },
+        { role: "cut", label: t("menu.cut") },
+        { role: "copy", label: t("menu.copy") },
+        { role: "paste", label: t("menu.paste") },
+        { role: "pasteAndMatchStyle", label: t("menu.pasteAndMatchStyle") },
+        { role: "delete", label: t("menu.delete") },
+        { role: "selectAll", label: t("menu.selectAll") },
+      ],
+    },
+    {
+      label: t("menu.window"),
+      submenu: [
+        { role: "minimize", label: t("menu.minimize") },
+        { role: "zoom", label: t("menu.zoom") },
+        { type: "separator" },
+        { role: "bringAllToFront", label: t("menu.bringAllToFront") },
+      ],
+    },
+  ]);
+}
+setAppMenu();
 
 // The app-menu Quit (and its Cmd+Q accelerator) is a custom action, so route it
 // through requestQuit for a graceful daemon shutdown, same as the tray's Quit.

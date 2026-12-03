@@ -7,6 +7,8 @@ Thanks for helping. Bug reports, fixes and improvements are all welcome.
 - **A platform stopped working?** Use the "A platform stopped working" form.
   Platform support lives in the VodLabs service as well as in the app, so most
   of these are fixed on the service side, without a new release.
+- **Want to fix or add a translation?** See
+  [Translating the app](docs/translating.md).
 - **Have a question or an idea?** Start a
   [discussion](https://github.com/vodlabs-io/recorder/discussions).
 - **Found a security problem?** Please report it privately, as

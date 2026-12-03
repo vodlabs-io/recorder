@@ -119,6 +119,10 @@ const electrobunClient: DaemonClient = {
 
   getStartAtLogin: () => req.getStartAtLogin({}),
   setStartAtLogin: (enabled) => req.setStartAtLogin({ enabled }),
+  getSystemLanguages: () => req.getSystemLanguages({}),
+  setAppLanguage: async (choice) => {
+    await req.setAppLanguage({ choice })
+  },
   signOut: () => Promise.resolve(),
   prepareMedia: async () => {
     if (!media) {

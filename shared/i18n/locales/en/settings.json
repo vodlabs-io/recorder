@@ -6,6 +6,9 @@
 		"saved": "Saved — applies to new recordings"
 	},
 	"general": {
+		"language": "Language",
+		"languageSystem": "System ({{language}})",
+		"languageHint": "The language {{app}} is shown in. A few messages from the recorder service are still in English.",
 		"theme": "Theme",
 		"themeLight": "Light",
 		"themeDark": "Dark",

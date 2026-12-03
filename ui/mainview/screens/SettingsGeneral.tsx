@@ -10,7 +10,16 @@ import { refreshErrorReports, setErrorReports, useErrorReports } from "@/lib/err
 import { PrivacyLink } from "@/components/error-reports-banner"
 import { hasPlayerChoice, useDefaultPlayer, type Player } from "@/lib/play-vod"
 import { appStore } from "../state/app-state"
-import { defaultVariables } from "@shared/i18n/languages"
+import {
+  defaultVariables,
+  languageFor,
+  languageName,
+  supportedLanguages,
+  systemLanguage,
+  type LanguageChoice,
+} from "@shared/i18n/languages"
+import { languageChoice, osLanguages } from "@/i18n"
+import { chooseLanguage } from "@/lib/language"
 
 const appName = defaultVariables.app
 
@@ -26,6 +35,13 @@ function SettingsGeneral() {
   const [busy, setBusy] = useState(false)
   // The daemon's answer to sending error reports; null until it has been read.
   const reports = useErrorReports()
+  const [language, setLanguage] = useState<LanguageChoice>(languageChoice)
+  // Each language is named in itself, so a user who can't read the current
+  // one still finds their own.
+  const languageLabel = (choice: LanguageChoice) =>
+    choice === systemLanguage
+      ? t("languageSystem", { language: languageName(languageFor(systemLanguage, osLanguages())) })
+      : languageName(choice)
 
   useEffect(() => {
     getDaemonClient()
@@ -37,6 +53,11 @@ function SettingsGeneral() {
       .catch(() => setSupported(false))
     void refreshErrorReports()
   }, [])
+
+  function handleChangeLanguage(choice: LanguageChoice) {
+    setLanguage(choice)
+    void chooseLanguage(choice)
+  }
 
   function handleChangeTheme(theme: Theme) {
     setTheme(theme)
@@ -60,6 +81,30 @@ function SettingsGeneral() {
         <CardContent className="flex">
           <div className="space-y-6">
             <SettingsRow
+              label={t("language")}
+              control={
+                <Select<LanguageChoice>
+                  value={language}
+                  onValueChange={(value) => value && handleChangeLanguage(value)}
+                >
+                  <SelectTrigger>
+                    <SelectValue>{(value: LanguageChoice) => languageLabel(value)}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={systemLanguage}>{languageLabel(systemLanguage)}</SelectItem>
+                    {supportedLanguages.map((tag) => (
+                      <SelectItem key={tag} value={tag} lang={tag}>
+                        {languageLabel(tag)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              }
+            >
+              <SettingsHint>{t("languageHint")}</SettingsHint>
+            </SettingsRow>
+
+            <SettingsRow
               label={t("theme")}
               control={
                 <Select<Theme>
@@ -67,7 +112,11 @@ function SettingsGeneral() {
                   onValueChange={(value) => value && handleChangeTheme(value)}
                 >
                   <SelectTrigger>
-                    <SelectValue className="capitalize" />
+                    <SelectValue>
+                      {(value: Theme) =>
+                        value === "light" ? t("themeLight") : value === "dark" ? t("themeDark") : t("themeSystem")
+                      }
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="light">{t("themeLight")}</SelectItem>

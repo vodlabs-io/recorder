@@ -1,0 +1,43 @@
+{
+	"stage": {
+		"copy": "Copiando",
+		"finalize": "Finalizando",
+		"encode": "Codificando"
+	},
+	"status": {
+		"queued": "Na fila",
+		"done": "Concluído",
+		"failed": "Falhou",
+		"cancelled": "Cancelado"
+	},
+	"progress": {
+		"starting": "Iniciando…",
+		"copying": "Copiando para o armazenamento…",
+		"copyingPercent": "Copiando para o armazenamento… {{percent}}",
+		"left": "faltam {{time}}",
+		"speed": "velocidade {{speed}}×",
+		"encoding": "Codificando…"
+	},
+	"title": "Fila de codificação",
+	"resume": "Retomar a fila",
+	"pause": "Pausar a fila",
+	"paused": "A fila está pausada: o trabalho em andamento termina, mas nenhum novo começa até você retomar.",
+	"loading": "Carregando a fila…",
+	"empty": "Nenhum trabalho de codificação. Use \"Juntar partes\" em um VOD com várias partes na Biblioteca para adicionar um.",
+	"file": "{{from}} → {{to}}",
+	"parts_one": "{{count}} parte → {{to}}",
+	"parts_many": "{{count}} partes → {{to}}",
+	"parts_other": "{{count}} partes → {{to}}",
+	"keepingOriginal": "(mantém o original)",
+	"keepingOriginals": "(mantém os originais)",
+	"actions": {
+		"watch": "Assistir",
+		"top": "Mover para o topo",
+		"up": "Mover para cima",
+		"down": "Mover para baixo",
+		"cancel": "Cancelar",
+		"retry": "Tentar de novo",
+		"remove": "Remover da lista"
+	},
+	"error": "{{error}}<muted>: detalhes em {{path}}</muted>"
+}

@@ -1,4 +1,4 @@
-// Client-local UI preferences (theme, table column visibility and page size).
+// Client-local UI preferences (theme, language, table column visibility and page size).
 
 export interface Preferences {
   theme: string
@@ -11,6 +11,9 @@ export interface Preferences {
   // Where recordings play by default on a host that has both: the app's own
   // player, or the OS default video player.
   player: "app" | "os"
+  // The language picked in Settings, or "system" to follow the OS. Read
+  // directly by i18n/index.ts, so the first render uses it.
+  language: string
 }
 
 const PREFS_KEY = "vodlabs-recorder-preferences"

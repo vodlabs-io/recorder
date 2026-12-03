@@ -1,0 +1,103 @@
+{
+	"reason": {
+		"platform": "{{site}} no incluye esta plataforma",
+		"access": "se grabó detrás de un inicio de sesión, un muro de pago o una verificación de edad",
+		"adult": "la transmisión se marcó como para adultos",
+		"excluded": "lo excluiste tú",
+		"no_manifest": "no tiene {{file}}, así que no se conocen su streamer ni sus horarios",
+		"not_ready": "todavía se está procesando, moviendo o codificando",
+		"files": "falta un archivo o tiene demasiados archivos",
+		"copy": "otra carpeta tiene los mismos archivos y es la que se comparte",
+		"none": "sin motivo indicado"
+	},
+	"state": {
+		"preparing": "Preparando",
+		"sharing": "Enviando",
+		"pending": "En revisión",
+		"listed": "Compartido",
+		"refused": "Rechazado",
+		"withdrawn": "Retirado",
+		"not_shared": "No compartido"
+	},
+	"blocked": {
+		"not_linked": "Este grabador ya no tiene una sesión iniciada en una cuenta de {{brand}}. Vuelve a iniciar sesión para compartir.",
+		"not_enabled": "Compartir es una prueba cerrada y tu cuenta todavía no está incluida. No se comparte nada hasta que lo esté.",
+		"sharing_suspended": "La función de compartir está suspendida para tu cuenta. No se muestra nada de este grabador.",
+		"other": "El servicio de {{brand}} no está aceptando lo que comparte este grabador ({{reason}})."
+	},
+	"exclusion": {
+		"platform": "Todo lo de {{platform}}",
+		"streamer": "{{name}} en {{platform}}",
+		"vod": "Un VOD de {{name}} en {{platform}}",
+		"vodDated": "Un VOD de {{name}} en {{platform}} del {{date}}",
+		"session": "Un VOD (sesión {{id}})"
+	},
+	"hashRateDefault": "{{rate}} (predeterminada)",
+	"notice": {
+		"blocked": "No se está compartiendo nada",
+		"unreachable": "Compartir no pudo conectarse con {{brand}}"
+	},
+	"title": "Compartir",
+	"share": "Compartir mis VODs",
+	"on": "Activado · sesión iniciada como {{account}}",
+	"off": "Desactivado · sesión iniciada como {{account}}",
+	"yourAccount": "tu cuenta",
+	"hint": "Muestra tus VODs en {{site}}, para que quien se perdió una transmisión pueda encontrarlos; mientras Compartir sea una prueba cerrada, solo el equipo de {{brand}} ve las publicaciones. De cada VOD envía el streamer, el título, los horarios, los tamaños y hashes de los archivos, un póster y un storyboard. Nunca se envían el video, los nombres y rutas de tus carpetas, tus registros ni tus sesiones de las plataformas, y no se comparten VODs de transmisiones de pago, con verificación de edad o para adultos.",
+	"whatsSent": "Qué se envía",
+	"signIn": {
+		"text": "Inicia sesión en una cuenta de {{brand}} para compartir tus VODs en {{site}}. Iniciar sesión solo permite que este grabador comparta: la cuenta no le envía nada, y Compartir sigue desactivado hasta que lo actives aquí.",
+		"opening": "Abriendo el navegador…",
+		"button": "Iniciar sesión en {{brand}}",
+		"confirm": "Confirma en tu navegador para terminar."
+	},
+	"status": {
+		"label": "Estado",
+		"shared": "Compartidos",
+		"checking": "En revisión",
+		"preparing": "Preparando",
+		"notShared": "No compartidos",
+		"hashing_one": "Calculando el hash de {{count}} archivo: {{done}} de {{total}}",
+		"hashing_many": "Calculando el hash de {{count}} archivos: {{done}} de {{total}}",
+		"hashing_other": "Calculando el hash de {{count}} archivos: {{done}} de {{total}}",
+		"lastChecked": "Última verificación: {{date}}"
+	},
+	"hashRate": {
+		"label": "Velocidad de hash",
+		"hint": "A qué velocidad se leen los archivos de VOD para calcular su hash antes de compartirlos. Más lento deja más disco o NAS libre para grabar."
+	},
+	"exclusions": {
+		"title": "Excluido de Compartir",
+		"excluded": "Excluido",
+		"nothing": "Nada por ahora",
+		"shareAgain": "Volver a compartir",
+		"hint": "Excluir una plataforma o un streamer también excluye sus VODs futuros. Un VOD que ya se compartió se retira de {{site}}.",
+		"exclude": "Excluir",
+		"platform": "Una plataforma…",
+		"streamer": "Un streamer…"
+	},
+	"vods": {
+		"title": "Tus VODs",
+		"all": "Todos ({{n}})",
+		"shared": "Compartidos ({{n}})",
+		"notShared": "No compartidos ({{n}})",
+		"empty": "No hay VODs aquí.",
+		"streamer": "Streamer",
+		"recorded": "Grabado",
+		"size": "Tamaño",
+		"sharing": "Compartir",
+		"more_one": "Mostrar más (queda {{count}})",
+		"more_many": "Mostrar más (quedan {{count}})",
+		"more_other": "Mostrar más (quedan {{count}})",
+		"shareAgain": "Volver a compartir",
+		"dontShare": "No compartir"
+	},
+	"account": {
+		"signedIn": "Sesión iniciada",
+		"menu": "Compartir",
+		"yourAccount": "Tu cuenta",
+		"signOut": "Cerrar sesión",
+		"signOutTitle": "¿Cerrar la sesión de {{email}}?",
+		"signOutText": "Los VODs que comparte este grabador se retiran de {{site}}. Tus grabaciones se quedan donde están y puedes volver a iniciar sesión cuando quieras.",
+		"cancel": "Cancelar"
+	}
+}

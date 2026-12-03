@@ -341,7 +341,7 @@ function Dashboard() {
                   )
                 }
               >
-                <SelectTrigger className="w-36">
+                <SelectTrigger className="w-auto min-w-36">
                   <SelectValue placeholder={t("toolbar.platform")}>
                     {(value: string | null) =>
                       !value || value === "all"

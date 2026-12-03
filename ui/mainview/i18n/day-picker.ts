@@ -3,8 +3,10 @@
 // English user keeps the same calendar.
 import type { DayPickerLocale } from "react-day-picker"
 import { enUS } from "react-day-picker/locale/en-US"
+import { es } from "react-day-picker/locale/es"
+import { ptBR } from "react-day-picker/locale/pt-BR"
 
-const locales: Record<string, DayPickerLocale> = { en: enUS }
+const locales: Record<string, DayPickerLocale> = { en: enUS, es, "pt-BR": ptBR }
 
 export function dayPickerLocale(language: string): DayPickerLocale {
   return locales[language] ?? enUS

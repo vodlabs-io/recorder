@@ -1,0 +1,32 @@
+{
+	"expiry": {
+		"expired": "Expirado",
+		"noDate": "Sem data definida",
+		"expiring": "Expirando",
+		"in": "em {{time}}"
+	},
+	"status": {
+		"signedOut": "Não conectado",
+		"active": "Ativo",
+		"expired": "Expirado"
+	},
+	"intro": "Entre nas plataformas de streaming para gravar lives privadas, +18 e em alta qualidade. Algumas plataformas exigem login para monitorar e gravar (todos os streamers ficam restritos até você entrar). Seus logins ficam neste dispositivo e nunca são enviados para a vodlabs.",
+	"headless": "Este gravador roda sem o app de desktop (no Docker, por exemplo), então os logins são adicionados colando um cabeçalho de cookies de um navegador em que você esteja conectado. Eles não são renovados para você: cole um novo quando expirar. Até lá, o status fica desconhecido.",
+	"headlessAge": "Salas de {{platform}} com restrição de idade também precisam do app de desktop e são puladas aqui. Todo o resto grava normalmente.",
+	"columns": {
+		"platform": "Plataforma",
+		"account": "Conta",
+		"status": "Status",
+		"expires": "Login expira",
+		"actions": "Ações"
+	},
+	"none": "Nenhuma plataforma oferece login ainda.",
+	"signedIn": "conectado",
+	"noExpiry": "Este login não tem data de expiração. Ele dura até a plataforma desconectar você.",
+	"opening": "Abrindo…",
+	"signIn": "Entrar",
+	"pasteCookies": "Colar cookies",
+	"addCookies": "Adicionar cookies",
+	"signInAgain": "Entrar de novo",
+	"signOut": "Sair"
+}

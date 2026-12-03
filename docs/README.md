@@ -15,6 +15,7 @@
   everything is stored.
 - [Troubleshooting](troubleshooting.md)
 - [FAQ](faq.md)
+- [Translating the app](translating.md)
 
 How the recorder works with the VodLabs service:
 

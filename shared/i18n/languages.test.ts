@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formattingLocale, resolveLanguage } from "./languages";
+import { formattingLocale, languageFor, languageName, resolveLanguage, systemLanguage } from "./languages";
 
 // The candidate languages, so matching is tested before any of them ships.
 const candidates = ["en", "zh-Hans", "ja", "ko", "es", "pt-BR"];
@@ -53,5 +53,32 @@ describe("formattingLocale", () => {
 	test("never crosses scripts", () => {
 		expect(formattingLocale(["zh-TW", "zh-CN"], "zh-Hans")).toBe("zh-CN");
 		expect(formattingLocale(["pt-PT"], "pt-BR")).toBe("pt-PT");
+	});
+});
+
+describe("languageFor", () => {
+	const supported = ["en", "es", "pt-BR"];
+
+	test("system follows the OS list", () => {
+		expect(languageFor(systemLanguage, ["ja-JP", "es-MX"], supported)).toBe("es");
+		expect(languageFor(systemLanguage, ["de"], supported)).toBe("en");
+	});
+
+	test("a choice wins over the OS, and gives way to it when no catalog serves it", () => {
+		expect(languageFor("pt-BR", ["es-MX"], supported)).toBe("pt-BR");
+		expect(languageFor("en", ["es-MX"], supported)).toBe("en");
+		expect(languageFor("ja", ["es-MX"], supported)).toBe("es");
+	});
+});
+
+describe("languageName", () => {
+	test("names a language in itself, capitalized", () => {
+		expect(languageName("es")).toBe("Español");
+		expect(languageName("en")).toBe("English");
+		expect(languageName("pt-BR")).toStartWith("Português");
+	});
+
+	test("the tag when it is not a language", () => {
+		expect(languageName("not a tag")).toBe("not a tag");
 	});
 });

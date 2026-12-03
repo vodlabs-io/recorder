@@ -408,6 +408,11 @@ export class WebDaemonClient implements DaemonClient {
   setStartAtLogin = () =>
     Promise.resolve<StartAtLogin>({ supported: false, enabled: false })
 
+  // A browser's navigator.languages is the full list already, and the daemon
+  // writes no text of its own in the user's language.
+  getSystemLanguages = () => Promise.resolve<string[]>([])
+  setAppLanguage = () => Promise.resolve()
+
   mediaUrl = (dir: string, file: string, download = false) =>
     this.urls.media(dir, file, download)
   prepareMedia = () => Promise.resolve(true)

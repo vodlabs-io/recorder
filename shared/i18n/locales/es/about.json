@@ -1,0 +1,48 @@
+{
+	"stats": {
+		"subscribed": "Suscritos",
+		"recording": "Grabando",
+		"vods": "VODs",
+		"appVersion": "Versión de la app",
+		"devVersion": "{{version}} dev",
+		"daemonVersion": "Versión del servicio",
+		"daemonUptime": "Tiempo activo del servicio"
+	},
+	"links": {
+		"website": "Sitio web",
+		"docs": "Documentación",
+		"source": "Código fuente",
+		"privacy": "Privacidad",
+		"license": "Licencia",
+		"notices": "Avisos de terceros"
+	},
+	"actions": {
+		"reportBug": "Informar un error",
+		"copyDiagnostics": "Copiar diagnóstico",
+		"copied": "Copiado",
+		"openLogs": "Abrir carpeta de registros"
+	},
+	"disclaimer": "El código fuente de {{app}} está disponible públicamente. No está afiliado a ninguna de las plataformas desde las que graba ni respaldado por ellas.",
+	"daemon": {
+		"loading": "Cargando información del servicio…",
+		"url": "URL del servicio",
+		"containerPaths": "Las rutas que se muestran están dentro del contenedor Docker. Las rutas del equipo las definen los volúmenes de tu {{file}}. Consulta los registros con <cmd>{{command}}</cmd>."
+	},
+	"paths": {
+		"download": "Carpeta de descarga",
+		"archive": "Carpeta de archivado",
+		"config": "Archivo de configuración",
+		"streamers": "Archivo de streamers",
+		"daemonLog": "Registro del servicio",
+		"sessionLog": "Registro de sesión",
+		"processingLog": "Registro de procesamiento",
+		"cloudLog": "Registro de la nube",
+		"scraperLog": "Registro del scraper",
+		"desktopLog": "Registro de la app de escritorio",
+		"inContainer": "en el contenedor"
+	},
+	"backend": {
+		"version": "backend {{version}}",
+		"uptime": "activo desde hace {{uptime}}"
+	}
+}

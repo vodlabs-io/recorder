@@ -1,0 +1,53 @@
+{
+	"add": {
+		"urlRequired": "La URL es obligatoria.",
+		"platformRequired": "La plataforma y el nombre de usuario son obligatorios.",
+		"onceOnly": "Este sitio solo se puede grabar una vez.",
+		"title": "Agregar streamer",
+		"byUrl": "URL",
+		"byUsername": "Nombre de usuario",
+		"url": "URL",
+		"urlPlaceholder": "https://…",
+		"platform": "Plataforma",
+		"platformPlaceholder": "Elige una plataforma",
+		"noPlatforms": "No se encontraron plataformas.",
+		"username": "Nombre de usuario",
+		"recordOnce": "Grabar una vez",
+		"cancel": "Cancelar",
+		"checking": "Verificando…",
+		"submit": "Agregar"
+	},
+	"off": "Desactivado",
+	"options": {
+		"deleteParts": {
+			"inherit": "Usar el valor general",
+			"on": "Eliminar después de procesar",
+			"off": "Conservar las partes sin procesar"
+		},
+		"globalDefault": "Valor general",
+		"variant": "Variante",
+		"variantHint": "Calidad que se graba (p. ej., best, worst, 720p). Vacío = valor general.",
+		"template": "Plantilla de salida",
+		"templateHint": "Estructura de carpetas propia de este streamer. Vacío = valor general.",
+		"deletePartsLabel": "Eliminar archivos de partes",
+		"splitSize": "Tamaño máximo de archivo",
+		"splitSizeHint": "Divide el VOD al llegar a este tamaño sin procesar (p. ej., \"2GB\"). Vacío = valor general; \"off\" = sin límite.",
+		"splitDuration": "Duración máxima",
+		"splitDurationHint": "Divide el VOD al llegar a esta duración (p. ej., \"1h30m\"). Vacío = valor general; \"off\" = sin límite.",
+		"archive": "Carpeta de archivado",
+		"archiveHint": "Mueve aquí las grabaciones terminadas de este streamer, fuera de la carpeta de descarga. Vacío = valor general; \"off\" = dejarlas en la carpeta de descarga.",
+		"archiveHintContainer": "Mueve aquí las grabaciones terminadas de este streamer, fuera de la carpeta de descarga. Vacío = valor general; \"off\" = dejarlas en la carpeta de descarga. En Docker, usa una ruta del contenedor dentro de un volumen montado (p. ej., una subcarpeta del volumen de archivado, como <code>{{path}}</code>); las rutas del equipo se rechazan. Consulta la guía de Docker ({{guide}} en el repositorio del grabador).",
+		"monitor": "Monitorear",
+		"monitorOn": "Grabar cada vez que el streamer esté en vivo",
+		"monitorOff": "Grabar solo la transmisión actual (una vez)",
+		"advanced": "Opciones avanzadas"
+	},
+	"dialog": {
+		"title": "Opciones del streamer",
+		"protect": "Proteger las grabaciones de este streamer de la limpieza",
+		"protectHint": "La limpieza automática nunca las elimina, tampoco las futuras.",
+		"cancel": "Cancelar",
+		"save": "Guardar",
+		"saving": "Guardando…"
+	}
+}

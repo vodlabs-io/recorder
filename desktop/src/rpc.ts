@@ -61,6 +61,12 @@ export type AppRPCType = {
       // which is not always what was asked for — see desktop/src/bun/start-at-login.
       getStartAtLogin: { params: {}; response: StartAtLogin };
       setStartAtLogin: { params: { enabled: boolean }; response: StartAtLogin };
+      // Languages. The webview reports only the OS's first language, so the
+      // host reads the full list; and the webview tells the host the language
+      // picked in Settings ("system" to follow the OS), which the tray,
+      // notifications and app menu then use, from the next start on too.
+      getSystemLanguages: { params: {}; response: string[] };
+      setAppLanguage: { params: { choice: string }; response: boolean };
       // Third-party platform logins (Accounts page). PRIVACY: platformLogin opens
       // a webview to the platform's login page, captures the resulting cookies
       // (incl. HttpOnly) from that webview's own session, and hands them to the

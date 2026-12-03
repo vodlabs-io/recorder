@@ -1,0 +1,100 @@
+{
+	"daemonNotConnected": "O serviço de gravação não está conectado.",
+	"open": "Abrir",
+	"duration": {
+		"minutes_one": "{{count}} minuto",
+		"minutes_many": "{{count}} minutos",
+		"minutes_other": "{{count}} minutos",
+		"hours_one": "{{count}} hora",
+		"hours_many": "{{count}} horas",
+		"hours_other": "{{count}} horas"
+	},
+	"unknownStreamer": "Streamer desconhecido",
+	"noMonitorReason": "Sites sem suporte próprio só podem ser gravados uma vez",
+	"pagination": {
+		"rowsPerPage": "Linhas por página",
+		"page": "Página {{page}}",
+		"previous": "Anterior",
+		"next": "Próxima",
+		"previousPage": "Ir para a página anterior",
+		"nextPage": "Ir para a próxima página"
+	},
+	"nav": {
+		"dashboard": "Painel",
+		"vods": "Biblioteca de VODs",
+		"encoding": "Codificação",
+		"accounts": "Contas",
+		"update": "Atualização",
+		"settings": "Configurações",
+		"general": "Geral",
+		"files": "Arquivos",
+		"cleanup": "Limpeza",
+		"sharing": "Compartilhamento",
+		"recording": "Gravação",
+		"processing": "Processamento",
+		"about": "Sobre",
+		"signOut": "Sair"
+	},
+	"polling": {
+		"title": "Com que frequência os streamers são verificados",
+		"summary": "Intervalo de verificação estimado de cada plataforma.",
+		"view": "Ver",
+		"description": "Tempo estimado entre verificações de cada plataforma.",
+		"platform": "Plataforma",
+		"interval": "Intervalo",
+		"loading": "Carregando intervalos de verificação…",
+		"none": "Nenhuma plataforma informou seu intervalo.",
+		"unknown": "desconhecido",
+		"refreshFailed": "Não foi possível atualizar: {{error}}"
+	},
+	"folderSuggestion": {
+		"writable": "volume montado",
+		"readOnly": "volume montado, somente leitura"
+	},
+	"ui": {
+		"close": "Fechar",
+		"pagination": "paginação",
+		"morePages": "Mais páginas",
+		"sidebar": "Barra lateral",
+		"sidebarDescription": "Mostra a barra lateral para celular.",
+		"toggleSidebar": "Mostrar ou ocultar a barra lateral"
+	},
+	"breadcrumb": {
+		"dashboard": "Painel",
+		"vods": "VODs",
+		"encoding": "Codificação",
+		"accounts": "Contas",
+		"update": "Atualização",
+		"settings": "Configurações",
+		"general": "Geral",
+		"files": "Arquivos",
+		"cleanup": "Limpeza",
+		"sharing": "Compartilhamento",
+		"recording": "Gravação",
+		"processing": "Processamento",
+		"about": "Sobre"
+	},
+	"age": {
+		"year_one": "{{count}} a",
+		"year_many": "{{count}} a",
+		"year_other": "{{count}} a",
+		"month_one": "{{count}} mês",
+		"month_many": "{{count}} meses",
+		"month_other": "{{count}} meses",
+		"week_one": "{{count}} sem",
+		"week_many": "{{count}} sem",
+		"week_other": "{{count}} sem",
+		"day_one": "{{count}} d",
+		"day_many": "{{count}} d",
+		"day_other": "{{count}} d",
+		"hour_one": "{{count}} h",
+		"hour_many": "{{count}} h",
+		"hour_other": "{{count}} h",
+		"minute_one": "{{count}} min",
+		"minute_many": "{{count}} min",
+		"minute_other": "{{count}} min",
+		"second_one": "{{count}} s",
+		"second_many": "{{count}} s",
+		"second_other": "{{count}} s"
+	}
+}

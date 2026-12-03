@@ -1,0 +1,139 @@
+{
+	"status": {
+		"label": {
+			"blocked_no_space": "Sem espaço em disco",
+			"recording": "Gravando",
+			"lagging": "Com atraso",
+			"live_paused": "Live pausada",
+			"processing": "Processando",
+			"moving": "Movendo",
+			"restricted": "Restrito",
+			"live": "Ao vivo",
+			"disabled": "Desativado",
+			"monitoring": "Monitorando",
+			"idle": "Inativo",
+			"unavailable": "Indisponível",
+			"defunct": "Inexistente",
+			"invalid": "Inválido"
+		},
+		"oneShotOnlyLive": "Só enquanto estiver ao vivo",
+		"oneShotEnableRecording": "Ative a gravação primeiro",
+		"tooltip": {
+			"noSpace": "Não está gravando: a pasta de download ficou sem espaço",
+			"recording": "Gravando",
+			"monitoring": "Monitorando",
+			"processing": "Processando",
+			"moving": "Movendo para o destino",
+			"lagging": "Com atraso",
+			"paused": "Live pausada",
+			"movingRetrying": "Movendo para o destino (tentando de novo)",
+			"interrupted": "Gravação interrompida; ela continua se a gravação recomeçar a tempo",
+			"idle": "Inativo",
+			"liveNotRecording": "Ao vivo (gravação desativada)",
+			"disabled": "Gravação desativada",
+			"invalid": "Inválido",
+			"unavailable": "Conta indisponível",
+			"defunct": "A conta não existe mais; não é mais verificada",
+			"restricted": "Restrito",
+			"signIn": "É preciso entrar",
+			"live": "Ao vivo"
+		}
+	},
+	"empty": {
+		"title": "Nenhum streamer ainda",
+		"description": "Adicione um streamer para começar a monitorar o canal. A gravação começa sozinha sempre que ele entrar ao vivo.",
+		"add": "Adicionar streamer"
+	},
+	"columns": {
+		"streamer": "Streamer",
+		"platform": "Plataforma",
+		"status": "Status",
+		"last_live": "Última live",
+		"vods": "VODs",
+		"added": "Adicionado",
+		"monitor": "Monitorar",
+		"record": "Gravar",
+		"actions": "Ações"
+	},
+	"remove": {
+		"tooltip": "Remover",
+		"title": "Remover o streamer?",
+		"description": "Isso vai parar de gravar <name>{{name}}</name>. Tem certeza?",
+		"cancel": "Cancelar",
+		"confirm": "Sim, remover"
+	},
+	"recordedOnce": "Gravado uma vez. Remova para parar de gravar.",
+	"recordedOnceMonitor": "Gravado uma vez. Remova para parar de gravar ou ative o monitoramento primeiro.",
+	"menu": {
+		"open": "Abrir menu",
+		"edit": "Editar opções",
+		"check": "Verificar agora",
+		"browser": "Abrir no navegador",
+		"cancelMove": "Cancelar a transferência"
+	},
+	"toolbar": {
+		"search": "Pesquisar streamers…",
+		"clear": "Limpar filtros",
+		"platform": "Plataforma",
+		"allPlatforms": "Todas as plataformas",
+		"columns": "Colunas",
+		"actions": "Ações",
+		"disableAll": "Desativar todos",
+		"enableAll": "Ativar todos",
+		"cancelAllMoves": "Cancelar todas as transferências",
+		"removeAll": "Remover todos"
+	},
+	"removeAll": {
+		"title": "Remover todos os streamers?",
+		"description_one": "Isso vai remover {{count}} streamer. Tem certeza?",
+		"description_many": "Isso vai remover {{count}} streamers. Tem certeza?",
+		"description_other": "Isso vai remover {{count}} streamers. Tem certeza?",
+		"cancel": "Cancelar",
+		"confirm": "Sim, remover todos"
+	},
+	"cancelMove": {
+		"titleAll": "Cancelar todas as transferências?",
+		"title": "Cancelar a transferência de {{name}}?",
+		"description": "As gravações deixam de ser movidas automaticamente para a pasta de arquivamento. Os arquivos movidos pela metade você vai precisar transferir manualmente.",
+		"keep": "Continuar movendo",
+		"confirmAll": "Sim, cancelar todas",
+		"confirm": "Sim, cancelar"
+	},
+	"table": {
+		"notConnected": "Sem conexão com o serviço de gravação",
+		"empty": "Nenhum streamer"
+	},
+	"count_one": "{{count}} streamer",
+	"count_many": "{{count}} streamers",
+	"count_other": "{{count}} streamers",
+	"countFiltered_one": "{{shown}} de {{count}} streamer",
+	"countFiltered_many": "{{shown}} de {{count}} streamers",
+	"countFiltered_other": "{{shown}} de {{count}} streamers",
+	"jobs": {
+		"title": "Trabalhos ativos",
+		"laggingCount_one": "{{count}} com atraso",
+		"laggingCount_many": "{{count}} com atraso",
+		"laggingCount_other": "{{count}} com atraso",
+		"interruptedCount_one": "{{count}} interrompida",
+		"interruptedCount_many": "{{count}} interrompidas",
+		"interruptedCount_other": "{{count}} interrompidas",
+		"retryingCount_one": "{{count}} transferência em nova tentativa",
+		"retryingCount_many": "{{count}} transferências em nova tentativa",
+		"retryingCount_other": "{{count}} transferências em nova tentativa",
+		"resumeHint": "Se a gravação recomeçar a tempo, ela continua no mesmo VOD. Depois disso, o VOD é finalizado como está.",
+		"resumesWithin": "Recomeça em até {{time}}",
+		"waiting": "Aguardando para recomeçar",
+		"finishHint": "Finalizar este VOD agora em vez de esperar a gravação recomeçar",
+		"finish": "Finalizar",
+		"clearFilter": "Limpar o filtro da tabela",
+		"showOnly": "Mostrar só {{name}} na tabela",
+		"rec": "REC",
+		"lagging": "Com atraso",
+		"paused": "Live pausada",
+		"processing": "Processando",
+		"moving": "Movendo",
+		"movingRetrying": "Movendo (tentando de novo)",
+		"noSpace": "Sem espaço em disco",
+		"interrupted": "Interrompida"
+	}
+}

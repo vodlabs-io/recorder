@@ -27,6 +27,8 @@
 	"file": "{{from}} → {{to}}",
 	"parts_one": "{{count}} part → {{to}}",
 	"parts_other": "{{count}} parts → {{to}}",
+	"keepingOriginal": "(keeping original)",
+	"keepingOriginals": "(keeping originals)",
 	"actions": {
 		"watch": "Watch",
 		"top": "Move to top",

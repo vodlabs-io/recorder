@@ -297,6 +297,8 @@ export class ShowcaseDaemonClient implements DaemonClient {
     Promise.resolve<StartAtLogin>({ supported: true, enabled: true })
   setStartAtLogin = (enabled: boolean) =>
     Promise.resolve<StartAtLogin>({ supported: true, enabled })
+  getSystemLanguages = () => Promise.resolve<string[]>([])
+  setAppLanguage = () => Promise.resolve()
   signOut = () => Promise.resolve()
   mediaUrl = (dir: string, file: string) => this.mediaRoute("media", dir, file)
   previewTrackUrl = (dir: string, file: string) => this.mediaRoute("thumbs.vtt", dir, file)

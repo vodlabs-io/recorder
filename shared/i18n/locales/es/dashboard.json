@@ -1,0 +1,139 @@
+{
+	"status": {
+		"label": {
+			"blocked_no_space": "Sin espacio en disco",
+			"recording": "Grabando",
+			"lagging": "Con retraso",
+			"live_paused": "Transmisión en pausa",
+			"processing": "Procesando",
+			"moving": "Moviendo",
+			"restricted": "Restringido",
+			"live": "En vivo",
+			"disabled": "Desactivado",
+			"monitoring": "Monitoreando",
+			"idle": "Inactivo",
+			"unavailable": "No disponible",
+			"defunct": "Inexistente",
+			"invalid": "No válido"
+		},
+		"oneShotOnlyLive": "Solo mientras está en vivo",
+		"oneShotEnableRecording": "Activa la grabación primero",
+		"tooltip": {
+			"noSpace": "No graba: la carpeta de descarga se quedó sin espacio",
+			"recording": "Grabando",
+			"monitoring": "Monitoreando",
+			"processing": "Procesando",
+			"moving": "Moviendo al destino",
+			"lagging": "Con retraso",
+			"paused": "Transmisión en pausa",
+			"movingRetrying": "Moviendo al destino (reintentando)",
+			"interrupted": "Grabación interrumpida; continúa si la grabación se reanuda a tiempo",
+			"idle": "Inactivo",
+			"liveNotRecording": "En vivo (grabación desactivada)",
+			"disabled": "Grabación desactivada",
+			"invalid": "No válido",
+			"unavailable": "Cuenta no disponible",
+			"defunct": "La cuenta ya no existe; no se verifica más",
+			"restricted": "Restringido",
+			"signIn": "Hay que iniciar sesión",
+			"live": "En vivo"
+		}
+	},
+	"empty": {
+		"title": "Todavía no hay streamers",
+		"description": "Agrega un streamer para empezar a monitorear su canal. La grabación empieza sola cada vez que está en vivo.",
+		"add": "Agregar streamer"
+	},
+	"columns": {
+		"streamer": "Streamer",
+		"platform": "Plataforma",
+		"status": "Estado",
+		"last_live": "Último en vivo",
+		"vods": "VODs",
+		"added": "Agregado",
+		"monitor": "Monitorear",
+		"record": "Grabar",
+		"actions": "Acciones"
+	},
+	"remove": {
+		"tooltip": "Eliminar",
+		"title": "¿Eliminar el streamer?",
+		"description": "Se dejará de grabar a <name>{{name}}</name>. ¿Seguro?",
+		"cancel": "Cancelar",
+		"confirm": "Sí, eliminar"
+	},
+	"recordedOnce": "Se graba una vez. Elimínalo para dejar de grabar.",
+	"recordedOnceMonitor": "Se graba una vez. Elimínalo para dejar de grabar, o activa el monitoreo primero.",
+	"menu": {
+		"open": "Abrir menú",
+		"edit": "Editar opciones",
+		"check": "Verificar ahora",
+		"browser": "Abrir en el navegador",
+		"cancelMove": "Cancelar el traslado"
+	},
+	"toolbar": {
+		"search": "Buscar streamers…",
+		"clear": "Borrar filtros",
+		"platform": "Plataforma",
+		"allPlatforms": "Todas las plataformas",
+		"columns": "Columnas",
+		"actions": "Acciones",
+		"disableAll": "Desactivar todos",
+		"enableAll": "Activar todos",
+		"cancelAllMoves": "Cancelar todos los traslados",
+		"removeAll": "Eliminar todos"
+	},
+	"removeAll": {
+		"title": "¿Eliminar todos los streamers?",
+		"description_one": "Se eliminará {{count}} streamer. ¿Seguro?",
+		"description_many": "Se eliminarán {{count}} streamers. ¿Seguro?",
+		"description_other": "Se eliminarán {{count}} streamers. ¿Seguro?",
+		"cancel": "Cancelar",
+		"confirm": "Sí, eliminar todos"
+	},
+	"cancelMove": {
+		"titleAll": "¿Cancelar todos los traslados?",
+		"title": "¿Cancelar el traslado de {{name}}?",
+		"description": "Se dejarán de mover automáticamente sus grabaciones a la carpeta de archivado. Los archivos que hayan quedado a medio mover tendrás que trasladarlos tú.",
+		"keep": "Seguir moviendo",
+		"confirmAll": "Sí, cancelar todos",
+		"confirm": "Sí, cancelar"
+	},
+	"table": {
+		"notConnected": "Sin conexión con el servicio de grabación",
+		"empty": "No hay streamers"
+	},
+	"count_one": "{{count}} streamer",
+	"count_many": "{{count}} streamers",
+	"count_other": "{{count}} streamers",
+	"countFiltered_one": "{{shown}} de {{count}} streamer",
+	"countFiltered_many": "{{shown}} de {{count}} streamers",
+	"countFiltered_other": "{{shown}} de {{count}} streamers",
+	"jobs": {
+		"title": "Trabajos activos",
+		"laggingCount_one": "{{count}} con retraso",
+		"laggingCount_many": "{{count}} con retraso",
+		"laggingCount_other": "{{count}} con retraso",
+		"interruptedCount_one": "{{count}} interrumpida",
+		"interruptedCount_many": "{{count}} interrumpidas",
+		"interruptedCount_other": "{{count}} interrumpidas",
+		"retryingCount_one": "{{count}} traslado en reintento",
+		"retryingCount_many": "{{count}} traslados en reintento",
+		"retryingCount_other": "{{count}} traslados en reintento",
+		"resumeHint": "Si la grabación se reanuda a tiempo, continúa en el mismo VOD. Después de eso, el VOD se cierra tal como está.",
+		"resumesWithin": "Se reanuda dentro de {{time}}",
+		"waiting": "Esperando para reanudar",
+		"finishHint": "Cerrar este VOD ahora en lugar de esperar a que la grabación se reanude",
+		"finish": "Cerrar",
+		"clearFilter": "Borrar el filtro de la tabla",
+		"showOnly": "Mostrar solo a {{name}} en la tabla",
+		"rec": "REC",
+		"lagging": "Con retraso",
+		"paused": "Transmisión en pausa",
+		"processing": "Procesando",
+		"moving": "Moviendo",
+		"movingRetrying": "Moviendo (reintentando)",
+		"noSpace": "Sin espacio en disco",
+		"interrupted": "Interrumpida"
+	}
+}
