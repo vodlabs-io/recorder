@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,6 +128,63 @@ func TestProcessGroupJobIdempotentRetry(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("expected exactly one move row after retry, got %d", n)
+	}
+}
+
+// A group re-run after its output was moved away and its inputs freed (the
+// daemon stopped before the row was marked complete) is already produced.
+func TestProcessGroupJobRerunAfterMove(t *testing.T) {
+	s := newTestService(t)
+	s.store = vlstate.NewStore(nil)
+	ctx := context.Background()
+	dir := t.TempDir()
+	j := newGroupJob(t, dir, "vod.mp4")
+
+	if err := j.processGroupJob(ctx, discardLogger(), s); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "vod.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.processGroupJob(ctx, discardLogger(), s); err != nil {
+		t.Fatalf("re-run after the move: %v", err)
+	}
+
+	// With no move row, missing inputs and output are still an error.
+	other := newGroupJob(t, t.TempDir(), "vod.mp4")
+	other.vod.SessionID = "other"
+	if err := os.Remove(filepath.Join(other.vod.BaseOutDir, "pt1_best.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.processGroupJob(ctx, discardLogger(), s); err == nil {
+		t.Fatal("a group with nothing on disk and no move succeeded")
+	}
+}
+
+// An HLS group whose parts have no playlist is not handed to ffmpeg as an
+// empty list, and its parts stay on disk.
+func TestProcessGroupJobWithoutPlaylists(t *testing.T) {
+	s := newTestService(t)
+	s.store = vlstate.NewStore(nil)
+	dir := t.TempDir()
+	part := filepath.Join(dir, "pt1_1080p")
+	if err := os.MkdirAll(part, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(part, "seg1.ts"), []byte("ts"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	j := &job{id: 1, groupInputs: []string{"pt1_1080p"}, groupOutput: "vod.mp4"}
+	j.vod.WriterName = "hlswriter"
+	j.vod.BaseOutDir = dir
+	j.vod.SessionID = "sess"
+
+	err := j.processGroupJob(context.Background(), discardLogger(), s)
+	if err == nil || !strings.Contains(err.Error(), "none of its 1 parts has a playlist") {
+		t.Fatalf("err = %v, want it to say no part has a playlist", err)
+	}
+	if _, err := os.Stat(filepath.Join(part, "seg1.ts")); err != nil {
+		t.Fatalf("part not kept: %v", err)
 	}
 }
 
