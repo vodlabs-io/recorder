@@ -81,6 +81,7 @@ type Client struct {
 	StatusReqPriCh  chan streamer.StreamerRef   // High-priority queue for streamer status requests
 	authStatusReqCh chan streamer.StreamerRef   // Queue for authenticated re-checks of restricted streamers we hold a login for
 	restricted      restrictedRechecks          // Rooms waiting on a further plain re-check
+	resigns         resignBackoff               // Live recordings whose re-signs keep failing, and when each may ask again
 	signIns         *signInLedger               // Signed-in lookups of the platforms in signInScarce
 	signInsOnce     sync.Once                   // Starts signIns for a client built without Init
 	sweep           *loginSweep                 // Schedule for platforms this daemon must poll itself(see status_sweep.go)
