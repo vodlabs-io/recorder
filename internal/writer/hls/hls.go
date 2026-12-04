@@ -73,6 +73,10 @@ type Config struct {
 	Provenance string
 	// Tail skips segments the Session already recorded; see hlsingest.Config.
 	Tail *hlsingest.Tail
+	// OnConfigKey, when set, receives the Part's audio configuration key as
+	// the Part finishes: the AAC configuration of its first MPEG-TS segment,
+	// or "" when that is unknown (no AAC audio, or fragmented MP4 segments).
+	OnConfigKey func(key string)
 }
 
 func Record(
@@ -91,12 +95,13 @@ func Record(
 	defer idxFile.Close()
 
 	sink := &archiveSink{
-		outDir:     cfg.OutDir,
-		idxFile:    idxFile,
-		idxWriter:  bufio.NewWriter(idxFile),
-		logger:     logger,
-		progressCh: progressCh,
-		provenance: cfg.Provenance,
+		outDir:      cfg.OutDir,
+		idxFile:     idxFile,
+		idxWriter:   bufio.NewWriter(idxFile),
+		logger:      logger,
+		progressCh:  progressCh,
+		provenance:  cfg.Provenance,
+		onConfigKey: cfg.OnConfigKey,
 	}
 
 	return hlsingest.Run(ctx, hlsingest.Config{
@@ -136,6 +141,12 @@ type archiveSink struct {
 	// lastWrittenKeyLine dedups the EXT-X-KEY passthrough, which is emitted
 	// only for methods this writer cannot decrypt itself.
 	lastWrittenKeyLine string
+
+	onConfigKey func(key string)
+	// audioKey is the Part's audio configuration key, read from its first
+	// MPEG-TS segment that carries AAC; audioKnown stops the search there.
+	audioKey   string
+	audioKnown bool
 }
 
 // Init writes an fMP4 initialisation segment and names it on the playlist,
@@ -175,6 +186,11 @@ func (s *archiveSink) Segment(seg hlsingest.Segment, body []byte) error {
 			ext = ".ts"
 		}
 	}
+	if !s.isFMP4 && !s.audioKnown {
+		if cfg, ok := tsAudioConfig(body); ok {
+			s.audioKey, s.audioKnown = audioConfigKey(cfg), true
+		}
+	}
 	name := fmt.Sprintf("%06d%s", seg.Sequence, ext)
 	if err := os.WriteFile(filepath.Join(s.outDir, name), body, 0o644); err != nil {
 		return fmt.Errorf("failed to write segment file %s: %w", name, err)
@@ -206,6 +222,9 @@ func (s *archiveSink) Finish(error) error {
 		return fmt.Errorf("failed to write final playlist: %w", err)
 	}
 	s.logger.Debug("Wrote final playlist")
+	if s.onConfigKey != nil {
+		s.onConfigKey(s.audioKey)
+	}
 	return nil
 }
 
