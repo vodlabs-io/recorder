@@ -9,6 +9,7 @@ export type StatusKey =
   | "processing"
   | "moving"
   | "restricted"
+  | "not_watched"
   | "live"
   | "disabled"
   | "monitoring"
@@ -45,6 +46,8 @@ export function statusKey(s: StreamerView): StatusKey {
     case "moving":
     case "moving_retrying":
       return "moving"
+    case "not_watched":
+      return "not_watched"
     case "monitoring":
       // Live lands before the session flips activity to recording; report it
       // rather than hold "Monitoring" through the gap.
@@ -93,6 +96,7 @@ export const STATUS_LABELS: Record<StatusKey, string> = {
   processing: "Processing",
   moving: "Moving",
   restricted: "Restricted",
+  not_watched: "Not Watched",
   live: "Live",
   disabled: "Disabled",
   monitoring: "Monitoring",
@@ -114,6 +118,7 @@ export const STATUS_SORT_ORDER: StatusKey[] = [
   "moving",
   "live",
   "restricted",
+  "not_watched",
   "disabled",
   "monitoring",
   "idle",
@@ -160,6 +165,8 @@ export function activityIndicator(activity: Activity): {
         state: "degraded",
         tooltip: "Recording interrupted; it resumes if recording restarts in time",
       }
+    case "not_watched":
+      return { state: "degraded", tooltip: "Not watched" }
     case "idle":
     default:
       return { state: "idle", tooltip: "Idle" }
@@ -202,6 +209,13 @@ export function streamerIndicator(s: StreamerView): {
   }
   if (s.liveStatus === "auth_required") {
     return { state: "degraded", pulse: false, tooltip: "Sign-in required" }
+  }
+  if (s.activity === "not_watched") {
+    return {
+      state: "degraded",
+      pulse: false,
+      tooltip: `Not watched: ${s.notWatched ?? "the cloud has no room for this streamer"}`,
+    }
   }
   if (s.activity === "monitoring" && s.liveStatus === "live") {
     return { state: "info", tooltip: "Live" }

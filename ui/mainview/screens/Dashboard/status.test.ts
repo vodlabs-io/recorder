@@ -21,6 +21,7 @@ function view(overrides: Partial<StreamerView>): StreamerView {
     lastLiveStart: null,
     lastLiveDurationSec: null,
     resumeBy: null,
+    notWatched: null,
     ...overrides,
   };
 }
@@ -45,5 +46,24 @@ describe("login wall during a recording", () => {
       expect(statusKey(s)).toBe("restricted");
       expect(streamerIndicator(s).tooltip).toBe("Restricted");
     }
+  });
+});
+
+describe("an entry the cloud left out", () => {
+  test("shows as Not Watched with the cloud's reason", () => {
+    const s = view({
+      liveStatus: "unknown",
+      activity: "not_watched",
+      notWatched: "Over the limit of 100 streamers.",
+    });
+    expect(statusKey(s)).toBe("not_watched");
+    expect(streamerIndicator(s).tooltip).toBe(
+      "Not watched: Over the limit of 100 streamers.",
+    );
+  });
+
+  test("Disabled still outranks it", () => {
+    const s = view({ record: false, monitor: false, activity: "not_watched" });
+    expect(statusKey(s)).toBe("disabled");
   });
 });

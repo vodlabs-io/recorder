@@ -24,6 +24,9 @@ const DocSchema = 1
 // interrupted, a session stopped while live that resumes if recording restarts
 // by ResumeBy, ranks just below an active session: its parts can still be
 // converting, and the session matters more than that.
+//
+// not_watched marks a streamer the cloud left out of the subscription (see
+// StreamerDoc.NotWatched). It outranks only the resting states.
 const (
 	activityMonitoring   = "monitoring"
 	activityIdle         = "idle"
@@ -35,6 +38,7 @@ const (
 	activityMovingRetry  = "moving_retrying"
 	activityBlockedSpace = "blocked_no_space"
 	activityInterrupted  = "interrupted"
+	activityNotWatched   = "not_watched"
 )
 
 // StreamerDoc is the consolidated per-streamer view document: identity, live
@@ -72,6 +76,10 @@ type StreamerDoc struct {
 	// ResumeBy is when an interrupted session stops waiting to resume and is
 	// finished (Unix timestamp). Set only while Activity is "interrupted".
 	ResumeBy int64 `json:"resume_by,omitempty"`
+	// NotWatched is the cloud's reason for leaving the streamer out of the
+	// subscription while its entry stays (a full subscription, a spent daily
+	// quota). Empty while the streamer is watched.
+	NotWatched string `json:"not_watched,omitempty"`
 }
 
 // docLiveMetadata mirrors streamer.LiveMetadata, pinning the doc's field names

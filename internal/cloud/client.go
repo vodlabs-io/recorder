@@ -69,6 +69,7 @@ type Client struct {
 	initialSubDone  bool                        // Whether the first subscription cycle has concluded (success, no-op or failure)
 	subscriptions   atomic.Value                // Currently subscribed streamer IDs
 	askedIDs        atomic.Value                // Streamer IDs the latest subscription cycle asked for
+	notWatched      atomic.Value                // []heldEntry: entries the latest subscription kept out for want of room or quota
 	logger          *vllog.FileLogger           // Logger for client operations
 	scraperConfig   vlconfig.ScraperConfig      // Configuration for the scrape handler
 	cond            *sync.Cond                  // Condition variable for waiting on subscription

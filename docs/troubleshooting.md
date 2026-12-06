@@ -18,6 +18,11 @@ Report a bug**, and paste in what **Copy diagnostics** puts on your clipboard
   that supports it.
 - **The download folder is full or missing.** The Dashboard says so, and
   **Settings → Files** is marked.
+- **The VodLabs service isn't watching the streamer.** The Dashboard shows
+  *Not Watched*, and its tooltip says why: you track more streamers than the
+  service checks for one recorder, or you've added as many new streamers as it
+  takes in a day. The streamer stays in your list. Remove streamers you no
+  longer need, or wait a day; it's picked up on its own once there is room.
 
 `vod streamer check <url>` asks for a streamer's status right away.
 
