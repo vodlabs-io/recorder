@@ -180,8 +180,8 @@ func TestProcessGroupJobWithoutPlaylists(t *testing.T) {
 	j.vod.SessionID = "sess"
 
 	err := j.processGroupJob(context.Background(), discardLogger(), s)
-	if err == nil || !strings.Contains(err.Error(), "none of its 1 parts has a playlist") {
-		t.Fatalf("err = %v, want it to say no part has a playlist", err)
+	if err == nil || !strings.Contains(err.Error(), "none of its 1 part(s) has anything to join") {
+		t.Fatalf("err = %v, want it to say no part has anything to join", err)
 	}
 	if _, err := os.Stat(filepath.Join(part, "seg1.ts")); err != nil {
 		t.Fatalf("part not kept: %v", err)

@@ -213,11 +213,6 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		listed = append(listed, mp4)
 	}
 
-	if len(listed) == 0 {
-		return fmt.Errorf("group %s: none of its %d parts has a playlist; its parts are kept",
-			filepath.Base(outPath), len(inputs))
-	}
-
 	var sb strings.Builder
 	for _, l := range listed {
 		fmt.Fprintf(&sb, "file '%s'\n", l)
