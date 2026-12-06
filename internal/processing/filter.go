@@ -7,12 +7,21 @@ import (
 	"strings"
 )
 
-// filterWriter wraps an io.Writer and drops lines containing noisy ffmpeg
-// messages. It also keeps ffmpeg's first complaint, for the job's error report.
+// nonMonotonicKept is how many "Non-monotonic DTS" lines reach the log; the
+// rest are only counted.
+const nonMonotonicKept = 3
+
+// filterWriter wraps an io.Writer and thins out noisy ffmpeg messages. It also
+// keeps ffmpeg's first complaint, and counts the timestamps ffmpeg had to move
+// forward, for the job's error report.
 type filterWriter struct {
 	w    io.Writer
 	buf  []byte // partial line buffer
 	said string // first complaint, shortened by complaint
+	// nonMonotonic counts "Non-monotonic DTS" lines: packets whose timestamp
+	// went backwards and were squeezed in after the one before.
+	nonMonotonic int
+	firstNonMono string // the first of them, shortened by complaint
 }
 
 func (fw *filterWriter) Write(p []byte) (int, error) {
@@ -25,7 +34,13 @@ func (fw *filterWriter) Write(p []byte) (int, error) {
 		line := fw.buf[:idx+1]
 		fw.buf = fw.buf[idx+1:]
 		if bytes.Contains(line, []byte("Non-monotonic DTS")) {
-			continue
+			fw.nonMonotonic++
+			if fw.nonMonotonic == 1 {
+				fw.firstNonMono = shorten(string(line))
+			}
+			if fw.nonMonotonic > nonMonotonicKept {
+				continue
+			}
 		}
 		fw.note(line)
 		if _, err := fw.w.Write(line); err != nil {
@@ -68,15 +83,21 @@ var (
 )
 
 // complaint returns an ffmpeg log line shortened for an error report when it
-// reads as a complaint, else "". The address in a "[mov @ 0x…]" prefix goes,
-// and every path keeps only its file name: the folders name the streamer, and
-// sometimes the user.
+// reads as a complaint, else "".
 func complaint(line string) string {
 	line = strings.TrimSpace(line)
 	// The banner's build flags can hold "-Werror".
 	if line == "" || strings.HasPrefix(line, "configuration:") || !complaintRe.MatchString(line) {
 		return ""
 	}
+	return shorten(line)
+}
+
+// shorten readies an ffmpeg log line for an error report: the address in a
+// "[mov @ 0x…]" prefix goes, every path keeps only its file name (the folders
+// name the streamer, and sometimes the user), and the line is cut at 200 bytes.
+func shorten(line string) string {
+	line = strings.TrimSpace(line)
 	line = logContextRe.ReplaceAllString(line, "[$1]")
 	line = quotedRe.ReplaceAllStringFunc(line, func(q string) string {
 		return "'" + baseName(strings.Trim(q, "'")) + "'"

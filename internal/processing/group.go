@@ -249,7 +249,9 @@ func (j *job) verifyGroupLength(ctx context.Context, logger *slog.Logger, inByte
 		"output", filepath.Base(outPath),
 		"input_bytes", inBytes, "output_bytes", outBytes,
 		"input_sec", wantSec, "output_sec", gotSec,
-		"ffmpeg_said", j.ffmpegSaid)
+		"ffmpeg_said", j.ffmpegSaid,
+		"non_monotonic_dts", j.ffmpegNonMonotonic,
+		"first_non_monotonic", j.ffmpegFirstNonMono)
 	if err := os.Remove(outPath); err != nil && !os.IsNotExist(err) {
 		logger.Warn("Failed to remove short output", "error", err)
 	}

@@ -241,7 +241,7 @@ func TestFilterWriterKeepsTheFirstComplaint(t *testing.T) {
 	if want := "[mov] Invalid NAL unit size (5 > 3)."; fw.said != want {
 		t.Errorf("said %q, want %q", fw.said, want)
 	}
-	if strings.Contains(log.String(), "Non-monotonic") || !strings.Contains(log.String(), "[mov @ 0xabc]") {
+	if strings.Count(log.String(), "Non-monotonic") != 1 || !strings.Contains(log.String(), "[mov @ 0xabc]") {
 		t.Errorf("log file got:\n%s", log.String())
 	}
 

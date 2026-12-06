@@ -44,6 +44,11 @@ type job struct {
 	// folders left out, for its error report: ffmpeg.log stays on the user's
 	// machine.
 	ffmpegSaid string
+	// ffmpegNonMonotonic counts the packets the latest ffmpeg run moved
+	// forward because their timestamp went backwards; ffmpegFirstNonMono is
+	// ffmpeg's first such line.
+	ffmpegNonMonotonic int
+	ffmpegFirstNonMono string
 }
 
 type jobStage string
@@ -202,6 +207,7 @@ func (j *job) runFFmpeg(ctx context.Context, args []string, outputPath string, l
 	err = cmd.Run()
 	fw.flush()
 	j.ffmpegSaid = fw.said
+	j.ffmpegNonMonotonic, j.ffmpegFirstNonMono = fw.nonMonotonic, fw.firstNonMono
 
 	if ctx.Err() != nil {
 		logger.Info("Context cancelled, cleaning up partial output", "output_path", outputPath)
