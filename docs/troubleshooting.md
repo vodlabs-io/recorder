@@ -79,6 +79,13 @@ only proxy setting.
 Platforms that stream over WebRTC send their video over UDP, which a proxy
 does not carry. For those, use the VPN app's TUN mode.
 
+In TUN mode, apps such as Clash, mihomo and sing-box usually answer every
+site's name with a stand-in address from `198.18.0.0/15` (their *fake-IP*
+mode) and carry it to the real site. Recorder 0.0.33 and earlier refused those
+addresses, and `vod doctor` showed *address is not a public internet address:
+198.18…* for every platform. Later versions reach a site through its stand-in
+address, but still refuse a link that gives such an address itself.
+
 ## "The VodLabs service refuses this development build"
 
 A build without a version number reports itself as `devel`, and the service only

@@ -88,13 +88,33 @@ func DialControl(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
+// standInRange is where a proxy app in fake-IP mode (Clash, mihomo, sing-box,
+// Surge and others) takes the addresses it answers DNS with: a stand-in for
+// each name, which its TUN interface catches and sends through the proxy to
+// the real host. It is RFC 2544's benchmarking range, which BlockedAddr blocks
+// as not public internet.
+var standInRange = netip.MustParsePrefix("198.18.0.0/15")
+
+// standIn reports whether addr is in standInRange.
+func standIn(addr netip.Addr) bool { return standInRange.Contains(addr.Unmap()) }
+
 // ControlContext is DialControl for a net.Dialer's ControlContext, except that
-// it lets through the dial to the proxy Transport sends a request through.
+// it lets through the dial to the proxy Transport sends a request through, and
+// a dial to a stand-in address (standInRange) that a request's host name
+// resolved to. A URL that names a stand-in address itself is still refused:
+// behind a fake-IP proxy it is whichever host last had that address.
 func ControlContext(ctx context.Context, network, address string, c syscall.RawConn) error {
-	if p, _ := ctx.Value(proxyKey{}).(proxyChoice); p.url != nil {
+	p, _ := ctx.Value(proxyKey{}).(proxyChoice)
+	if p.url != nil {
 		return nil
 	}
-	return DialControl(network, address, c)
+	err := DialControl(network, address, c)
+	if err != nil && p.name {
+		if ap, perr := netip.ParseAddrPort(address); perr == nil && standIn(ap.Addr()) {
+			return nil
+		}
+	}
+	return err
 }
 
 // Transport returns a RoundTripper that sends each request through t, via the
@@ -107,6 +127,11 @@ func ControlContext(ctx context.Context, network, address string, c syscall.RawC
 // sight. So a host that is BlockedHost on its face, or that resolves to a
 // blocked address on this machine, is refused before it. A host this machine
 // cannot resolve is left to the proxy: a sandbox behind one often has no DNS.
+// So is one it resolves to a stand-in address (standInRange), which says only
+// that a fake-IP proxy answers this machine's DNS.
+//
+// A request that names its host, rather than giving an address, may also dial
+// a stand-in address directly: that is the proxy app's TUN mode.
 func Transport(t *http.Transport) http.RoundTripper {
 	g := &transport{t: t, pick: t.Proxy, names: map[string]nameCheck{}}
 	t.Proxy = func(req *http.Request) (*url.URL, error) {
@@ -123,6 +148,9 @@ type proxyKey struct{}
 type proxyChoice struct {
 	url *url.URL
 	err error
+	// name is whether the request's host is a name, not an address, so that
+	// what a direct dial reaches is whatever that name resolved to.
+	name bool
 }
 
 type transport struct {
@@ -150,18 +178,21 @@ const (
 )
 
 func (g *transport) RoundTrip(req *http.Request) (*http.Response, error) {
-	var p proxyChoice
+	host := req.URL.Hostname()
+	_, notAddr := netip.ParseAddr(host)
+	p := proxyChoice{name: host != "" && notAddr != nil}
 	if g.pick != nil {
 		p.url, p.err = g.pick(req)
 	}
 	if p.err == nil && p.url != nil {
-		p.err = g.checkProxied(req.Context(), req.URL.Hostname())
+		p.err = g.checkProxied(req.Context(), host)
 	}
 	return g.t.RoundTrip(req.WithContext(context.WithValue(req.Context(), proxyKey{}, p)))
 }
 
 // checkProxied refuses a proxied request's host if it is BlockedHost, or if any
-// address it resolves to here is blocked. A failed lookup lets it through.
+// address it resolves to here is blocked. A failed lookup lets it through, and
+// so does a stand-in answer, as the proxy resolves the name itself.
 func (g *transport) checkProxied(ctx context.Context, host string) error {
 	if BlockedHost(host) {
 		return fmt.Errorf("%w: %s", ErrPrivateAddress, host)
@@ -185,7 +216,7 @@ func (g *transport) checkProxied(ctx context.Context, host string) error {
 		}
 		if err == nil {
 			for _, a := range addrs {
-				if BlockedAddr(a) {
+				if BlockedAddr(a) && !standIn(a) {
 					c.blocked = a
 					break
 				}
