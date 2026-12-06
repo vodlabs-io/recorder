@@ -56,6 +56,24 @@ a firewall, a proxy or a sandbox is blocking that platform. `vod doctor <platfor
 <username>` runs the same check and shows what this machine can reach. Recording
 needs that network path too, so the fix is on the network, not in the recorder.
 
+## A platform works in the browser but not in the recorder
+
+If you reach the platform through a VPN or proxy app, the recorder uses the
+proxy your system is set to, as browsers do: **Settings → Network & internet →
+Proxy** on Windows, or **System Settings → Network → Details → Proxies** on
+macOS. The daemon's log says *Using the system proxy* when it found one. Restart
+the app after you change the proxy. A proxy auto-config (PAC) script is not
+followed: set the proxy app's address and port instead, or turn on its TUN
+mode, which covers every app.
+
+To use another proxy, or none, set `HTTPS_PROXY` and `HTTP_PROXY` (such as
+`http://127.0.0.1:7890`), or `NO_PROXY=*`, in the recorder's environment; the
+system setting is then ignored. On Linux and in Docker, these variables are the
+only proxy setting.
+
+Platforms that stream over WebRTC send their video over UDP, which a proxy
+does not carry. For those, use the VPN app's TUN mode.
+
 ## "The VodLabs service refuses this development build"
 
 A build without a version number reports itself as `devel`, and the service only

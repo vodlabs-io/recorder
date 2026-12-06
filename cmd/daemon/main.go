@@ -8,9 +8,12 @@ import (
 	"syscall"
 
 	"github.com/vodlabs-io/recorder/internal/app/daemon"
+	"github.com/vodlabs-io/recorder/internal/sysproxy"
 )
 
 func main() {
+	sysproxy.Apply()
+
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
