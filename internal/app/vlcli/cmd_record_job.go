@@ -26,8 +26,15 @@ const (
 	outcomeUnavailable = "unavailable"
 	outcomeFailed      = "failed"
 	outcomeUnreachable = "unreachable"
+	outcomeNoSpace     = "no_space"
 	outcomeError       = "error"
 )
+
+// activityBlockedNoSpace is the StreamerDoc activity of a live streamer the
+// daemon will not start recording because the download folder is out of space.
+const activityBlockedNoSpace = "blocked_no_space"
+
+const errNoSpace = "the download folder is out of space"
 
 // exitNotLive separates "nothing to record yet" from a failure, so a caller can
 // retry later without reading the output.
@@ -143,6 +150,9 @@ func (r recordResult) summary() string {
 		return fmt.Sprintf("%s is %s, so nothing was recorded", who, r.LiveStatus)
 	case outcomeUnreachable:
 		return "This machine cannot reach the platform, so nothing was recorded: " + r.Error
+	case outcomeNoSpace:
+		return fmt.Sprintf("%s is live, but the download folder is out of space, so nothing was recorded. "+
+			"Free up space, or set another download folder (session.download_dir)", who)
 	default:
 		return "Error: " + r.Error
 	}
@@ -286,8 +296,17 @@ func (j *recordJob) watch(
 	progress := time.NewTicker(progressInterval)
 	defer progress.Stop()
 
-	replayed, monitorSeen := false, false
+	replayed, monitorSeen, noSpace := false, false, false
 	var stats recording.Stats
+
+	// notLive ends a wait that never saw a session, naming the refusal of one
+	// that was held back for space.
+	notLive := func() watchEnd {
+		if noSpace {
+			return watchEnd{outcome: outcomeNoSpace, err: errNoSpace}
+		}
+		return watchEnd{outcome: outcomeNotLive}
+	}
 
 	interrupted := func() watchEnd {
 		if res.SessionID == "" {
@@ -304,7 +323,7 @@ func (j *recordJob) watch(
 
 		case <-waitTimer.C:
 			if res.SessionID == "" {
-				return watchEnd{outcome: outcomeNotLive}
+				return notLive()
 			}
 
 		case <-durationC:
@@ -352,7 +371,7 @@ func (j *recordJob) watch(
 				if put {
 					monitorSeen = true
 				} else if monitorSeen && !temporary && res.SessionID == "" {
-					return watchEnd{outcome: outcomeNotLive}
+					return notLive()
 				}
 
 			case vlstate.IsDocKVKey(kvKey):
@@ -361,10 +380,24 @@ func (j *recordJob) watch(
 					continue
 				}
 				res.LiveStatus = string(doc.Status)
-				if res.SessionID == "" {
-					if outcome := outcomeForStatus(doc.Status, temporary); outcome != "" {
-						return watchEnd{outcome: outcome}
+				if res.SessionID != "" {
+					continue
+				}
+				blocked := doc.Activity == activityBlockedNoSpace
+				if blocked && !noSpace {
+					// A one-shot ends here; a monitored wait holds on, since
+					// freeing space lets the daemon start the recording.
+					if !temporary {
+						noSpace = true
+						return notLive()
 					}
+					log.Printf("%s is live, but %s; waiting for room", key, errNoSpace)
+				}
+				noSpace = blocked
+				if outcome := outcomeForStatus(doc.Status, temporary); outcome == outcomeNotLive {
+					return notLive()
+				} else if outcome != "" {
+					return watchEnd{outcome: outcome}
 				}
 
 			case strings.HasSuffix(kvKey, ".stats"):
