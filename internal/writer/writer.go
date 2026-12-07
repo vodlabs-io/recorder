@@ -30,7 +30,8 @@ type Config struct {
 	// Sanitize enables in-flight FLV stream cleanup (flvwriter and webmwriter).
 	Sanitize bool
 	// OnConfigKey receives the part's codec configuration key as the part
-	// finishes (flvwriter and webmwriter; see flv.Config.OnConfigKey).
+	// finishes (flvwriter and webmwriter, see flv.Config.OnConfigKey; and
+	// hlswriter, which keys on audio alone, see hls.Config.OnConfigKey).
 	OnConfigKey func(key string)
 	// Carryover holds the writer state that must survive this Part. A Config
 	// is built per Part, so the Session owns it and passes the same pointer in
@@ -193,6 +194,7 @@ func (h *hlsWriter) Record(
 		MouflonKeys:   cfg.MouflonKeys,
 		SegmentRename: cfg.SegmentRename,
 		Provenance:    cfg.Provenance,
+		OnConfigKey:   cfg.OnConfigKey,
 	}
 	if cfg.Carryover != nil {
 		hlsConfig.Tail = cfg.Carryover.hlsTail
