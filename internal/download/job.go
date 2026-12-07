@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dustin/go-humanize"
@@ -63,6 +64,10 @@ type file struct {
 	mu   sync.Mutex
 	have []byte // bitset of pieces written and checked
 	fh   *os.File
+	// landed is closed, and replaced, when a piece is written (play.go).
+	landed chan struct{}
+	// from is where a player waits: missing pieces are fetched from here.
+	from atomic.Int64
 }
 
 func (f *file) count() int64 { return sharing.PieceCount(f.Size, f.PieceSize) }
@@ -87,17 +92,25 @@ func (f *file) mark(i int64, on bool) {
 	}
 	if on {
 		f.have[i/8] |= 1 << (i % 8)
+		if f.landed != nil {
+			close(f.landed)
+			f.landed = nil
+		}
 	} else {
 		f.have[i/8] &^= 1 << (i % 8)
 	}
 }
 
-// missing returns up to n pieces it doesn't have, lowest first.
+// missing returns up to n pieces it doesn't have, in order from where a
+// player waits (the start, when none does), then from the start.
 func (f *file) missing(n int) []int64 {
 	var out []int64
-	for i := int64(0); i < f.count() && len(out) < n; i++ {
-		if !f.has(i) {
-			out = append(out, i)
+	from := min(max(f.from.Load(), 0), f.count())
+	for _, r := range [][2]int64{{from, f.count()}, {0, from}} {
+		for i := r[0]; i < r[1] && len(out) < n; i++ {
+			if !f.has(i) {
+				out = append(out, i)
+			}
 		}
 	}
 	return out
@@ -129,6 +142,28 @@ type job struct {
 	target         string
 	verifyFailures int
 	files          []*file
+	// playing is the Ord+1 of the file a player waits on; 0 for none.
+	playing atomic.Int32
+	// ended is closed when the run stops (play.go).
+	ended chan struct{}
+}
+
+// next is the file to fetch next: the one a player waits on, else the first
+// not complete; nil once all are.
+func (j *job) next() *file {
+	if p := int(j.playing.Load()) - 1; p >= 0 {
+		for _, f := range j.files {
+			if f.Ord == p && !f.complete() {
+				return f
+			}
+		}
+	}
+	for _, f := range j.files {
+		if !f.complete() {
+			return f
+		}
+	}
+	return nil
 }
 
 func (j *job) complete() bool {
@@ -188,6 +223,7 @@ func (s *Service) runOne(ctx context.Context, d *Download) {
 	log.Info("Starting download", "vod", d.VOD, "size", d.Size)
 
 	o, j := s.runJob(r.ctx, r, *d)
+	s.endLive(d.ID)
 	if j != nil {
 		for _, f := range j.files {
 			if f.fh != nil {
@@ -275,11 +311,9 @@ func (s *Service) runJob(ctx context.Context, r *run, d Download) (outcome, *job
 	if o, ok := s.prepare(ctx, r, j); !ok {
 		return o, j
 	}
+	s.goLive(j)
 	for {
-		for _, f := range j.files {
-			if f.complete() {
-				continue
-			}
+		for f := j.next(); f != nil; f = j.next() {
 			if o := s.fetchFile(ctx, r, j, f); o != nil {
 				return *o, j
 			}
@@ -484,6 +518,9 @@ func (s *Service) fetchFile(ctx context.Context, r *run, j *job, f *file) *outco
 	var report []int64 // pieces a grant covered that the cache didn't have
 	idle, callErrs, fetchErrs := 0, 0, 0
 	for ctx.Err() == nil {
+		if j.next() != f {
+			return nil // a player waits on another file
+		}
 		want := f.missing(maxGrantPieces)
 		if len(want) == 0 {
 			return nil

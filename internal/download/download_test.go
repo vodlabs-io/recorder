@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -794,4 +795,105 @@ func TestDownloadStartsOnANotice(t *testing.T) {
 	sb.handler()(cloud.Inbound{Data: []byte(`{"files":["` + v.files[0].sha + `"]}`)})
 	waitFor("done", func() bool { return status() == StatusDone })
 	waitFor("no longer listening", func() bool { return sb.handler() == nil })
+}
+
+// A player reading a running Download gets the piece it waits on first, and
+// the right bytes; once the Download stops, reads end.
+func TestPlayWhileDownloading(t *testing.T) {
+	v := makeShared(t, 10*mib) // pieces of 4, 4 and 2 MiB
+	e := newEnv(t, v)
+	f := v.files[0]
+	e.cache.mu.Lock()
+	for i := 0; i < 3; i++ {
+		e.cache.withhold[f.sha+"/"+strconv.Itoa(i)] = true
+	}
+	e.cache.mu.Unlock()
+	s := e.service()
+	defer s.Close()
+	d, err := s.Enqueue(context.Background(), v.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		s.Run(ctx)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	var p *Playback
+	deadline := time.Now().Add(10 * time.Second)
+	for p == nil {
+		if p, err = s.Play(d.ID, 0); err != nil && !errors.Is(err, ErrNotPlaying) {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the download never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if p.Name() != f.name || p.Size() != int64(len(f.data)) {
+		t.Fatalf("playback of %q, %d bytes", p.Name(), p.Size())
+	}
+
+	// A read in the last piece waits; that piece is let through, and comes
+	// before the others.
+	off := int64(8*mib + 100)
+	got := make([]byte, 1000)
+	read := make(chan error, 1)
+	go func() {
+		_, err := p.ReadAt(context.Background(), got, off)
+		read <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	e.cache.mu.Lock()
+	delete(e.cache.withhold, f.sha+"/2")
+	e.cache.mu.Unlock()
+	select {
+	case err := <-read:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read never ended")
+	}
+	if !bytes.Equal(got, f.data[off:off+1000]) {
+		t.Fatal("wrong bytes")
+	}
+	if p.f.has(0) || p.f.has(1) {
+		t.Fatal("pieces held back arrived")
+	}
+
+	// Past the end: EOF. A cancelled read gives up.
+	if _, err := p.ReadAt(context.Background(), make([]byte, 10), p.Size()); err != io.EOF {
+		t.Fatalf("past the end: %v", err)
+	}
+	cctx, ccancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer ccancel()
+	if _, err := p.ReadAt(cctx, make([]byte, 10), 0); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a read of a held-back piece: %v", err)
+	}
+	// The Download stops: a waiting read ends, and it can't be played.
+	go func() {
+		_, err := p.ReadAt(context.Background(), make([]byte, 10), 0)
+		read <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if err := s.Pause(context.Background(), d.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-read:
+		if !errors.Is(err, ErrNotPlaying) {
+			t.Fatalf("a read when the download stopped: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read outlived the download")
+	}
+	if _, err := s.Play(d.ID, 0); !errors.Is(err, ErrNotPlaying) {
+		t.Fatalf("play after stopping: %v", err)
+	}
 }

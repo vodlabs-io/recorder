@@ -417,6 +417,7 @@ export class WebDaemonClient implements DaemonClient {
   prepareMedia = () => Promise.resolve(true)
   previewTrackUrl = (dir: string, file: string) => this.urls.previewTrack(dir, file)
   recordingStreamUrls = (dir: string, start: string) => this.urls.stream(dir, start)
+  downloadMediaUrl = (id: number, file: number) => this.urls.download(id, file)
 
   // Signs this browser out: the daemon revokes the session and closes its
   // sockets, so the page goes to the sign-in page whatever the answer.

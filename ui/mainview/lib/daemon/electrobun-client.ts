@@ -131,6 +131,7 @@ const electrobunClient: DaemonClient = {
   mediaUrl: (dir, file, download) => media?.media(dir, file, download) ?? "",
   previewTrackUrl: (dir, file) => media?.previewTrack(dir, file) ?? "",
   recordingStreamUrls: (dir, start) => media?.stream(dir, start) ?? null,
+  downloadMediaUrl: (id, file) => media?.download(id, file) ?? "",
 
   // Platform logins run in the bun process (only it can open a webview and read
   // its cookie store). PRIVACY: cookies are captured in bun and handed to the

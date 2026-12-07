@@ -15,20 +15,24 @@ const VodPlayer = lazy(() => import("./vod-player"))
 
 // The player's source: the whole recording as one stream when the daemon
 // can stream it, else the chosen file alone.
-type Source = { stream: RecordingStreamUrls } | { file: true }
+type Source = { stream: RecordingStreamUrls } | { file: true } | { url: string }
 
 // VideoPlayerDialog plays a recording in the app: all its files in order on
 // one timeline, starting at the one chosen, or that file alone when the
 // recording holds a file that can't be streamed (WebM). The daemon serves
 // files with Range support, so seeking works either way.
 export function VideoPlayerDialog() {
-  const { dir, file, title, subtitle, open } = playerStore()
+  const { dir, file, src, title, subtitle, open } = playerStore()
   const client = getDaemonClient()
   const [source, setSource] = useState<Source | null>(null)
 
   useEffect(() => {
     setSource(null)
     if (!open) return
+    if (src) {
+      setSource({ url: src })
+      return
+    }
     const stream = client.recordingStreamUrls(dir, file)
     if (!stream) {
       setSource({ file: true })
@@ -44,7 +48,7 @@ export function VideoPlayerDialog() {
     return () => {
       alive = false
     }
-  }, [client, dir, file, open])
+  }, [client, dir, file, src, open])
 
 
   return (
@@ -64,6 +68,8 @@ export function VideoPlayerDialog() {
             <PlayerPlaceholder />
           ) : "stream" in source ? (
             <VodPlayer stream={source.stream} src="" />
+          ) : "url" in source ? (
+            <VodPlayer src={source.url} />
           ) : (
             <VodPlayer
               src={client.mediaUrl(dir, file)}
@@ -72,7 +78,7 @@ export function VideoPlayerDialog() {
           )}
         </Suspense>
         <div className="flex justify-end gap-2">
-          {hasPlayerChoice() && (
+          {!src && hasPlayerChoice() && (
             <Button
               variant="outline"
               onClick={() => {
@@ -84,7 +90,7 @@ export function VideoPlayerDialog() {
               Open {file} in system player
             </Button>
           )}
-          {canDownloadVODs() && (
+          {!src && canDownloadVODs() && (
             <Button variant="outline" onClick={() => downloadVOD(dir, file)}>
               <Download className="h-4 w-4" />
               Download {file}
