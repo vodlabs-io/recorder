@@ -12,6 +12,7 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/vodlabs-io/recorder/internal/diskspace"
+	"github.com/vodlabs-io/recorder/internal/keepawake"
 	"github.com/vodlabs-io/recorder/internal/platformauth"
 	"github.com/vodlabs-io/recorder/internal/recording"
 	"github.com/vodlabs-io/recorder/internal/streamer"
@@ -52,6 +53,14 @@ type Registry struct {
 	// worker against Wait, after which the channel is closed.
 	lifeMu sync.Mutex
 	closed bool
+	// awake keeps the computer from falling asleep while a session records;
+	// nil leaves sleep alone.
+	awake awakeHolder
+}
+
+// awakeHolder keeps the computer awake until the returned release is called.
+type awakeHolder interface {
+	Hold() (release func())
 }
 
 // Init initializes the session registry and starts the dispatcher goroutine.
@@ -91,6 +100,7 @@ func Init(
 		store:               store,
 		streamersFile:       streamersFile,
 		sampler:             diskspace.System(),
+		awake:               keepawake.New(logger),
 	}
 	reg.openResume(vlconfig.DefaultFilePath(checkpointDirName))
 	go reg.runDispatcher(ctx)
@@ -226,7 +236,11 @@ func (r *Registry) dispatch(ctx context.Context, str streamer.StreamerState) err
 
 		worker.str.Store(&str)
 		vlstate.PersistOneShot(ctx, r.kv, worker.strKey)
-		r.wg.Go(func() { r.runWorker(workerCtx, worker) })
+		release := r.holdAwake(cfg)
+		r.wg.Go(func() {
+			defer release()
+			r.runWorker(workerCtx, worker)
+		})
 
 		msg := "Session started"
 		if resumed {
@@ -426,6 +440,16 @@ func (r *Registry) SetConfig(cfg vlconfig.SessionConfig) {
 	r.cfgMu.Lock()
 	defer r.cfgMu.Unlock()
 	r.cfg = cfg
+}
+
+// holdAwake keeps the computer from falling asleep on its own until release
+// is called, unless cfg turns that off. A sleeping computer misses the stream
+// until it wakes, so a recording would come out in small parts.
+func (r *Registry) holdAwake(cfg vlconfig.SessionConfig) (release func()) {
+	if !cfg.KeepAwake || r.awake == nil {
+		return func() {}
+	}
+	return r.awake.Hold()
 }
 
 // sessionCfg returns a snapshot of the current session configuration.

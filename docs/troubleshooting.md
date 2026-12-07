@@ -9,7 +9,9 @@ Report a bug**, and paste in what **Copy diagnostics** puts on your clipboard
 
 - **The app wasn't running**, or the computer was asleep. Nothing is recorded
   while the recorder is stopped. Turn on **Start at login** in
-  **Settings → General** so a reboot doesn't stop it.
+  **Settings → General** so a reboot doesn't stop it. While a recording runs,
+  the recorder keeps a Mac or Windows PC from falling asleep on its own, but
+  closing a laptop's lid still puts it to sleep.
 - **The streamer's recording is disabled.** The Dashboard shows
   *Recording Disabled*, or *Live (recording disabled)*. Turn on its
   **Record** switch, or run `vod streamer enable`.
