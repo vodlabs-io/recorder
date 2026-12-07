@@ -1,3 +1,12 @@
 {
-   "signedContributors": []
+  "signedContributors": [
+    {
+      "name": "tomwright0",
+      "id": 47940073,
+      "comment_id": 7470596629,
+      "created_at": "2026-12-07T03:14:43Z",
+      "repoId": 1382507591,
+      "pullRequestNo": 178
+    }
+  ]
 }
