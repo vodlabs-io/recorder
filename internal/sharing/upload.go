@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -39,8 +40,9 @@ import (
 const (
 	// workSubject is where the service sends upload jobs.
 	workSubject = "share.work"
-	// uploadSlots is how many pieces go up at once.
-	uploadSlots = 2
+	// uploadSlots is how many pieces go up at once: the service sends two,
+	// and two more of a higher priority when a viewer seeks (prio.go).
+	uploadSlots = 4
 	// maxAccepted is how many jobs may wait for a slot or run at once; more
 	// are refused as busy.
 	maxAccepted = 8
@@ -56,6 +58,11 @@ func shareInbox(clientID string) string { return "_INBOX.share." + clientID + ".
 // DefaultUploadRate keeps uploads to 10 Mbit/s, so serving a download never
 // crowds out live recordings on a home connection.
 const DefaultUploadRate int64 = 10_000_000 / 8
+
+// BurstUploadRate is how fast a burst piece goes up on the default upload
+// speed. The service bursts only a viewer's first few seeks, and caps how
+// much it asks each Recorder to burst a minute.
+const BurstUploadRate = 4 * DefaultUploadRate
 
 // Why an upload job failed, as the backend reads it.
 const (
@@ -98,12 +105,19 @@ type uploadJob struct {
 	URL       string    `json:"url"`
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// Prio: higher goes first (prio.go).
+	Prio uint64 `json:"prio,omitempty"`
+	// Burst: a viewer's early seek waits on this piece. On the default
+	// upload speed it goes at BurstUploadRate.
+	Burst bool `json:"burst,omitempty"`
 }
 
 // workPush is what the service sends on workSubject.
 type workPush struct {
-	Jobs          []uploadJob `json:"jobs"`
-	UploadedToday int64       `json:"uploaded_today"`
+	Jobs []uploadJob `json:"jobs"`
+	// Cancel are jobs the service gave up on: a newer seek needs the slots.
+	Cancel        []string `json:"cancel,omitempty"`
+	UploadedToday int64    `json:"uploaded_today"`
 }
 
 // workReply is every answer to a workPush: what was taken, then how each
@@ -155,10 +169,15 @@ type uploads struct {
 	conn uint64
 	// day is the UTC day status.UploadedToday counts.
 	day string
+	// cancel ends a job taken and not ended, by ID.
+	cancel map[string]context.CancelCauseFunc
 }
 
+// errJobCancelled: the service cancelled the job, so nothing is answered.
+var errJobCancelled = errors.New("sharing: the service cancelled the job")
+
 type pieceUpload struct {
-	others []string // job IDs
+	others []uploadJob
 }
 
 type outbound struct {
@@ -278,8 +297,16 @@ func (s *Service) onWork(ctx context.Context, in cloud.Inbound) {
 	}
 	jobs := push.Jobs[:min(len(push.Jobs), maxJobs)]
 	var r workReply
-	var start []uploadJob
+	var start []takenJob
 	s.mu.Lock()
+	for _, id := range push.Cancel[:min(len(push.Cancel), maxJobs)] {
+		if cancel := s.up.cancel[id]; cancel != nil {
+			cancel(errJobCancelled)
+		}
+		for _, p := range s.up.pieces {
+			p.others = slices.DeleteFunc(p.others, func(o uploadJob) bool { return o.ID == id })
+		}
+	}
 	s.up.status.Cache = "on"
 	s.up.status.UploadedToday = push.UploadedToday
 	s.up.day = utcDay(s.now())
@@ -295,7 +322,7 @@ func (s *Service) onWork(ctx context.Context, in cloud.Inbound) {
 		case p != nil:
 			// Already going up under another job, which the service let go
 			// of: one upload answers both.
-			p.others = append(p.others, j.ID)
+			p.others = append(p.others, j)
 			r.Accepted = append(r.Accepted, j.ID)
 		case s.up.accepted >= maxAccepted:
 			r.Refused = append(r.Refused, workFailed{Job: j.ID, Reason: refuseBusy})
@@ -303,18 +330,42 @@ func (s *Service) onWork(ctx context.Context, in cloud.Inbound) {
 			s.up.accepted++
 			s.up.pieces[key] = &pieceUpload{}
 			r.Accepted = append(r.Accepted, j.ID)
-			start = append(start, j)
+			start = append(start, s.takeLocked(ctx, j))
 		}
 	}
 	s.mu.Unlock()
 	s.reply(in.Reply, r)
-	for _, j := range start {
-		go s.runJob(ctx, in.Reply, j)
+	for _, t := range start {
+		go s.runJob(ctx, in.Reply, t)
 	}
 }
 
+// takenJob is a job taken, with the context its cancel ends.
+type takenJob struct {
+	job    uploadJob
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+}
+
+// takeLocked makes j cancellable by ID from the moment it is taken.
+func (s *Service) takeLocked(ctx context.Context, j uploadJob) takenJob {
+	jctx, cancel := context.WithCancelCause(ctx)
+	if s.up.cancel == nil {
+		s.up.cancel = map[string]context.CancelCauseFunc{}
+	}
+	s.up.cancel[j.ID] = cancel
+	return takenJob{job: j, ctx: jctx, cancel: cancel}
+}
+
 // runJob waits for a slot, uploads the piece and says how it went.
-func (s *Service) runJob(ctx context.Context, reply string, j uploadJob) {
+func (s *Service) runJob(parent context.Context, reply string, t takenJob) {
+	ctx, j := t.ctx, t.job
+	defer t.cancel(nil)
+	defer func() {
+		s.mu.Lock()
+		delete(s.up.cancel, j.ID)
+		s.mu.Unlock()
+	}()
 	if !j.ExpiresAt.IsZero() {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, j.ExpiresAt)
@@ -330,15 +381,29 @@ func (s *Service) runJob(ctx context.Context, reply string, j uploadJob) {
 	case <-ctx.Done():
 		r = uploadResult{job: j, reason: failUpload, err: errors.New("the job ran out before a slot was free")}
 	}
+	cancelled := errors.Is(context.Cause(ctx), errJobCancelled)
 	s.mu.Lock()
 	s.up.accepted--
-	p := s.up.pieces[pieceKey(j)]
-	delete(s.up.pieces, pieceKey(j))
-	s.mu.Unlock()
-	s.noteUpload(r)
-	if ctx.Err() != nil && errors.Is(context.Cause(ctx), context.Canceled) {
-		return // shutting down: the service hands the job to someone else
+	key := pieceKey(j)
+	p := s.up.pieces[key]
+	delete(s.up.pieces, key)
+	// A job the service sent for the piece meanwhile takes the upload over.
+	var next *takenJob
+	if cancelled && parent.Err() == nil && p != nil && len(p.others) > 0 {
+		t := s.takeLocked(parent, p.others[0])
+		next = &t
+		s.up.pieces[key] = &pieceUpload{others: p.others[1:]}
+		s.up.accepted++
 	}
+	s.mu.Unlock()
+	if next != nil {
+		go s.runJob(parent, reply, *next)
+		return
+	}
+	if ctx.Err() != nil && (errors.Is(context.Cause(ctx), context.Canceled) || cancelled) {
+		return // shutting down, or cancelled: the service hands the job on
+	}
+	s.noteUpload(r)
 	var out workReply
 	if r.reason == "" {
 		// The receipt names this job; the service ends the others when it
@@ -347,8 +412,8 @@ func (s *Service) runJob(ctx context.Context, reply string, j uploadJob) {
 	} else {
 		out.Failed = []workFailed{{Job: j.ID, Reason: r.reason}}
 		if p != nil {
-			for _, id := range p.others {
-				out.Failed = append(out.Failed, workFailed{Job: id, Reason: r.reason})
+			for _, o := range p.others {
+				out.Failed = append(out.Failed, workFailed{Job: o.ID, Reason: r.reason})
 			}
 		}
 	}
@@ -401,8 +466,10 @@ func (s *Service) uploadPiece(ctx context.Context, j uploadJob) uploadResult {
 		res.reason, res.err = failHash, errors.New("a piece no longer matches its hash")
 		return res
 	}
+	done := s.prio.start(rank(j.Prio, j.Index))
+	defer done()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, j.URL,
-		s.upLimit.Reader(ctx, bytes.NewReader(data)))
+		s.prio.reader(ctx, rank(j.Prio, j.Index), s.limitFor(j).Reader(ctx, bytes.NewReader(data))))
 	if err != nil {
 		res.reason, res.err = failUpload, err
 		return res
@@ -495,6 +562,15 @@ func (s *Service) addActive(n int) {
 	s.mu.Lock()
 	s.up.status.Active += n
 	s.mu.Unlock()
+}
+
+// limitFor is the rate j goes up at: a burst piece's own on the default
+// upload speed, the chosen speed always otherwise.
+func (s *Service) limitFor(j uploadJob) *Limiter {
+	if j.Burst && s.Settings().UploadRate == 0 {
+		return s.burstLimit
+	}
+	return s.upLimit
 }
 
 // SetUploadRate sets how fast pieces go up to the share cache, in bytes a

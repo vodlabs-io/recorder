@@ -89,6 +89,9 @@ type grantRequest struct {
 	Pieces  []int64 `json:"pieces"`
 	Missing []int64 `json:"missing,omitempty"`
 	Wait    int     `json:"wait"`
+	// Seek: a player jumped to Pieces[0], so the Sharer may send its first
+	// pieces faster. A download alone never sets it.
+	Seek bool `json:"seek,omitempty"`
 }
 
 type grantRun struct {

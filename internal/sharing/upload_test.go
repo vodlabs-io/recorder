@@ -410,3 +410,86 @@ func TestUploadedTodayCountsPiecesSentSincePush(t *testing.T) {
 		t.Fatalf("sent on a new day = %d, want 40", got)
 	}
 }
+
+// A job the service cancels ends without an answer, waiting or uploading.
+func TestUploadsCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := newUploadFixture(t, ctx)
+	s, b, file := f.s, f.b, f.file
+	for range uploadSlots {
+		s.upSlots <- struct{}{}
+	}
+	go s.runUploads(ctx)
+	waitFor(t, "serving", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.serving == 1 })
+	reply := b.push(t, "d1", f.job("j1", "tok", f.hash, file.SHA256))
+	if rs := b.replies(reply); len(rs) != 1 || fmt.Sprint(rs[0].Accepted) != "[j1]" {
+		t.Fatalf("taken: %+v", rs)
+	}
+	b.mu.Lock()
+	handle := b.handle
+	b.mu.Unlock()
+	data, _ := json.Marshal(workPush{Cancel: []string{"j1"}})
+	handle(cloud.Inbound{Reply: "_INBOX.share.REC1.d2", Data: data})
+	waitFor(t, "the cancelled job to end", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.up.accepted == 0 })
+	if rs := b.replies(reply); len(rs) != 1 {
+		t.Fatalf("a cancelled job was answered: %+v", rs)
+	}
+	for range uploadSlots {
+		<-s.upSlots
+	}
+}
+
+func TestUploadsCancelledHandOver(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := newUploadFixture(t, ctx)
+	s, b, file := f.s, f.b, f.file
+	for range uploadSlots {
+		s.upSlots <- struct{}{}
+	}
+	go s.runUploads(ctx)
+	waitFor(t, "serving", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.serving == 1 })
+	b.push(t, "d1", f.job("j1", "tok", f.hash, file.SHA256))
+	b.mu.Lock()
+	handle := b.handle
+	b.mu.Unlock()
+	// One push cancels j1, sends j2 and j3 for the same piece, and cancels
+	// j3: j2 takes the upload over.
+	data, _ := json.Marshal(workPush{Jobs: []uploadJob{f.job("j2", "tok", f.hash, file.SHA256),
+		f.job("j3", "tok", f.hash, file.SHA256)}, Cancel: []string{"j1", "j3"}})
+	reply := "_INBOX.share.REC1.d2"
+	handle(cloud.Inbound{Reply: reply, Data: data})
+	for range uploadSlots {
+		<-s.upSlots
+	}
+	waitFor(t, "j2 to end", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.up.accepted == 0 })
+	var all []workReply
+	for _, d := range []string{"d1", "d2"} {
+		all = append(all, b.replies("_INBOX.share.REC1."+d)...)
+	}
+	done, failed := ended(all)
+	if _, ok := done["j2"]; !ok || len(done) != 1 || len(failed) != 0 {
+		t.Fatalf("done %v, failed %v", done, failed)
+	}
+}
+
+// A burst piece goes at BurstUploadRate on the default upload speed; a
+// speed the user chose holds for every piece.
+func TestUploadsBurstOnlyOnDefaultRate(t *testing.T) {
+	f := newUploadFixture(t, t.Context())
+	j := f.job("j1", "t", f.hash, f.file.SHA256)
+	if f.s.limitFor(j) != f.s.upLimit {
+		t.Fatal("a plain piece burst")
+	}
+	j.Burst = true
+	if f.s.limitFor(j) != f.s.burstLimit {
+		t.Fatal("a burst piece didn't burst on the default speed")
+	}
+	if err := f.s.SetUploadRate(DefaultUploadRate); err != nil {
+		t.Fatal(err)
+	}
+	if f.s.limitFor(j) != f.s.upLimit {
+		t.Fatal("a burst piece went past the chosen speed")
+	}
+}

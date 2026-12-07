@@ -96,6 +96,8 @@ type Service struct {
 	// Uploads to the share cache (upload.go).
 	up         uploads
 	upLimit    *Limiter
+	burstLimit *Limiter
+	prio       prioGate
 	upSlots    chan struct{} // a value per piece going up
 	transfer   *http.Client
 	uploadPoke chan struct{}
@@ -117,7 +119,7 @@ func New(c Cloud, account Account, vods VODSource, opts Options) (*Service, erro
 	}
 	return &Service{cloud: c, account: account, vods: vods, opts: opts, log: log, now: time.Now,
 		settings: settings, st: st, poke: make(chan struct{}, 1),
-		upLimit: NewLimiter(settings.uploadRate()), upSlots: make(chan struct{}, uploadSlots), transfer: TransferClient(),
+		upLimit: NewLimiter(settings.uploadRate()), burstLimit: NewLimiter(BurstUploadRate), upSlots: make(chan struct{}, uploadSlots), transfer: TransferClient(),
 		uploadPoke: make(chan struct{}, 1)}, nil
 }
 

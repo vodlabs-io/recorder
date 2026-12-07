@@ -226,9 +226,15 @@ runs shared checks (above) for as long as it's connected. When someone
 downloads a VOD you share, the service asks your recorder over that
 connection for the pieces of it that VodLabs' download cache doesn't have yet,
 and your recorder answers as each one is done. Your recorder checks each piece
-against its hash and uploads it to the cache over HTTPS, two at a time and at
-up to 10 Mbit/s by default. Settings › Sharing and `vod share status` show how
-much went up today, and set the speed. The cache runs on Cloudflare. It keeps
+against its hash and uploads it to the cache over HTTPS, the piece someone
+waits on first, at up to 10 Mbit/s by default. On the default speed, the
+pieces a viewer waits on after each of their first three seeks in a VOD's
+player (on vod.garden, or in the app while it downloads) go up at up to
+40 Mbit/s for a few seconds, and the service asks for no more than 32 MiB of
+these a minute. Downloads never go faster, and a speed you choose holds for
+every piece.
+Settings › Sharing and `vod share status` show how much went up today, and
+set the speed. The cache runs on Cloudflare. It keeps
 a piece for 14 days at most, and gives it only to people the service lets
 download that VOD. The service counts how many pieces and bytes your recorder
 uploads each day, and keeps those counts for 90 days.
@@ -253,7 +259,8 @@ it to its download queue, kept in `downloads.db` in its settings folder.
 ([internal/download](../internal/download/service.go))
 
 To download, your recorder sends the service, signed with its key, the shared
-VOD's ID from the link and which pieces of its files it still needs. The
+VOD's ID from the link and which pieces of its files it still needs, and
+whether the app's player just jumped to them. The
 service answers with the VOD's description and short-lived permissions to
 fetch those pieces from the download cache. The cache sees your IP address
 and a permission that names your account and the file.

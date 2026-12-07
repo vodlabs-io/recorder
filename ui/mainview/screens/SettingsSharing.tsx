@@ -159,7 +159,8 @@ export default function SettingsSharing() {
                 onChange={(r) => void change(() => client.setSharing({ upload_rate: r }))}
               >
                 How fast pieces of your VODs go up to the download cache when someone downloads them.
-                Slower leaves more of your connection for recording.
+                Slower leaves more of your connection for recording. On the default, the pieces a viewer
+                waits on after their first few seeks go up to four times faster, for a few seconds.
               </RateRow>
             )}
 
