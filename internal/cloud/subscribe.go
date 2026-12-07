@@ -71,6 +71,35 @@ func (r subscribeRejection) Definitive() bool {
 	return false
 }
 
+// A heldEntry is a streamer the cloud left out of the subscription while its
+// entry stays in streamers.toml. Its dashboard row stays, marked with Reason.
+type heldEntry struct {
+	ID     streamer.StreamerRef
+	Reason string
+}
+
+// heldEntries picks out the rejections that keep their entry for want of room
+// or daily quota, as opposed to the ones that delete it or that the cloud
+// could not settle.
+func heldEntries(rejected []subscribeRejection) []heldEntry {
+	var out []heldEntry
+	for _, r := range rejected {
+		if r.Error != codeOverCapacity && r.Error != codeDailyCapReached {
+			continue
+		}
+		key := streamer.StreamerKey{Platform: r.Platform, Username: r.Username}
+		if !key.Valid() {
+			continue
+		}
+		reason := r.Message
+		if reason == "" {
+			reason = "The subscription has no room for this streamer."
+		}
+		out = append(out, heldEntry{ID: streamer.StreamerRef{StreamerKey: key, URL: r.URL}, Reason: reason})
+	}
+	return out
+}
+
 // name identifies the rejected entry for a log line: the streamer if the cloud
 // named one, the URL otherwise.
 func (r subscribeRejection) name() string {
@@ -357,6 +386,7 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		// Drop entries the cloud definitively rejected; they would be rejected
 		// again on every cycle.
 		pruned = c.streamersFile.DropURLs(definitiveRejections(rejected))
+		c.notWatched.Store(heldEntries(rejected))
 		for _, r := range rejected {
 			log.Warn("Cloud rejected a streamer entry",
 				"url", r.URL, "streamer", r.name(), "code", r.Error, "reason", r.Message,
@@ -364,6 +394,7 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		}
 	} else {
 		log.Info("No cloud streamers to subscribe to, skipping subscription")
+		c.notWatched.Store([]heldEntry(nil))
 		// Nothing needs the cloud connection anymore, so there is nothing to be
 		// unreachable.
 		c.closeConnection()
@@ -563,14 +594,27 @@ func (c *Client) applySubscriptionDiff(subscribedIDs streamer.StreamerRefs) {
 // reconcileDocs rebuilds the view-doc membership from the subscribed IDs,
 // their effective options from streamers.toml, and the KV one-shot list (a
 // purged one-shot has no rules left in the file, so OptionsFor alone would
-// report it as monitored with global-default options).
+// report it as monitored with global-default options). Entries the latest
+// subscription held out keep their rows, marked not watched.
 func (c *Client) reconcileDocs(ctx context.Context, subscribedIDs streamer.StreamerRefs) {
 	oneShots := make(map[streamer.StreamerKey]bool)
 	for _, id := range vlstate.GetOneShotList(ctx, c.kv) {
 		oneShots[id.StreamerKey] = true
 	}
-	seeds := make([]vlstate.DocSeed, 0, len(subscribedIDs))
-	for _, id := range subscribedIDs {
+	held, _ := c.notWatched.Load().([]heldEntry)
+	reasons := make(map[streamer.StreamerKey]string, len(held))
+	ids := slices.Clone(subscribedIDs)
+	for _, h := range held {
+		if _, seen := reasons[h.ID.StreamerKey]; seen {
+			continue
+		}
+		reasons[h.ID.StreamerKey] = h.Reason
+		if !slices.ContainsFunc(ids, func(id streamer.StreamerRef) bool { return id.StreamerKey == h.ID.StreamerKey }) {
+			ids = append(ids, h.ID)
+		}
+	}
+	seeds := make([]vlstate.DocSeed, 0, len(ids))
+	for _, id := range ids {
 		o := c.streamersFile.OptionsFor(id)
 		if oneShots[id.StreamerKey] {
 			// A purged one-shot's option overrides live in KV; fields the
@@ -597,7 +641,8 @@ func (c *Client) reconcileDocs(ctx context.Context, subscribedIDs streamer.Strea
 			}
 		}
 		seeds = append(seeds, vlstate.DocSeed{
-			ID: id,
+			ID:         id,
+			NotWatched: reasons[id.StreamerKey],
 			Opts: vlstate.DocOptions{
 				Monitor:         o.Monitor && !oneShots[id.StreamerKey],
 				Record:          o.Record,

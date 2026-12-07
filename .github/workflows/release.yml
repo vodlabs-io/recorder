@@ -508,3 +508,50 @@ jobs:
             codesign --verify --strict --verbose=2 "$bin"
             "$bin" --version
           done
+
+  # SourceForge mirrors each GitHub release, but new files don't inherit the
+  # previous release's per-OS default downloads. This sets them once the
+  # installers have reached SourceForge. Skipped without the API key.
+  sourceforge:
+    needs: desktop
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Set the default download for each OS
+        env:
+          SF_API_KEY: ${{ secrets.SOURCEFORGE_API_KEY }}
+          BASE: https://sourceforge.net/projects/vodlabs-recorder/files/${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SF_API_KEY" ]; then
+            echo "SOURCEFORGE_API_KEY is not set; skipping."
+            exit 0
+          fi
+          # set_default FILE OS: retries until the file has synced to SourceForge.
+          set_default() {
+            for _ in $(seq 1 45); do
+              out=$(curl -sS -X PUT -H "Accept: application/json" \
+                --data-urlencode "default=$2" --data-urlencode "api_key=$SF_API_KEY" \
+                "$BASE/$1" || true)
+              if jq -e '.result' >/dev/null 2>&1 <<<"$out"; then
+                echo "$1 is the $2 default"
+                return 0
+              fi
+              err=$(jq -r '.error // empty' 2>/dev/null <<<"$out" || true)
+              if [[ "$err" == *authorized* ]]; then
+                echo "::error::SourceForge refused the API key: $err"
+                return 1
+              fi
+              echo "$1 not on SourceForge yet; retrying in 60 s"
+              sleep 60
+            done
+            echo "::error::$1 did not appear on SourceForge"
+            return 1
+          }
+          set_default VodLabs-Recorder-Windows-x64-Setup.zip windows
+          set_default VodLabs-Recorder-macOS-arm64.dmg mac
+          set_default VodLabs-Recorder-Linux-x64-Setup.tar.gz linux

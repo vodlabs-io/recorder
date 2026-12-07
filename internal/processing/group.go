@@ -45,6 +45,14 @@ func (j *job) processGroupJob(ctx context.Context, logger *slog.Logger, s *Servi
 	case outExists:
 		logger.Warn("Resuming group from existing output", "output", j.groupOutput)
 	default:
+		queued, err := s.fileMoveQueued(ctx, j.vod.SessionID, j.groupOutput)
+		if err != nil {
+			return err
+		}
+		if queued {
+			logger.Info("Group already produced and queued for move", "output", j.groupOutput)
+			return nil
+		}
 		return fmt.Errorf("group %s: inputs missing and no output present", j.groupOutput)
 	}
 
@@ -142,14 +150,30 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		if err := endPlaylist(playlist); err != nil {
 			logger.Warn("Failed to terminate part playlist", "part", filepath.Base(in), "error", err)
 		}
+		// A fragment cut short ends the whole join where it stands, so the
+		// part is read without the ones that cannot be read through.
+		read, dropped, first, err := cleanPlaylist(playlist)
+		if err != nil {
+			logger.Warn("Failed to check the part's fragments", "part", filepath.Base(in), "error", err)
+		} else if dropped > 0 {
+			defer os.Remove(read)
+			logger.Warn("Leaving out fragments that cannot be read",
+				"part", filepath.Base(in), "fragments", dropped, "first", first)
+		}
+		// So can a playlist naming no segment, such as one emptied by a crash
+		// while it was being rewritten.
+		if !playlistHasSegments(read) {
+			logger.Warn("Skipping part with no segments listed", "part", filepath.Base(in))
+			continue
+		}
 		inBytes += pathSize(in)
-		wantSec += playlistDuration(playlist)
-		partRuns, err := initRuns(playlist)
+		wantSec += playlistDuration(read)
+		partRuns, err := initRuns(read)
 		if err != nil {
 			return fmt.Errorf("split part %s at init segments: %w", filepath.Base(in), err)
 		}
 		if len(partRuns) == 1 && partRuns[0].init == nil {
-			if partRuns, err = tsResetRuns(playlist); err != nil {
+			if partRuns, err = tsResetRuns(read); err != nil {
 				return fmt.Errorf("split part %s at clock restarts: %w", filepath.Base(in), err)
 			}
 			if len(partRuns) > 1 {
@@ -158,11 +182,15 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 			}
 		}
 		for _, r := range partRuns {
-			if r.playlist != playlist {
+			if r.playlist != read {
 				defer os.Remove(r.playlist)
 			}
 		}
 		runs = append(runs, partRuns...)
+	}
+	if len(listed) == 0 && len(runs) == 0 {
+		return fmt.Errorf("group %s: none of its %d part(s) has anything to join; its parts are kept",
+			filepath.Base(outPath), len(inputs))
 	}
 
 	// Runs under differing inits are remuxed one by one and the results
@@ -194,7 +222,8 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 	}
 	j.writeLogFile(fmt.Sprintf("Concatenating group %s: %d parts\n", filepath.Base(outPath), len(inputs)))
 
-	if err := j.runFFmpeg(ctx, j.concatArgs(concatFilePath, outPath), outPath, logger); err != nil {
+	hevc := len(listed) > 0 && hevcVideo(ctx, logger, listed[0])
+	if err := j.runFFmpeg(ctx, j.concatArgs(concatFilePath, outPath, hevc), outPath, logger); err != nil {
 		return err
 	}
 	if err := j.verifyGroupLength(ctx, logger, inBytes, wantSec, outPath); err != nil {
@@ -228,7 +257,10 @@ func (j *job) verifyGroupLength(ctx context.Context, logger *slog.Logger, inByte
 	logger.Error("Group output is much shorter than its parts",
 		"output", filepath.Base(outPath),
 		"input_bytes", inBytes, "output_bytes", outBytes,
-		"input_sec", wantSec, "output_sec", gotSec)
+		"input_sec", wantSec, "output_sec", gotSec,
+		"ffmpeg_said", j.ffmpegSaid,
+		"non_monotonic_dts", j.ffmpegNonMonotonic,
+		"first_non_monotonic", j.ffmpegFirstNonMono)
 	if err := os.Remove(outPath); err != nil && !os.IsNotExist(err) {
 		logger.Warn("Failed to remove short output", "error", err)
 	}
@@ -333,8 +365,9 @@ func endPlaylist(path string) error {
 // concatArgs returns the ffmpeg arguments for concatenating a group. FLV output
 // gets faststart and timestamp-repair flags, WebM output the timestamp repair;
 // HLS just stream-copies the joined playlists. Every branch is a stream copy:
-// nothing is encoded while a session records.
-func (j *job) concatArgs(concatFilePath, outPath string) []string {
+// nothing is encoded while a session records. hevc labels the MP4 branches'
+// HEVC video for Apple's players (see hevcVideo).
+func (j *job) concatArgs(concatFilePath, outPath string, hevc bool) []string {
 	rec := j.provenanceRecord(filepath.Base(outPath))
 	var args []string
 	switch j.vod.WriterName {
@@ -379,6 +412,9 @@ func (j *job) concatArgs(concatFilePath, outPath string) []string {
 			"-c", "copy",
 		}
 	}
+	if hevc && j.vod.WriterName != "webmwriter" {
+		args = append(args, hevcTagArgs...)
+	}
 	args = append(args, provenance.MetadataArgs(rec)...)
 	return append(args, "-y", outPath)
 }
@@ -387,6 +423,7 @@ func (j *job) concatArgs(concatFilePath, outPath string) []string {
 // are always removed; the raw part files and raw HLS segment directories are
 // removed only when part-file deletion is enabled (otherwise they are retained
 // for the end-of-session sweep, matching the global delete_part_files policy).
+// An HLS part the join left out while it holds segments is always retained.
 func (j *job) deleteGroupInputs(logger *slog.Logger, deletePartFiles bool) {
 	for _, stem := range j.groupInputs {
 		if ext := recording.PartFileExt(j.vod.WriterName); ext != "" {
@@ -404,11 +441,16 @@ func (j *job) deleteGroupInputs(logger *slog.Logger, deletePartFiles bool) {
 			}
 			continue
 		}
-		if deletePartFiles {
-			dir := filepath.Join(j.vod.BaseOutDir, stem)
-			if err := os.RemoveAll(dir); err != nil && !os.IsNotExist(err) {
-				logger.Warn("Failed to remove raw part dir", "path", dir, "error", err)
-			}
+		if !deletePartFiles {
+			continue
+		}
+		dir := filepath.Join(j.vod.BaseOutDir, stem)
+		if partLeftOut(dir) {
+			logger.Warn("Keeping a part the join left out", "part", stem)
+			continue
+		}
+		if err := os.RemoveAll(dir); err != nil && !os.IsNotExist(err) {
+			logger.Warn("Failed to remove raw part dir", "path", dir, "error", err)
 		}
 	}
 }

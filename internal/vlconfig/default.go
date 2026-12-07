@@ -29,6 +29,7 @@ func Defaults() map[string]any {
 			"split_duration":  "",
 			"sanitize_flv":    true,
 			"resume_window":   DefaultResumeWindow,
+			"keep_awake":      true,
 		},
 		"processing": map[string]any{
 			"logger":            map[string]any{"file_name": "processing.log"},

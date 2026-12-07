@@ -97,6 +97,7 @@ saved, waiting up to 30 seconds for the files.
 | `not_live` | 2 | The stream did not go live within `--wait`. Nothing was recorded. |
 | `unavailable` | 1 | The account is gone, restricted or otherwise can't be recorded; see `live_status`. |
 | `unreachable` | 1 | This machine's own request to the platform failed, for example `connection reset by peer`; see `error`. Retrying from the same network won't help. |
+| `no_space` | 1 | The stream is live, but the download folder has less than 2 GiB free, so the recording didn't start. Free up space, or set `VLREC_DOWNLOAD_DIR` (or `session.download_dir`) to another folder, then retry. A wait longer than 15 seconds keeps waiting for room and reports this only if the wait runs out. |
 | `failed` | 1 | The recording started and failed; see `error`. `paths` lists anything it kept. |
 | `error` | 1 | It never started, for example the service refused the streamer; see `error`. |
 

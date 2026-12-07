@@ -307,14 +307,7 @@ func childBoxes(b []byte, typ string) [][]byte {
 
 // mapURI returns the URI attribute of an EXT-X-MAP line.
 func mapURI(line string) string {
-	_, attrs, _ := strings.Cut(line, ":")
-	for _, a := range strings.Split(attrs, ",") {
-		k, v, ok := strings.Cut(strings.TrimSpace(a), "=")
-		if ok && k == "URI" {
-			return strings.Trim(v, `"`)
-		}
-	}
-	return ""
+	return tagAttr(line, "URI")
 }
 
 // playlistDuration sums a playlist's EXTINF durations in seconds.

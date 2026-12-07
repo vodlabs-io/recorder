@@ -40,6 +40,15 @@ type job struct {
 	archiveDir   string
 	moveRel      string
 	moveResolved bool
+	// ffmpegSaid is the first complaint of the job's latest ffmpeg run, with
+	// folders left out, for its error report: ffmpeg.log stays on the user's
+	// machine.
+	ffmpegSaid string
+	// ffmpegNonMonotonic counts the packets the latest ffmpeg run moved
+	// forward because their timestamp went backwards; ffmpegFirstNonMono is
+	// ffmpeg's first such line.
+	ffmpegNonMonotonic int
+	ffmpegFirstNonMono string
 }
 
 type jobStage string
@@ -162,7 +171,9 @@ func (j *job) process(ctx context.Context, logger *slog.Logger, s *Service) erro
 	j.vod.ProcessState = recording.ProcessFinished
 
 	logger.Info("Job completed")
-	if err := j.updateStatus(ctx, db, "completed", ""); err != nil {
+	// Recorded even if shutdown begins now: a finished group has already moved
+	// its output and freed its inputs, so running it again would fail.
+	if err := j.updateStatus(context.WithoutCancel(ctx), db, "completed", ""); err != nil {
 		return err
 	}
 	// A produced group or a finalized session changes what the VOD Archive
@@ -197,6 +208,8 @@ func (j *job) runFFmpeg(ctx context.Context, args []string, outputPath string, l
 
 	err = cmd.Run()
 	fw.flush()
+	j.ffmpegSaid = fw.said
+	j.ffmpegNonMonotonic, j.ffmpegFirstNonMono = fw.nonMonotonic, fw.firstNonMono
 
 	if ctx.Err() != nil {
 		logger.Info("Context cancelled, cleaning up partial output", "output_path", outputPath)
@@ -212,6 +225,9 @@ func (j *job) runFFmpeg(ctx context.Context, args []string, outputPath string, l
 		}
 		if ffmpegNoSpace(err) {
 			return fmt.Errorf("ffmpeg failed: %w (%w)", errDiskFull, err)
+		}
+		if fw.said != "" {
+			return fmt.Errorf("ffmpeg failed: %w (ffmpeg said: %s)", err, fw.said)
 		}
 		return fmt.Errorf("ffmpeg failed: %w", err)
 	}

@@ -9,7 +9,9 @@ Report a bug**, and paste in what **Copy diagnostics** puts on your clipboard
 
 - **The app wasn't running**, or the computer was asleep. Nothing is recorded
   while the recorder is stopped. Turn on **Start at login** in
-  **Settings → General** so a reboot doesn't stop it.
+  **Settings → General** so a reboot doesn't stop it. While a recording runs,
+  the recorder keeps a Mac or Windows PC from falling asleep on its own, but
+  closing a laptop's lid still puts it to sleep.
 - **The streamer's recording is disabled.** The Dashboard shows
   *Recording Disabled*, or *Live (recording disabled)*. Turn on its
   **Record** switch, or run `vod streamer enable`.
@@ -18,6 +20,11 @@ Report a bug**, and paste in what **Copy diagnostics** puts on your clipboard
   that supports it.
 - **The download folder is full or missing.** The Dashboard says so, and
   **Settings → Files** is marked.
+- **The VodLabs service isn't watching the streamer.** The Dashboard shows
+  *Not Watched*, and its tooltip says why: you track more streamers than the
+  service checks for one recorder, or you've added as many new streamers as it
+  takes in a day. The streamer stays in your list. Remove streamers you no
+  longer need, or wait a day; it's picked up on its own once there is room.
 
 `vod streamer check <url>` asks for a streamer's status right away.
 
@@ -55,6 +62,31 @@ the reason after the colon: `connection reset by peer` or a timeout usually mean
 a firewall, a proxy or a sandbox is blocking that platform. `vod doctor <platform>
 <username>` runs the same check and shows what this machine can reach. Recording
 needs that network path too, so the fix is on the network, not in the recorder.
+
+## A platform works in the browser but not in the recorder
+
+If you reach the platform through a VPN or proxy app, the recorder uses the
+proxy your system is set to, as browsers do: **Settings → Network & internet →
+Proxy** on Windows, or **System Settings → Network → Details → Proxies** on
+macOS. The daemon's log says *Using the system proxy* when it found one. Restart
+the app after you change the proxy. A proxy auto-config (PAC) script is not
+followed: set the proxy app's address and port instead, or turn on its TUN
+mode, which covers every app.
+
+To use another proxy, or none, set `HTTPS_PROXY` and `HTTP_PROXY` (such as
+`http://127.0.0.1:7890`), or `NO_PROXY=*`, in the recorder's environment; the
+system setting is then ignored. On Linux and in Docker, these variables are the
+only proxy setting.
+
+Platforms that stream over WebRTC send their video over UDP, which a proxy
+does not carry. For those, use the VPN app's TUN mode.
+
+In TUN mode, apps such as Clash, mihomo and sing-box usually answer every
+site's name with a stand-in address from `198.18.0.0/15` (their *fake-IP*
+mode) and carry it to the real site. Recorder 0.0.33 and earlier refused those
+addresses, and `vod doctor` showed *address is not a public internet address:
+198.18…* for every platform. Later versions reach a site through its stand-in
+address, but still refuse a link that gives such an address itself.
 
 ## "The VodLabs service refuses this development build"
 
@@ -116,6 +148,22 @@ Cleanup stops and asks before a run that would delete more than a quarter of
 your recordings at once, and when its database of favorites and protection
 was reset. Open **Settings › Cleanup** to see what it would delete, then
 resume it or change the limits.
+
+## A recording won't play, or plays sound without a picture
+
+Some platforms send their best quality only in HEVC (H.265), a newer video
+format, so a recording made at `best` can be HEVC. TikTok does this for most
+LIVEs above 720p. The recorder saves the video as it arrives, without
+re-encoding, so the file keeps that format.
+
+- **Windows:** the built-in player needs Microsoft's
+  [HEVC Video Extensions](https://apps.microsoft.com/detail/9NMZLZ57R3T7) from
+  the Microsoft Store. Some PCs come with them. The app says so once when it
+  sees a recording it can't play.
+- **Any system:** [VLC](https://www.videolan.org/vlc/) plays HEVC as it is, as
+  do Macs, iPhones, Android phones, and Chrome, Edge and Safari.
+- **Files that play everywhere:** set the streamer's quality to `720p`. On
+  TikTok that records H.264, at up to 720p.
 
 ## A recording has several files
 

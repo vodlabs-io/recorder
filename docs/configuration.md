@@ -41,10 +41,11 @@ with `vod config edit`. The main settings:
 | --- | --- | --- |
 | `session.download_dir` | your Downloads folder | Where recordings are written while they are captured. A local disk works best. |
 | `session.output_template` | `{platform}/{username}/{datetime}` | The folder layout for each recording, inside the download folder. Other placeholders include `{date}`, `{time}`, `{year}` and `{timestamp}`. Every recording gets a folder of its own: a layout that can't tell two recordings apart, such as `{platform}/{username}`, gets the start `{datetime}` added to its last folder's name, such as `alice_2026-11-30_20-15-00-0800`. |
-| `session.variant` | `best` | The quality to record: `best`, `worst`, or a named one such as `720p`. |
+| `session.variant` | `best` | The quality to record: `best`, `worst`, or a named one such as `720p`. Where a platform sends its best quality only in HEVC, `best` records HEVC; see [A recording won't play](troubleshooting.md#a-recording-wont-play-or-plays-sound-without-a-picture). |
 | `session.split_size`<br>`session.split_duration` | off | Start a new file at a size (`"2GB"`) or a length (`"1h30m"`). |
 | `session.sanitize_flv` | `true` | Repair unstable FLV streams while recording. |
 | `session.resume_window` | `15m` | When a recording stops while the stream is still live (an update, a restart or crash, or switching Record off), continue it in the same VOD if recording restarts within this long. `"off"` finishes it at once. |
+| `session.keep_awake` | `true` | On macOS and Windows, keep the computer from falling asleep on its own while a recording runs. A sleeping computer misses the stream until it wakes. Closing a laptop's lid still puts it to sleep. |
 | `processing.archive_dir` | off | Move each finished recording to this folder, for example an external drive. |
 | `processing.scan_dirs` | none | Extra folders, such as an old drive, to list in the VOD Archive. They are only read. |
 | `processing.delete_part_files` | `true` | Delete a recording's parts once they are turned into the finished video. |
