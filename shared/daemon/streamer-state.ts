@@ -63,6 +63,7 @@ type StreamerDoc = {
   split_duration?: string;
   archive_dir?: string;
   activity?: Activity;
+  not_watched?: string;
   active_session_id?: string;
   resume_by?: number;
 };
@@ -218,6 +219,7 @@ export class StreamerState {
         lastLiveStart: doc.last_live_start ?? null,
         lastLiveDurationSec: doc.last_live_duration ?? null,
         resumeBy: doc.resume_by ?? null,
+        notWatched: doc.not_watched || null,
       };
     });
     streamers.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));

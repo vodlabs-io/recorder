@@ -54,7 +54,7 @@ func TestScanManifestSession(t *testing.T) {
 		TotalBytes:  3072,
 		DurationSec: 7200,
 		Files: []recording.ManifestFile{
-			{Name: "vod1.mp4", Bytes: 1, DurationSec: 3600},
+			{Name: "vod1.mp4", Bytes: 1, DurationSec: 3600, VideoCodec: "hevc"},
 			{Name: "vod2.mp4", Bytes: 1, DurationSec: 3600},
 		},
 	})
@@ -77,10 +77,10 @@ func TestScanManifestSession(t *testing.T) {
 		t.Fatalf("got %d files, want 2", len(s.Files))
 	}
 	// Disk sizes override the manifest's, and thumbnails are detected per file.
-	if s.Files[0].Name != "vod1.mp4" || s.Files[0].Bytes != 2048 || !s.Files[0].HasThumb {
+	if s.Files[0].Name != "vod1.mp4" || s.Files[0].Bytes != 2048 || !s.Files[0].HasThumb || s.Files[0].VideoCodec != "hevc" {
 		t.Errorf("vod1: %+v", s.Files[0])
 	}
-	if s.Files[1].Name != "vod2.mp4" || s.Files[1].Bytes != 1024 || s.Files[1].HasThumb {
+	if s.Files[1].Name != "vod2.mp4" || s.Files[1].Bytes != 1024 || s.Files[1].HasThumb || s.Files[1].VideoCodec != "" {
 		t.Errorf("vod2: %+v", s.Files[1])
 	}
 }

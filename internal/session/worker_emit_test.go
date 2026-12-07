@@ -5,8 +5,10 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/vodlabs-io/recorder/internal/recording"
+	"github.com/vodlabs-io/recorder/internal/streamer"
 	"github.com/vodlabs-io/recorder/internal/writer"
 )
 
@@ -294,4 +296,85 @@ func assertEmitted(t *testing.T, got, want []emitted) {
 			t.Errorf("message %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}
+}
+
+// liveAt sets the platform's current reading of when the broadcast started.
+func (w *worker) liveAt(started int64) {
+	w.str.Store(&streamer.StreamerState{LiveMetadata: streamer.LiveMetadata{StartedAt: started}})
+}
+
+// completePartAt is completePart for a part that began recording at begun.
+func (w *worker) completePartAt(stem string, begun int64) {
+	w.output.CurrentPart.StartTime = time.Unix(begun, 0)
+	w.completePart(stem, 1<<30, false)
+}
+
+func TestEmitHLSNewBroadcastStartsNewGroup(t *testing.T) {
+	w, ch := emitWorker(t, "hlswriter")
+	// The streamer ends the broadcast and starts another within seconds, twice
+	// (a PC encoder, then a phone app, then the PC again). The status checks
+	// never see them offline, so one session records all three; HLS reports
+	// no codec config key, so only the platform's start time tells the
+	// broadcasts apart.
+	const pc, phone, pcAgain = 1_000_000, 1_012_800, 1_015_500
+	w.liveAt(pc)
+	w.completePartAt("pt1_best", pc+30)
+	w.liveAt(phone)
+	w.completePartAt("pt2_best", phone+1)
+	w.liveAt(pcAgain)
+	w.completePartAt("pt3_best", pcAgain+2)
+	w.finishSession()
+
+	got := drain(ch)
+	want := []emitted{
+		{kind: "group", output: "vod1.mp4", inputs: []string{"pt1_best"}},
+		{kind: "group", output: "vod2.mp4", inputs: []string{"pt2_best"}},
+		{kind: "group", output: "vod3.mp4", inputs: []string{"pt3_best"}},
+		{kind: "finalize"},
+	}
+	assertEmitted(t, got, want)
+}
+
+func TestEmitHLSSameBroadcastStaysOneGroup(t *testing.T) {
+	w, ch := emitWorker(t, "hlswriter")
+	// Reconnects within one broadcast, with a start time that wobbles by a few
+	// seconds between readings, and a reading that is missing once: one vod.mp4.
+	w.liveAt(1_000_000)
+	w.completePartAt("pt1_best", 1_000_030)
+	w.liveAt(1_000_002)
+	w.completePartAt("pt2_best", 1_003_000)
+	w.liveAt(0)
+	w.completePartAt("pt3_best", 1_006_000)
+	w.liveAt(999_998)
+	w.completePartAt("pt4_best", 1_009_000)
+	w.finishSession()
+
+	got := drain(ch)
+	want := []emitted{
+		{kind: "group", output: "vod.mp4", inputs: []string{"pt1_best", "pt2_best", "pt3_best", "pt4_best"}},
+		{kind: "finalize"},
+	}
+	assertEmitted(t, got, want)
+}
+
+func TestEmitHLSLateReadingKeepsPartWithItsBroadcast(t *testing.T) {
+	w, ch := emitWorker(t, "hlswriter")
+	// The part that ran to the end of the first broadcast finishes only after
+	// the platform already reports the next one. A broadcast that began hours
+	// after the part did is not the part's own, so the part stays in the first
+	// group, and the next part opens the second.
+	w.liveAt(1_000_000)
+	w.completePartAt("pt1_best", 1_000_030)
+	w.liveAt(1_012_800)
+	w.completePartAt("pt2_best", 1_003_000) // recorded the end of broadcast 1
+	w.completePartAt("pt3_best", 1_012_801)
+	w.finishSession()
+
+	got := drain(ch)
+	want := []emitted{
+		{kind: "group", output: "vod1.mp4", inputs: []string{"pt1_best", "pt2_best"}},
+		{kind: "group", output: "vod2.mp4", inputs: []string{"pt3_best"}},
+		{kind: "finalize"},
+	}
+	assertEmitted(t, got, want)
 }

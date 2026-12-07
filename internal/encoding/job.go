@@ -869,8 +869,9 @@ func (s *Service) rewriteManifest(ctx context.Context, logger *slog.Logger, job 
 		return
 	}
 	measured := 0.0
+	codec := ""
 	if res, err := ffmpeg.Probe(ctx, logger, outFinal); err == nil {
-		measured = res.Duration
+		measured, codec = res.Duration, res.VideoCodec
 	} else {
 		logger.Warn("Cannot probe merged output for manifest", "error", err)
 	}
@@ -890,6 +891,7 @@ func (s *Service) rewriteManifest(ctx context.Context, logger *slog.Logger, job 
 		Name:        job.Output,
 		Bytes:       info.Size(),
 		DurationSec: measured,
+		VideoCodec:  codec,
 	}
 	inputSet := make(map[string]bool, len(job.Inputs))
 	for _, in := range job.Inputs {
