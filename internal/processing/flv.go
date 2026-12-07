@@ -26,7 +26,8 @@ func (j *job) processFLVConvert(ctx context.Context, logger *slog.Logger) error 
 		outputPath = outputPath + ".mp4"
 	}
 
-	args := flvConvertArgs(j.inputPath, outputPath, j.provenanceRecord(filepath.Base(outputPath)))
+	args := flvConvertArgs(j.inputPath, outputPath, j.provenanceRecord(filepath.Base(outputPath)),
+		hevcVideo(ctx, logger, j.inputPath))
 
 	logger.Info("Converting flvwriter part", "input", j.inputPath, "output", outputPath)
 	j.writeLogFile(fmt.Sprintf("Converting .ts to .mp4 with args: %s\n", strings.Join(args, " ")))
@@ -34,8 +35,9 @@ func (j *job) processFLVConvert(ctx context.Context, logger *slog.Logger) error 
 	return j.runFFmpeg(ctx, args, outputPath, logger)
 }
 
-// flvConvertArgs is the .ts -> .mp4 remux for one flvwriter part.
-func flvConvertArgs(inputPath, outputPath, rec string) []string {
+// flvConvertArgs is the .ts -> .mp4 remux for one flvwriter part. hevc labels
+// HEVC video for Apple's players (see hevcVideo).
+func flvConvertArgs(inputPath, outputPath, rec string, hevc bool) []string {
 	args := []string{
 		// MPEG-TS carries no container-level decoder config, so the codec
 		// parameters are only known once a video packet has been parsed. A
@@ -51,6 +53,25 @@ func flvConvertArgs(inputPath, outputPath, rec string) []string {
 		"-flags", "+global_header",
 		"-movflags", provenance.MovFlags("+faststart"),
 	}
+	if hevc {
+		args = append(args, hevcTagArgs...)
+	}
 	args = append(args, provenance.MetadataArgs(rec)...)
 	return append(args, "-y", outputPath)
+}
+
+// hevcTagArgs label HEVC video hvc1 in an MP4. ffmpeg's default, hev1, is one
+// QuickTime, Photos and Safari will not play.
+var hevcTagArgs = []string{"-tag:v", "hvc1"}
+
+// hevcVideo reports whether the file's video is HEVC. ffmpeg refuses an hvc1
+// label on any other codec, so the label is only asked for after this check.
+// A file that cannot be probed is taken as not HEVC.
+func hevcVideo(ctx context.Context, logger *slog.Logger, path string) bool {
+	res, err := ffmpeg.Probe(ctx, logger, path)
+	if err != nil {
+		logger.Debug("Could not probe the video codec", "file", filepath.Base(path), "error", err)
+		return false
+	}
+	return res.VideoCodec == "hevc"
 }

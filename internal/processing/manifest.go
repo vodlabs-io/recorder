@@ -70,9 +70,12 @@ func (j *job) writeManifest(ctx context.Context, logger *slog.Logger, s *Service
 			// Prefer the media-measured duration over the wall-clock estimate
 			// (which includes reconnect gaps). Best-effort: builds bundling no
 			// ffprobe, or an already-moved file, keep the wall-clock value.
-			if res, perr := ffmpeg.Probe(ctx, logger, outPath); perr == nil && res.Duration > 0 {
-				f.DurationSec = res.Duration
-			} else if perr != nil {
+			if res, perr := ffmpeg.Probe(ctx, logger, outPath); perr == nil {
+				f.VideoCodec = res.VideoCodec
+				if res.Duration > 0 {
+					f.DurationSec = res.Duration
+				}
+			} else {
 				logger.Debug("Manifest duration probe unavailable", "file", g.output, "error", perr)
 			}
 		} else {

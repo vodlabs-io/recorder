@@ -116,6 +116,9 @@ type groupState struct {
 	Stems []string  `json:"stems"`
 	Bytes int64     `json:"bytes"`
 	Start time.Time `json:"start"`
+	// Broadcast is the platform's start time for the run's broadcast, 0 if
+	// unknown (and in checkpoints written before it was kept).
+	Broadcast int64 `json:"broadcast,omitempty"`
 }
 
 func (cp *checkpoint) key() streamer.StreamerKey {

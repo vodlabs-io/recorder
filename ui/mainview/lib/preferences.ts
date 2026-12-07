@@ -11,6 +11,8 @@ export interface Preferences {
   // Where recordings play by default on a host that has both: the app's own
   // player, or the OS default video player.
   player: "app" | "os"
+  // Whether the note on playing HEVC recordings on Windows has been answered.
+  hevc_hint_seen: boolean
 }
 
 const PREFS_KEY = "vodlabs-recorder-preferences"

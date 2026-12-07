@@ -27,6 +27,9 @@ type ManifestFile struct {
 	Start       time.Time `json:"start,omitzero"`
 	End         time.Time `json:"end,omitzero"`
 	DurationSec float64   `json:"duration_sec,omitempty"`
+	// VideoCodec is the file's video codec as ffprobe names it ("h264",
+	// "hevc"), empty when unknown.
+	VideoCodec string `json:"video_codec,omitempty"`
 }
 
 // Manifest is the JSON document stored as vod.json next to a session's output
