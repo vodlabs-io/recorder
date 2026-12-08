@@ -45,10 +45,11 @@ func (c *Client) connect() error {
 		nats.DisconnectErrHandler(func(nc *nats.Conn, err error) {
 			c.onDisconnect(nc, err)
 		}),
-		nats.ReconnectHandler(func(_ *nats.Conn) {
+		nats.ReconnectHandler(func(nc *nats.Conn) {
 			log.Info("NATS reconnected")
 			c.publishServiceState(context.Background(), true, "")
-			c.resumeLanes() // the path is back; stop holding off
+			c.resumeLanes()      // the path is back; stop holding off
+			c.announceServed(nc) // a new connection ID to tell the service
 		}),
 		nats.ReconnectErrHandler(func(_ *nats.Conn, err error) {
 			if isUpgradeRefused(err) {

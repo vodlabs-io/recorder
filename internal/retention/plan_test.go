@@ -2,6 +2,7 @@ package retention
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -307,5 +308,25 @@ func TestParsePolicy(t *testing.T) {
 	c := p.Config()
 	if c.MaxAge != "30d" || c.MaxStorage != "500GiB" || c.MinFreeSpace != "50GiB" {
 		t.Fatalf("round trip = %+v", c)
+	}
+}
+
+func TestPlanAgesImportsFromTheirDownload(t *testing.T) {
+	old := vod("imported", 600, gib)
+	old.Imported = now.Add(-2 * 24 * time.Hour)
+	in := Input{Now: now, Policy: Policy{Enabled: true, MaxAge: 30 * day},
+		VODs: []Candidate{old, vod("recorded", 40, gib)}}
+	eq(t, keys(Make(in)), []string{"s:recorded"})
+
+	// By capacity too, an import goes in its turn by when it arrived.
+	in = Input{Now: now, Policy: Policy{Enabled: true, MaxStorage: gib},
+		VODs: []Candidate{old, vod("recorded", 9, gib)}}
+	eq(t, keys(Make(in)), []string{"s:recorded"})
+
+	old.Imported = now.Add(-45 * 24 * time.Hour)
+	in = Input{Now: now, Policy: Policy{Enabled: true, MaxAge: 30 * day}, VODs: []Candidate{old}}
+	p := Make(in)
+	if len(p.Items) != 1 || !strings.Contains(p.Items[0].Summary, "downloaded") {
+		t.Fatalf("plan %+v", p.Items)
 	}
 }

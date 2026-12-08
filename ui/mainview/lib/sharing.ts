@@ -114,3 +114,27 @@ export function hashRateOptions(rate: number): { choice: number; options: { valu
   const label = `${Math.round(choice / (1 << 20))} MB/s`
   return { choice, options: [...HASH_RATES, { value: choice, label }].sort((a, b) => (a.value || 50 << 20) - (b.value || 50 << 20)) }
 }
+
+// UPLOAD_RATES are the upload speeds the screen offers, for pieces going up to
+// the share cache when someone downloads a VOD this Recorder shares; 0 is the
+// daemon's default (10 Mbit/s).
+const MBIT = 125_000
+export const UPLOAD_RATES: { value: number; label: string }[] = [
+  { value: 2 * MBIT, label: "2 Mbit/s" },
+  { value: 5 * MBIT, label: "5 Mbit/s" },
+  { value: 0, label: "10 Mbit/s (default)" },
+  { value: 25 * MBIT, label: "25 Mbit/s" },
+  { value: 50 * MBIT, label: "50 Mbit/s" },
+  { value: 100 * MBIT, label: "100 Mbit/s" },
+]
+
+// uploadRateOptions is hashRateOptions for the upload speed.
+export function uploadRateOptions(rate: number): { choice: number; options: { value: number; label: string }[] } {
+  const choice = rate === 10 * MBIT ? 0 : rate
+  if (UPLOAD_RATES.some((r) => r.value === choice)) return { choice, options: UPLOAD_RATES }
+  const label = `${Math.round((choice * 10) / MBIT) / 10} Mbit/s`
+  return {
+    choice,
+    options: [...UPLOAD_RATES, { value: choice, label }].sort((a, b) => (a.value || 10 * MBIT) - (b.value || 10 * MBIT)),
+  }
+}

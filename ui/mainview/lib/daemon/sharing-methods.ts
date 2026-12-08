@@ -28,8 +28,9 @@ export type SharingMethods = {
   // pass looked at.
   getShareStatus(vods?: boolean): Promise<ShareStatus>
   // setSharing turns Sharing on or off, or changes how fast files are hashed
-  // (bytes a second; 0 is the default). Fields left out stay as they are.
-  setSharing(change: { enabled?: boolean; hash_rate?: number }): Promise<ShareStatus>
+  // or pieces go up to the share cache (bytes a second; 0 is the default).
+  // Fields left out stay as they are.
+  setSharing(change: { enabled?: boolean; hash_rate?: number; upload_rate?: number }): Promise<ShareStatus>
   excludeFromSharing(e: ShareExclusion): Promise<ShareStatus>
   includeInSharing(e: ShareExclusion): Promise<ShareStatus>
 }

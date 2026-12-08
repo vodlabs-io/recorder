@@ -59,7 +59,11 @@ type Candidate struct {
 	Start       time.Time `json:"start,omitzero"`
 	End         time.Time `json:"end,omitzero"`
 	Bytes       int64     `json:"bytes"`
-	FirstSeen   time.Time `json:"-"`
+	// Imported is when a Download brought the VOD in; zero for one recorded
+	// here. An imported VOD is aged from it, so a 2024 Broadcast downloaded
+	// today isn't cleaned up tonight.
+	Imported  time.Time `json:"imported,omitzero"`
+	FirstSeen time.Time `json:"-"`
 
 	ReadOnly    bool     `json:"-"` // in a Scan folder: never counted, never deleted
 	Ready       bool     `json:"-"`
@@ -70,15 +74,29 @@ type Candidate struct {
 	Protected   []string `json:"-"`
 }
 
-// When is the time the VOD is ordered and aged by: its start, else its end.
+// When is the time the VOD is ordered and aged by: when it was imported,
+// else its start, else its end.
 func (c Candidate) When() time.Time {
+	if !c.Imported.IsZero() {
+		return c.Imported
+	}
+	return c.Recorded()
+}
+
+// Recorded is when the Broadcast was recorded: its start, else its end.
+func (c Candidate) Recorded() time.Time {
 	if !c.Start.IsZero() {
 		return c.Start
 	}
 	return c.End
 }
 
+// finished is when the VOD arrived in the archive: when it was imported, else
+// when its recording ended.
 func (c Candidate) finished() time.Time {
+	if !c.Imported.IsZero() {
+		return c.Imported
+	}
 	if !c.End.IsZero() {
 		return c.End
 	}
@@ -294,8 +312,12 @@ func planPass(in Input, r rules) Plan {
 			if w.IsZero() || in.Now.Sub(w) <= p.MaxAge {
 				continue
 			}
-			add(c, ReasonAge, fmt.Sprintf("Older than %s (recorded %s)",
-				HumanAge(p.MaxAge), w.Local().Format("Jan 2, 2006")))
+			how := "recorded"
+			if !c.Imported.IsZero() {
+				how = "downloaded"
+			}
+			add(c, ReasonAge, fmt.Sprintf("Older than %s (%s %s)",
+				HumanAge(p.MaxAge), how, w.Local().Format("Jan 2, 2006")))
 		}
 	}
 

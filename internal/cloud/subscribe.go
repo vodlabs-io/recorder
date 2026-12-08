@@ -315,7 +315,7 @@ func (c *Client) handleSubscription(ctx context.Context) {
 				continue
 			}
 			ids, _ := c.subscriptions.Load().(streamer.StreamerRefs)
-			if _, remote := splitLocal(ids); len(remote) == 0 {
+			if _, remote := splitLocal(ids); len(remote) == 0 && !c.holding() {
 				continue // Nothing keeping the connection alive, skip resubscribe checks
 			}
 			c.mu.RLock()
@@ -371,7 +371,9 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 	c.reconcileDocs(ctx, allIDs)
 
 	var pruned []string
-	if len(remoteIDs) > 0 {
+	// A served subject (serve.go) keeps the connection without streamers.
+	holding := c.holding()
+	if len(remoteIDs) > 0 || holding {
 		var err error
 		var rejected []subscribeRejection
 		// Get new user JWT and subscribed streamer IDs
@@ -399,6 +401,7 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		c.publishServiceState(ctx, true, "")
 	}
 	remoteSubscribed := len(subscribedIDs) > 0
+	connectWanted := remoteSubscribed || holding
 	subscribedIDs = append(subscribedIDs, localIDs...)
 
 	var purgedOneShots []vlconfig.OneShotPurge
@@ -437,7 +440,7 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		log.Debug("Added streamer to one-shot list", "key", p.ID.StreamerKey)
 	}
 
-	if remoteSubscribed {
+	if connectWanted {
 		// Reconnect to NATS with new JWT
 		if err := c.connect(); err != nil {
 			return fmt.Errorf("failed to connect to NATS: %w", err)
@@ -453,6 +456,10 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		if err := c.startScrapeHandler(ctx); err != nil {
 			return fmt.Errorf("failed to start scrape handler: %w", err)
 		}
+		c.mu.RLock()
+		nc := c.nc
+		c.mu.RUnlock()
+		c.attachServed(nc)
 	} else if len(remoteIDs) > 0 {
 		// Asked for streamers, got none back: every entry was rejected.
 		// There is nothing to connect for, and subscribe() has already

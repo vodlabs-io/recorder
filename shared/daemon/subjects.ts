@@ -65,6 +65,17 @@ export const Subjects = {
   encodePause: "encode.pause",
   encodeResume: "encode.resume",
   encodeEncoders: "encode.encoders",
+  // Download queue (Shared VODs fetched from VodLabs). LOCAL-ONLY subjects,
+  // like encode.*: nothing outside this machine can make it download.
+  downloadEnqueue: "download.enqueue",
+  downloadList: "download.list",
+  downloadPause: "download.pause",
+  downloadResume: "download.resume",
+  downloadCancel: "download.cancel",
+  downloadRetry: "download.retry",
+  downloadRemove: "download.remove",
+  downloadReorder: "download.reorder",
+  downloadSetRate: "download.set_rate",
   // Third-party platform logins (Accounts UI). PRIVACY: local-only subjects,
   // never added to the Dashboard bridge's allowlist (internal/cloud/bridge.go).
   platformLoginSet: "platformlogin.set",
@@ -171,6 +182,29 @@ export const REGISTRATION_KEY = "daemon.registration";
 export const ENCODE_QUEUE_REV_KEY = "encode.queue_rev";
 export const ENCODE_PENDING_KEY = "encode.pending";
 export const ENCODE_PROGRESS_KEY = "encode.progress";
+
+// Download-queue KV keys (local-only "download.>" prefix, like encode.>).
+// progress carries every running Download's DownloadProgress, as a JSON array.
+export const DOWNLOAD_QUEUE_REV_KEY = "download.queue_rev";
+export const DOWNLOAD_PENDING_KEY = "download.pending";
+export const DOWNLOAD_PROGRESS_KEY = "download.progress";
+
+// The subjects a desktop window may reach through the Bun process's Download
+// queue proxy, and nothing else.
+export const DOWNLOAD_SUBJECTS: ReadonlySet<string> = new Set([
+  Subjects.downloadEnqueue,
+  Subjects.downloadList,
+  Subjects.downloadPause,
+  Subjects.downloadResume,
+  Subjects.downloadCancel,
+  Subjects.downloadRetry,
+  Subjects.downloadRemove,
+  Subjects.downloadReorder,
+  Subjects.downloadSetRate,
+]);
+
+// Adding a link asks VodLabs about it first.
+export const DOWNLOAD_TIMEOUT_MS = 25_000;
 
 // refPayload narrows a ref to a single identity form the daemon accepts
 // (validateStreamerID rejects "both"). Resolved streamers carry both

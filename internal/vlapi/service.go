@@ -75,6 +75,9 @@ type Service struct {
 	// the daemon after startup; nil answers them as unavailable.
 	accountCtl AccountController
 	sharingCtl SharingController
+	// downloadCtl serves download.*. Installed by the daemon after startup;
+	// nil answers it as unavailable.
+	downloadCtl DownloadController
 }
 
 // SetDiskStatusProvider installs the function that reports free space per
@@ -191,6 +194,9 @@ func Init(
 	encodeGroup.AddEndpoint("pause", micro.HandlerFunc(vs.handleEncodePause))
 	encodeGroup.AddEndpoint("resume", micro.HandlerFunc(vs.handleEncodeResume))
 	encodeGroup.AddEndpoint("encoders", micro.HandlerFunc(vs.handleEncodeEncoders))
+	// Download queue (Shared VODs fetched from VodLabs). LOCAL-ONLY, like
+	// encode.*: never add download.* to the Dashboard bridge's allowlist.
+	vs.addDownloadEndpoints(ms)
 	// Third-party platform logins (Accounts UI). PRIVACY: local-only. NEVER add
 	// them to internal/cloud/bridge.go's bridgeAllowedSubjects.
 	loginGroup := ms.AddGroup("platformlogin")

@@ -31,6 +31,7 @@ import Accounts from './screens/Accounts'
 import Update from './screens/Update'
 import VODArchive from './screens/vod-archive'
 import Encoding from './screens/encoding'
+import Downloads from './screens/downloads'
 import { appStore } from './state/app-state'
 import { getDaemonClient } from '@/lib/daemon'
 
@@ -70,6 +71,7 @@ function AppRoutes() {
       <Route path="/" element={<Navigate to="/dashboard" />} />
       <Route path="/dashboard" element={<Dashboard />} />
       <Route path="/vods" element={<VODArchive />} />
+      <Route path="/downloads" element={<Downloads />} />
       <Route path="/encoding" element={<Encoding />} />
       <Route path="/accounts" element={<Accounts />} />
       <Route path="/update" element={<Update />} />

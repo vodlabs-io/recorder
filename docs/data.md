@@ -9,7 +9,8 @@ accounts, retention, your rights and everything else.
 ## The short version
 
 - Recording happens on your computer. Video goes straight from the platform to
-  your disk, and VodLabs never receives it.
+  your disk. VodLabs receives it only if you turn on [Sharing](#sharing) and
+  someone downloads one of the VODs you share.
 - Your platform logins stay on your computer, encrypted.
 - The VodLabs service tells your recorder when the streamers you follow go
   live. To do that, it knows which streamers you follow.
@@ -19,8 +20,9 @@ accounts, retention, your rights and everything else.
 ## What stays on your device
 
 - **Your recordings**, and the names and paths of your folders. If you turn on
-  [Sharing](#sharing), your recorder describes the VODs it shares, but the
-  video and your folders stay on your computer.
+  [Sharing](#sharing), your recorder describes the VODs it shares, and uploads
+  the parts of one that someone downloads, but your folders stay on your
+  computer.
 - **Your platform logins.** They are encrypted with a key kept in your
   system's keychain (the macOS Keychain, Windows Credential Manager, or the
   Secret Service on Linux). On a system without a keychain, the key is derived
@@ -211,16 +213,75 @@ For each VOD it shares, your recorder sends:
 It also sends a hash of the whole list now and then, so the service can tell
 when the two have drifted apart. ([wire.go](../internal/sharing/wire.go))
 
-The video itself, your folder names and paths, your logs and your platform
-logins are never sent. To hash your files, the recorder reads them in the
-background, at up to 50 MB/s by default (Settings › Sharing and `vod share status` show
-how far it has got), and keeps the results in `share-index.json` and `share-pieces/` in
+To hash your files, the recorder reads them in the background, at up to
+50 MB/s by default (Settings › Sharing and `vod share status` show how far it
+has got), and keeps the results in `share-index.json` and `share-pieces/` in
 its settings folder.
 
+### When someone downloads a VOD you share
+
+Nobody connects to your computer. While Sharing is on, your recorder keeps its
+connection to the service open, even when you follow no streamers, so it also
+runs shared checks (above) for as long as it's connected. When someone
+downloads a VOD you share, the service asks your recorder over that
+connection for the pieces of it that VodLabs' download cache doesn't have yet,
+and your recorder answers as each one is done. Your recorder checks each piece
+against its hash and uploads it to the cache over HTTPS, two at a time and at
+up to 10 Mbit/s by default. Settings › Sharing and `vod share status` show how
+much went up today, and set the speed. The cache runs on Cloudflare. It keeps
+a piece for 14 days at most, and gives it only to people the service lets
+download that VOD. The service counts how many pieces and bytes your recorder
+uploads each day, and keeps those counts for 90 days.
+([upload.go](../internal/sharing/upload.go))
+
+Your folder names and paths, your logs and your platform logins are never
+sent, and your video only as described here.
+
 Turning Sharing off, unlinking, or keeping your recorder out of touch for 30
-days stops your VODs from being listed. The service keeps their descriptions,
-and the record that your recorder held them, until you delete your account;
-after that, a VOD's description is kept without any link to you.
+days stops your VODs from being listed, and stops your recorder uploading.
+Pieces already in the cache stay until they expire, so downloads already under
+way can finish. The service keeps the VODs' descriptions, and the record that
+your recorder held them, until you delete your account; after that, a VOD's
+description is kept without any link to you.
+
+## Downloading
+
+Downloading is in the same closed test as Sharing, and works only while your
+recorder is linked to an account. You paste a vod.garden link to a shared VOD
+into Downloads in the app (or `vod download <link>`), and your recorder adds
+it to its download queue, kept in `downloads.db` in its settings folder.
+([internal/download](../internal/download/service.go))
+
+To download, your recorder sends the service, signed with its key, the shared
+VOD's ID from the link and which pieces of its files it still needs. The
+service answers with the VOD's description and short-lived permissions to
+fetch those pieces from the download cache. The cache sees your IP address
+and a permission that names your account and the file.
+
+Your recorder checks each piece against its hash as it arrives, then hashes
+each whole file itself, so it never relies on the sharer's word for what it
+got. It then puts the VOD in your VOD Archive. The VOD's `vod.json` notes that
+it was downloaded, the shared VOD's ID, and when it arrived.
+([job.go](../internal/download/job.go), [import.go](../internal/download/import.go))
+
+While a download waits because nobody sharing it is online or the cache
+doesn't have its pieces yet, your recorder keeps its connection to the
+service open, like Sharing does, and so also runs shared checks while it
+waits. The service uses that connection to say when pieces of a file the
+download needs were cached or someone sharing it came online, naming only the
+file's hash, and the download carries on at once.
+([notice.go](../internal/download/notice.go))
+
+The service limits how much each account and each IP address can download a
+day. For that, it keeps how much your account and your IP address (for IPv6,
+its /64) downloaded each day, and which pieces your account was given, so the
+same piece isn't counted twice. It deletes these after two days.
+
+A download waits rather than take a disk below the free space that
+Cleanup (Settings › Cleanup) keeps, or take your recordings over its storage
+limit, so it never makes Cleanup delete a recording to make room. Once it
+has arrived, a downloaded VOD counts toward the storage limit like any other,
+and Cleanup counts its age from when it arrived.
 
 ## Verify it yourself
 
@@ -248,6 +309,10 @@ after that, a VOD's description is kept without any link to you.
   - Sharing sends nothing while it is off, and nothing about VODs that don't
     qualify, nor any folder or path:
     [service_test.go](../internal/sharing/service_test.go)
+  - Uploads only the pieces asked for, and only after checking them:
+    [upload_test.go](../internal/sharing/upload_test.go)
+  - A download is checked piece by piece and file by file before it reaches
+    your VOD Archive: [download_test.go](../internal/download/download_test.go)
 
 ## Deleting your data
 

@@ -4,6 +4,7 @@ import {
   type ConnectionInfo,
   type DaemonMeta,
   type DiskStatus,
+  type DownloadState,
   type EncodeState,
   type PlatformInfo,
   type RecordingStats,
@@ -31,6 +32,8 @@ export interface DaemonSlice {
   // encode is the encode queue's live state (rev marker + running-job
   // progress); identity preserved across unrelated pushes.
   encode: EncodeState
+  // downloads is the Download queue's live state, likewise.
+  downloads: DownloadState
   platforms: PlatformInfo[]
   daemonReady: boolean
   initDaemon: () => Promise<void>
@@ -140,6 +143,28 @@ function encodeEqual(a: EncodeState, b: EncodeState): boolean {
   )
 }
 
+const EMPTY_DOWNLOADS: DownloadState = { queueRev: null, pending: 0, progress: [] }
+
+function downloadsEqual(a: DownloadState, b: DownloadState): boolean {
+  return (
+    a.queueRev === b.queueRev &&
+    a.pending === b.pending &&
+    a.progress.length === b.progress.length &&
+    a.progress.every((p, i) => {
+      const o = b.progress[i]
+      return (
+        p.id === o.id &&
+        p.stage === o.stage &&
+        p.have === o.have &&
+        p.size === o.size &&
+        p.speed === o.speed &&
+        p.eta_sec === o.eta_sec &&
+        p.sources === o.sources
+      )
+    })
+  )
+}
+
 function daemonMetaEqual(a: DaemonMeta, b: DaemonMeta): boolean {
   return (
     a.version === b.version &&
@@ -197,6 +222,10 @@ export const createDaemonSlice = (set: any, get: any): DaemonSlice => {
         snapshot.encode == null || encodeEqual(prev.encode, snapshot.encode)
           ? prev.encode
           : snapshot.encode,
+      downloads:
+        snapshot.downloads == null || downloadsEqual(prev.downloads, snapshot.downloads)
+          ? prev.downloads
+          : snapshot.downloads,
     })
   }
 
@@ -207,6 +236,7 @@ export const createDaemonSlice = (set: any, get: any): DaemonSlice => {
     daemon: EMPTY_DAEMON,
     accounts: [],
     encode: EMPTY_ENCODE,
+    downloads: EMPTY_DOWNLOADS,
     platforms: [],
     daemonReady: false,
     initDaemon: async () => {

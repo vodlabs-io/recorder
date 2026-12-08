@@ -25,6 +25,7 @@ type SharingController interface {
 	Status(vods bool) (sharing.Status, []sharing.VODShare)
 	SetEnabled(on bool) error
 	SetHashRate(bytesPerSecond int64) error
+	SetUploadRate(bytesPerSecond int64) error
 	Exclude(e sharing.Exclusion) error
 	Include(e sharing.Exclusion) error
 	Poke()
@@ -149,11 +150,12 @@ func (s *Service) handleShareStatus(req micro.Request) {
 	respond(req, OK(ShareStatus{Status: st, VODs: vods}))
 }
 
-// ShareSetRequest is share.set: the switch, and how fast files are hashed.
-// Fields left out stay as they are.
+// ShareSetRequest is share.set: the switch, how fast files are hashed, and
+// how fast pieces go up to the share cache. Fields left out stay as they are.
 type ShareSetRequest struct {
-	Enabled  *bool  `json:"enabled,omitempty"`
-	HashRate *int64 `json:"hash_rate,omitempty"`
+	Enabled    *bool  `json:"enabled,omitempty"`
+	HashRate   *int64 `json:"hash_rate,omitempty"`
+	UploadRate *int64 `json:"upload_rate,omitempty"`
 }
 
 func (s *Service) handleShareSet(req micro.Request) {
@@ -167,6 +169,12 @@ func (s *Service) handleShareSet(req micro.Request) {
 	}
 	if body.HashRate != nil {
 		if err := ctl.SetHashRate(*body.HashRate); err != nil {
+			respond(req, fail(errInvalidArg, err.Error()))
+			return
+		}
+	}
+	if body.UploadRate != nil {
+		if err := ctl.SetUploadRate(*body.UploadRate); err != nil {
 			respond(req, fail(errInvalidArg, err.Error()))
 			return
 		}

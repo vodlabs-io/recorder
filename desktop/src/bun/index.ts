@@ -49,6 +49,8 @@ import {
   RETENTION_TIMEOUT_MS,
   SHARING_SUBJECTS,
   SHARING_TIMEOUT_MS,
+  DOWNLOAD_SUBJECTS,
+  DOWNLOAD_TIMEOUT_MS,
   RETENTION_STATUS_KEY,
   VODS_REV_KEY,
   ENCODE_QUEUE_REV_KEY,
@@ -438,6 +440,12 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
           throw new Error(`not a sign-in or Sharing subject: ${subject}`);
         }
         return session.request(subject, payload ?? {}, SHARING_TIMEOUT_MS);
+      },
+      downloadRequest: ({ subject, payload }) => {
+        if (!DOWNLOAD_SUBJECTS.has(subject)) {
+          throw new Error(`not a Download queue subject: ${subject}`);
+        }
+        return session.request(subject, payload ?? {}, DOWNLOAD_TIMEOUT_MS);
       },
       cancelMoves: ({ platform, username }) =>
         session.request<VODCancelMovesResponse>(

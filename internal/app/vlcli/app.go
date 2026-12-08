@@ -39,6 +39,8 @@ func (a *App) Commands() []*cli.Command {
 		a.reportCommand(),
 		a.cloudCommand(),
 		a.shareCommand(),
+		a.downloadCommand(),
+		a.downloadsCommand(),
 		a.loginCommand(),
 		a.infoCommand(),
 		a.healthCommand(),

@@ -501,7 +501,7 @@ func (a *App) Snapshot(ctx context.Context) (retention.Snapshot, error) {
 		c := retention.Candidate{
 			Key: key, Dir: v.Dir, Root: root, Device: diskOf[root], Platform: v.Platform, Username: v.Username,
 			DisplayName: v.DisplayName, Title: firstTitle(v), DurationSec: v.DurationSec,
-			Start: v.Start, End: v.End, Bytes: v.TotalBytes,
+			Start: v.Start, End: v.End, Imported: v.Imported, Bytes: v.TotalBytes,
 			ReadOnly: a.isReadOnlyVODRoot(root), Ready: v.State == vodindex.StateReady,
 			InUse: a.inUse(v.Dir),
 		}
