@@ -1085,11 +1085,13 @@ func (s *Service) handleListStreamers(req micro.Request) {
 	for _, id := range ids {
 		o := s.streamersFile.OptionsFor(id)
 		item := streamerListItem{
-			Platform:        id.StreamerKey.Platform,
-			Username:        id.StreamerKey.Username,
-			URL:             id.URL,
-			OneShot:         oneShot[id.String()],
-			Monitor:         o.Monitor,
+			Platform: id.StreamerKey.Platform,
+			Username: id.StreamerKey.Username,
+			URL:      id.URL,
+			OneShot:  oneShot[id.String()],
+			// The one-shot list is the authority on monitoring for a streamer
+			// the file no longer describes.
+			Monitor:         o.Monitor && !oneShot[id.String()],
 			Record:          o.Record,
 			Variant:         o.Variant,
 			OutputTemplate:  o.OutputTemplate,
@@ -1102,11 +1104,6 @@ func (s *Service) handleListStreamers(req micro.Request) {
 			if doc, err := vlstate.GetStreamerDoc(context.Background(), s.kv, id.StreamerKey); err == nil {
 				item.Status = doc.Status
 				item.DisplayName = doc.DisplayName
-				if oneShot[id.String()] {
-					// The one-shot list is the authority on monitoring for a
-					// streamer the file no longer describes.
-					item.Monitor = false
-				}
 			}
 		}
 		items = append(items, item)
