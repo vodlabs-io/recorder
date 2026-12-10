@@ -3,13 +3,16 @@ package processing
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/vodlabs-io/recorder/internal/ffmpeg"
+	"github.com/vodlabs-io/recorder/internal/mpegts"
 	"github.com/vodlabs-io/recorder/internal/provenance"
 	"github.com/vodlabs-io/recorder/internal/recording"
 	"github.com/vodlabs-io/recorder/internal/stream"
@@ -132,6 +135,7 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 
 	var listed []string
 	var runs []initRun
+	var parts []partInfo
 	var inBytes int64
 	var wantSec float64
 	for _, in := range inputs {
@@ -140,6 +144,7 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		if recording.PartFileExt(j.vod.WriterName) != "" {
 			listed = append(listed, in)
 			inBytes += pathSize(in)
+			parts = append(parts, partInfo{name: filepath.Base(in)})
 			continue
 		}
 		playlist := filepath.Join(in, "index.m3u8")
@@ -167,7 +172,9 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 			continue
 		}
 		inBytes += pathSize(in)
-		wantSec += playlistDuration(read)
+		sec := playlistDuration(read)
+		wantSec += sec
+		parts = append(parts, partInfo{name: filepath.Base(in), sec: sec, tracks: partTracks(playlist)})
 		partRuns, err := initRuns(read)
 		if err != nil {
 			return fmt.Errorf("split part %s at init segments: %w", filepath.Base(in), err)
@@ -226,25 +233,28 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 	if err := j.runFFmpeg(ctx, j.concatArgs(concatFilePath, outPath, hevc), outPath, logger); err != nil {
 		return err
 	}
-	if err := j.verifyGroupLength(ctx, logger, inBytes, wantSec, outPath); err != nil {
+	if err := j.verifyGroupLength(ctx, logger, inBytes, wantSec, outPath, parts); err != nil {
 		return err
 	}
-	return j.verifyGroupVideo(ctx, logger, outPath)
+	return j.verifyGroupVideo(ctx, logger, outPath, parts)
 }
 
 // verifyGroupLength fails a group whose output kept far less than its inputs
 // held. ffmpeg stops at a demux error it cannot get past, writes what it had and
 // exits 0. The short output is removed and the error returns before
 // deleteGroupInputs, so the parts are kept. inBytes is the inputs' size on disk,
-// wantSec their playlist duration (0 when unknown).
-func (j *job) verifyGroupLength(ctx context.Context, logger *slog.Logger, inBytes int64, wantSec float64, outPath string) error {
+// wantSec their playlist duration (0 when unknown), and parts describe them for
+// the report.
+func (j *job) verifyGroupLength(
+	ctx context.Context, logger *slog.Logger, inBytes int64, wantSec float64, outPath string, parts []partInfo,
+) error {
 	var outBytes int64
 	if fi, err := os.Stat(outPath); err == nil {
 		outBytes = fi.Size()
 	}
 	var gotSec float64
 	if wantSec > 0 {
-		if probe, err := ffmpeg.Probe(ctx, logger, outPath); err == nil {
+		if probe, err := ffmpeg.Probe(ctx, logger, outPath); err == nil || errors.Is(err, ffmpeg.ErrNoVideo) {
 			gotSec = probe.Duration
 		} else {
 			wantSec = 0 // no ffprobe in this build: judge by bytes alone
@@ -258,6 +268,7 @@ func (j *job) verifyGroupLength(ctx context.Context, logger *slog.Logger, inByte
 		"output", filepath.Base(outPath),
 		"input_bytes", inBytes, "output_bytes", outBytes,
 		"input_sec", wantSec, "output_sec", gotSec,
+		"parts", describeParts(parts),
 		"ffmpeg_said", j.ffmpegSaid,
 		"non_monotonic_dts", j.ffmpegNonMonotonic,
 		"first_non_monotonic", j.ffmpegFirstNonMono)
@@ -296,18 +307,18 @@ func pathSize(path string) int64 {
 	return n
 }
 
-// verifyGroupVideo fails a group that came out with no video track. ffmpeg
-// drops an input stream whose codec it cannot determine and still exits 0, so
-// without this the parts would be deleted behind an audio-only VOD. Failing
-// here returns before deleteGroupInputs, keeping the parts for a retry. A
-// session that asked for an audio-only variant is exempt.
-func (j *job) verifyGroupVideo(ctx context.Context, logger *slog.Logger, outPath string) error {
+// verifyGroupVideo fails a group that came out with no video track though one
+// of its parts carries video. ffmpeg drops an input stream whose codec it
+// cannot determine, writes the rest and exits 0, so failing here, before
+// deleteGroupInputs, keeps the parts for a retry. A session that asked for an
+// audio-only variant is exempt, and a group none of whose parts is known to
+// carry video is left alone.
+func (j *job) verifyGroupVideo(ctx context.Context, logger *slog.Logger, outPath string, parts []partInfo) error {
 	if stream.IsAudioOnlyVariant(j.vod.Variant) {
 		return nil
 	}
-
 	probe, err := ffmpeg.Probe(ctx, logger, outPath)
-	if err != nil {
+	if err != nil && !errors.Is(err, ffmpeg.ErrNoVideo) {
 		// Older embedded builds ship no ffprobe. Not being able to run the check
 		// is no reason to fail a group that is probably fine.
 		logger.Warn("Could not verify the group's video track",
@@ -317,12 +328,17 @@ func (j *job) verifyGroupVideo(ctx context.Context, logger *slog.Logger, outPath
 	if !groupLostVideo(j.vod.Variant, probe) {
 		return nil
 	}
+	if !videoParts(parts) {
+		logger.Info("Group has no video track, and none of its parts is known to carry one",
+			"output", filepath.Base(outPath), "parts", describeParts(parts))
+		return nil
+	}
 
 	logger.Error("Group has no video track",
 		"output", filepath.Base(outPath),
 		"audio_codec", probe.AudioCodec,
 		"duration_sec", probe.Duration,
-		"parts", len(j.groupInputs))
+		"parts", describeParts(parts))
 	return fmt.Errorf("group %s has no video track (audio %q, %.0fs): "+
 		"the source's decoder configuration was unreadable; its parts are kept",
 		filepath.Base(outPath), probe.AudioCodec, probe.Duration)
@@ -335,6 +351,81 @@ func groupLostVideo(variant string, probe ffmpeg.ProbeResult) bool {
 		return false
 	}
 	return probe.VideoCodec == ""
+}
+
+// partInfo describes a part as the join read it.
+type partInfo struct {
+	name string
+	// sec is the part's playlist duration, 0 when unknown.
+	sec float64
+	// tracks is tracksVideo or tracksAudioOnly, "" when unknown.
+	tracks string
+}
+
+const (
+	tracksVideo     = "video"
+	tracksAudioOnly = "audio-only"
+)
+
+// partTracks reads which tracks an HLS part carries from the program table of
+// its first MPEG-TS segment, "" when that cannot be read (fragmented MP4
+// segments, a missing file).
+func partTracks(playlist string) string {
+	data, err := os.ReadFile(playlist)
+	if err != nil || bytes.Contains(data, []byte("#EXT-X-MAP")) {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if !filepath.IsAbs(line) {
+			line = filepath.Join(filepath.Dir(playlist), line)
+		}
+		f, err := os.Open(line)
+		if err != nil {
+			return ""
+		}
+		head := make([]byte, 64<<10)
+		n, _ := io.ReadFull(f, head)
+		f.Close()
+		streams, ok := mpegts.Streams(head[:n])
+		switch {
+		case !ok:
+			return ""
+		case mpegts.HasVideo(streams):
+			return tracksVideo
+		}
+		return tracksAudioOnly
+	}
+	return ""
+}
+
+// videoParts reports whether any part is known to carry video.
+func videoParts(parts []partInfo) bool {
+	for _, p := range parts {
+		if p.tracks == tracksVideo {
+			return true
+		}
+	}
+	return false
+}
+
+// describeParts sums up the parts for a report: name, duration and tracks.
+func describeParts(parts []partInfo) string {
+	var sb strings.Builder
+	for i, p := range parts {
+		if i > 0 {
+			sb.WriteString("; ")
+		}
+		tracks := p.tracks
+		if tracks == "" {
+			tracks = "tracks unknown"
+		}
+		fmt.Fprintf(&sb, "%s %.0fs %s", p.name, p.sec, tracks)
+	}
+	return sb.String()
 }
 
 // endPlaylist appends EXT-X-ENDLIST to a part playlist that lacks one, which is

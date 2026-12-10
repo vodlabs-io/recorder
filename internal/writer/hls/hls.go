@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/mpegts"
 	"github.com/vodlabs-io/recorder/internal/provenance"
 	"github.com/vodlabs-io/recorder/internal/stream"
 	"github.com/vodlabs-io/recorder/internal/writer/hlsingest"
@@ -73,9 +74,10 @@ type Config struct {
 	Provenance string
 	// Tail skips segments the Session already recorded; see hlsingest.Config.
 	Tail *hlsingest.Tail
-	// OnConfigKey, when set, receives the Part's audio configuration key as
-	// the Part finishes: the AAC configuration of its first MPEG-TS segment,
-	// or "" when that is unknown (no AAC audio, or fragmented MP4 segments).
+	// OnConfigKey, when set, receives the Part's configuration key as the
+	// Part finishes: the AAC configuration of its first MPEG-TS segment, or ""
+	// when that is unknown (no AAC audio, or fragmented MP4 segments), marked
+	// audio-only when the segments' program table lists no video.
 	OnConfigKey func(key string)
 }
 
@@ -147,7 +149,15 @@ type archiveSink struct {
 	// MPEG-TS segment that carries AAC; audioKnown stops the search there.
 	audioKey   string
 	audioKnown bool
+	// noVideo is set when the first readable program table lists no video;
+	// tracksKnown stops the search there.
+	noVideo     bool
+	tracksKnown bool
 }
+
+// audioOnlyKey marks the configuration key of a Part with no video. A merge
+// that starts on such a Part stops where video begins, so it is grouped apart.
+const audioOnlyKey = "audio-only"
 
 // Init writes an fMP4 initialisation segment and names it on the playlist,
 // ahead of the fragments it initialises.
@@ -191,6 +201,11 @@ func (s *archiveSink) Segment(seg hlsingest.Segment, body []byte) error {
 			s.audioKey, s.audioKnown = audioConfigKey(cfg), true
 		}
 	}
+	if !s.isFMP4 && !s.tracksKnown {
+		if streams, ok := mpegts.Streams(body); ok {
+			s.noVideo, s.tracksKnown = !mpegts.HasVideo(streams), true
+		}
+	}
 	name := fmt.Sprintf("%06d%s", seg.Sequence, ext)
 	if err := os.WriteFile(filepath.Join(s.outDir, name), body, 0o644); err != nil {
 		return fmt.Errorf("failed to write segment file %s: %w", name, err)
@@ -223,9 +238,17 @@ func (s *archiveSink) Finish(error) error {
 	}
 	s.logger.Debug("Wrote final playlist")
 	if s.onConfigKey != nil {
-		s.onConfigKey(s.audioKey)
+		s.onConfigKey(s.configKey())
 	}
 	return nil
+}
+
+// configKey is the key the Session groups this Part by.
+func (s *archiveSink) configKey() string {
+	if s.noVideo {
+		return s.audioKey + ":" + audioOnlyKey
+	}
+	return s.audioKey
 }
 
 func (s *archiveSink) report(n int) {

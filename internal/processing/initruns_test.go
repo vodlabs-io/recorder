@@ -281,7 +281,7 @@ func TestVerifyGroupLengthRejectsAShortOutput(t *testing.T) {
 
 	j := &job{groupOutput: "vod.mp4"}
 	j.vod.BaseOutDir = base
-	err := j.verifyGroupLength(context.Background(), discardLogger(), pathSize(partDir), 0, out)
+	err := j.verifyGroupLength(context.Background(), discardLogger(), pathSize(partDir), 0, out, nil)
 	if err == nil {
 		t.Fatal("verifyGroupLength accepted a 4 KB output of a 1 MB part")
 	}

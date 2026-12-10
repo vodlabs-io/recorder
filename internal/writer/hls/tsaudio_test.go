@@ -1,6 +1,15 @@
 package hls
 
-import "testing"
+import (
+	"bufio"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/vodlabs-io/recorder/internal/writer/hlsingest"
+)
 
 // tsPacket builds one 188-byte transport packet, padding the payload with an
 // adaptation field of stuffing when it is short.
@@ -109,5 +118,67 @@ func TestTSAudioConfigUnknown(t *testing.T) {
 		if _, ok := tsAudioConfig(seg); ok {
 			t.Errorf("%s: got a config, want unknown", name)
 		}
+	}
+}
+
+// audioOnlySegment builds a TS segment whose PMT lists only an AAC stream on
+// 0x101, holding one audio PES with frame.
+func audioOnlySegment(frame []byte) []byte {
+	var seg []byte
+	seg = append(seg, tsPacket(0, true, psiSection(0x00, []byte{0x00, 0x01, 0xf0, 0x00}))...)
+	pmt := []byte{0xe1, 0x01, 0xf0, 0x00, streamTypeAAC, 0xe1, 0x01, 0xf0, 0x00}
+	seg = append(seg, tsPacket(0x1000, true, psiSection(0x02, pmt))...)
+	pes := append([]byte{0, 0, 1, 0xc0, 0, 0, 0x80, 0x80, 5, 0x21, 0, 1, 0, 1}, frame...)
+	return append(seg, tsPacket(0x101, true, pes)...)
+}
+
+// sinkKey runs segments through an archiveSink and returns the config key it
+// reports as the Part finishes.
+func sinkKey(t *testing.T, segs ...[]byte) string {
+	t.Helper()
+	dir := t.TempDir()
+	idx, err := os.Create(filepath.Join(dir, "index.m3u8"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer idx.Close()
+	var key string
+	s := &archiveSink{
+		outDir: dir, idxFile: idx, idxWriter: bufio.NewWriter(idx),
+		logger: slog.New(slog.DiscardHandler), progressCh: make(chan int64, len(segs)+1),
+		onConfigKey: func(k string) { key = k },
+	}
+	for i, body := range segs {
+		seg := hlsingest.Segment{URI: fmt.Sprintf("https://cdn.example/%d.ts", i), Duration: 2, Sequence: uint64(i)}
+		if err := s.Segment(seg, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Finish(nil); err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+// TestConfigKeyTellsAudioOnlyParts pins the grouping a merge depends on: a
+// merge that starts on a Part with no video stops where video begins, so such a
+// Part keys apart from one with video and the same audio.
+func TestConfigKeyTellsAudioOnlyParts(t *testing.T) {
+	frame := adtsFrame(2, 1)
+	withVideo := sinkKey(t, segment(streamTypeAAC, frame))
+	audioOnly := sinkKey(t, audioOnlySegment(frame))
+	if withVideo == audioOnly {
+		t.Fatalf("audio-only and video Parts share the key %q", withVideo)
+	}
+	cfg, _ := tsAudioConfig(segment(streamTypeAAC, frame))
+	if want := audioConfigKey(cfg); withVideo != want {
+		t.Errorf("video Part key = %q, want the audio key %q unchanged", withVideo, want)
+	}
+	if again := sinkKey(t, audioOnlySegment(frame), audioOnlySegment(frame)); again != audioOnly {
+		t.Errorf("two audio-only Parts keyed %q and %q", audioOnly, again)
+	}
+	// The first program table decides, as the first audio frame does.
+	if mixed := sinkKey(t, audioOnlySegment(frame), segment(streamTypeAAC, frame)); mixed != audioOnly {
+		t.Errorf("Part starting audio-only keyed %q, want %q", mixed, audioOnly)
 	}
 }
