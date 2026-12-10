@@ -31,3 +31,22 @@ func TestStreamerFileChange(t *testing.T) {
 		})
 	}
 }
+
+func TestReadFailureLog(t *testing.T) {
+	var warns, errs []int
+	for n := 1; n <= 3*streamersReadFailuresBeforeError; n++ {
+		warn, logErr := readFailureLog(n)
+		if warn {
+			warns = append(warns, n)
+		}
+		if logErr {
+			errs = append(errs, n)
+		}
+	}
+	if len(warns) != 1 || warns[0] != 1 {
+		t.Errorf("warned at %v, want the first failure only", warns)
+	}
+	if len(errs) != 1 || errs[0] != streamersReadFailuresBeforeError {
+		t.Errorf("errored at %v, want failure %d only", errs, streamersReadFailuresBeforeError)
+	}
+}
