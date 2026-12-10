@@ -31,6 +31,9 @@ type DocOptions struct {
 type DocSeed struct {
 	ID   streamer.StreamerRef
 	Opts DocOptions
+	// NotWatched is why the cloud left the streamer out of the subscription;
+	// empty for a subscribed one.
+	NotWatched string
 }
 
 // docState is the store's internal record for one doc. visible gates the KV
@@ -131,7 +134,8 @@ func (s *Store) DocsForPlatform(platform string) []StreamerDoc {
 
 // Reconcile aligns the doc set with the current subscription: it upserts a doc
 // for every seed and deletes docs (and internal entries) for streamers no
-// longer subscribed. Called after each successful (re)subscription, when the
+// longer seeded. Seeds are the subscribed streamers plus those the cloud held
+// out (DocSeed.NotWatched). Called after each successful (re)subscription, when the
 // streamers file has just been reloaded — so it is also how option changes
 // (enable/disable, variant, monitor, ...) reach the docs.
 func (s *Store) Reconcile(ctx context.Context, seeds []DocSeed) {
@@ -167,6 +171,7 @@ func (s *Store) Reconcile(ctx context.Context, seeds []DocSeed) {
 		st.doc.SplitSize = seed.Opts.SplitSize
 		st.doc.SplitDuration = seed.Opts.SplitDuration
 		st.doc.ArchiveDir = seed.Opts.ArchiveDir
+		st.doc.NotWatched = seed.NotWatched
 		if seed.Opts.Monitor {
 			st.visible = true
 		}
@@ -496,6 +501,9 @@ func (s *Store) flushLocked(ctx context.Context, kvKey string, st *docState) {
 			st.doc.Activity = activityMoving
 		}
 		st.doc.ActiveSessionID = st.moveSessionID
+	case st.doc.NotWatched != "":
+		st.doc.Activity = activityNotWatched
+		st.doc.ActiveSessionID = ""
 	case st.doc.Monitor:
 		st.doc.Activity = activityMonitoring
 		st.doc.ActiveSessionID = ""

@@ -174,11 +174,12 @@ func (w *worker) checkpoint(current *currentPart) *checkpoint {
 	cp.GroupSeq = w.groupSeq
 	if g := w.group; g != nil {
 		cp.Group = &groupState{
-			Index: g.index,
-			Key:   g.key,
-			Stems: append([]string(nil), g.stems...),
-			Bytes: g.bytes,
-			Start: g.start,
+			Index:     g.index,
+			Key:       g.key,
+			Stems:     append([]string(nil), g.stems...),
+			Bytes:     g.bytes,
+			Start:     g.start,
+			Broadcast: g.broadcast,
 		}
 	}
 	w.groupsMu.Unlock()
@@ -234,11 +235,12 @@ func (w *worker) restore(cp *checkpoint) {
 	w.groupSeq = cp.GroupSeq
 	if g := cp.Group; g != nil {
 		w.group = &partGroup{
-			index: g.Index,
-			key:   g.Key,
-			stems: append([]string(nil), g.Stems...),
-			bytes: g.Bytes,
-			start: g.Start,
+			index:     g.Index,
+			key:       g.Key,
+			stems:     append([]string(nil), g.Stems...),
+			bytes:     g.Bytes,
+			start:     g.Start,
+			broadcast: g.Broadcast,
 		}
 		w.curPartKey = g.Key
 	}
@@ -383,13 +385,16 @@ func (w *worker) OutDir() string {
 const progressBufSize = 100
 
 // partGroup accumulates a contiguous run of completed parts sharing one codec
-// configuration.
+// configuration and one broadcast.
 type partGroup struct {
 	index int    // creation order, 1-based ("vod{index}.mp4")
 	key   string // codec config key every part in the run shares
-	stems []string
-	bytes int64
-	start time.Time // start of the group's first part (split_duration clock)
+	// broadcast is the platform's start time (Unix seconds) for the broadcast
+	// the run belongs to, 0 while unknown.
+	broadcast int64
+	stems     []string
+	bytes     int64
+	start     time.Time // start of the group's first part (split_duration clock)
 }
 
 // newWorker creates and initializes a new session worker
@@ -651,7 +656,8 @@ func (w *worker) deleteEmptyPart() error {
 }
 
 // recordGroupPart extends the open run with the just-completed part, or closes
-// that run and starts a new one when the part's codec configuration differs.
+// that run and starts a new one when the part's codec configuration differs or
+// the part belongs to a later broadcast.
 // Keeping a group contiguous is what lets the numbered outputs be replayed in
 // order: a group only ever spans one stretch of the broadcast, so concatenating
 // vod1..vodN reproduces the session's timeline. FLV parts are sent for eager
@@ -660,14 +666,18 @@ func (w *worker) deleteEmptyPart() error {
 // whether or not this part was kept.
 func (w *worker) recordGroupPart() {
 	key := w.curPartKey
+	broadcast := w.partBroadcast()
 	w.groupsMu.Lock()
 	var rotated *partGroup
-	if w.group != nil && w.group.key != key {
+	if w.group != nil && (w.group.key != key || !sameBroadcast(w.group.broadcast, broadcast)) {
 		rotated, w.group = w.group, nil
 	}
 	if w.group == nil {
 		w.groupSeq++
 		w.group = &partGroup{index: w.groupSeq, key: key, start: w.output.CurrentPart.StartTime}
+	}
+	if w.group.broadcast == 0 {
+		w.group.broadcast = broadcast
 	}
 	w.group.stems = append(w.group.stems, w.curStem)
 	w.group.bytes += w.output.CurrentPart.Bytes
@@ -686,6 +696,60 @@ func (w *worker) recordGroupPart() {
 			"part_bytes", w.output.CurrentPart.Bytes,
 			"part_path", w.output.CurrentPart.Path)
 	}
+}
+
+// broadcastJitter is how far two readings of a broadcast's start time may
+// differ and still name the same broadcast: some platforms derive it from an
+// uptime and round it differently from one reading to the next.
+const broadcastJitter = 60 // seconds
+
+// broadcastLead is how long after a part began recording the platform may date
+// the broadcast that part belongs to. A writer can be connected and waiting
+// for a little while before a restarted broadcast delivers its first segment.
+const broadcastLead = 5 * 60 // seconds
+
+// partBroadcast returns the platform's start time for the broadcast the
+// just-completed part recorded, or 0 when it is not known.
+//
+// A streamer who ends a broadcast and starts another within seconds (switching
+// from a PC encoder to a phone app, say) never looks offline to the status
+// checks, so the session records straight across the restart. The new
+// broadcast can carry a different audio and video configuration, which a
+// stream-copy merge cannot join into one file, and the platform lists it as a
+// broadcast of its own; the part is told apart by the start time the platform
+// reports for it.
+//
+// The reading is taken as the part finishes, and the platform reports a
+// restart only some time after it happens: a part that ended when the old
+// broadcast did can finish after the reading has moved on to the new one. A
+// start dated well after the part began cannot be the part's own broadcast, so
+// it counts as unknown and the part stays with the run it continues.
+func (w *worker) partBroadcast() int64 {
+	str := w.str.Load()
+	if str == nil {
+		return 0
+	}
+	started := str.LiveMetadata.StartedAt
+	if started <= 0 {
+		return 0
+	}
+	if begun := w.output.CurrentPart.StartTime; !begun.IsZero() && started > begun.Unix()+broadcastLead {
+		return 0
+	}
+	return started
+}
+
+// sameBroadcast reports whether two broadcast start times, either of them 0
+// for unknown, can name the same broadcast.
+func sameBroadcast(a, b int64) bool {
+	if a == 0 || b == 0 {
+		return true
+	}
+	d := a - b
+	if d < 0 {
+		d = -d
+	}
+	return d <= broadcastJitter
 }
 
 // closeGroup emits the open group as a self-contained concat+move job when key

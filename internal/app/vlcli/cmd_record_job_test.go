@@ -142,7 +142,12 @@ func (d *fakeDaemon) setSession(id string, state recording.SessionState) {
 
 func (d *fakeDaemon) setStatus(status streamer.LiveStatus) {
 	d.t.Helper()
-	b, _ := json.Marshal(vlstate.StreamerDoc{Status: status})
+	d.setDoc(vlstate.StreamerDoc{Status: status})
+}
+
+func (d *fakeDaemon) setDoc(doc vlstate.StreamerDoc) {
+	d.t.Helper()
+	b, _ := json.Marshal(doc)
 	if _, err := d.app.kv.Put(context.Background(), vlstate.DocKVKey(jobKey), b); err != nil {
 		d.t.Fatal(err)
 	}
@@ -364,6 +369,56 @@ func TestRecordJob_OtherCheckFailureKeepsWaiting(t *testing.T) {
 	time.AfterFunc(300*time.Millisecond, func() { d.setSession("s1", recording.SessionFinished) })
 
 	res := runJob(t, context.Background(), d.job(5*time.Second, 0))
+	if res.Outcome != outcomeRecorded {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+// A live streamer the daemon will not record for lack of space is reported as
+// such, not as not live: a one-shot at once, a monitored wait when it runs out.
+func TestRecordJob_NoSpaceIsReported(t *testing.T) {
+	blocked := vlstate.StreamerDoc{Status: streamer.StatusLive, Activity: activityBlockedNoSpace}
+
+	d := newFakeDaemon(t)
+	d.setDoc(blocked)
+	start := time.Now()
+	res := runJob(t, context.Background(), d.job(5*time.Second, 0))
+	if res.Outcome != outcomeNoSpace || res.Error != errNoSpace || res.LiveStatus != string(streamer.StatusLive) {
+		t.Fatalf("one-shot result = %+v", res)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Fatal("a one-shot should not sit out its wait")
+	}
+	var ec cli.ExitCoder
+	if err := exitFor(res, res.summary()); !errors.As(err, &ec) || ec.ExitCode() != 1 {
+		t.Fatalf("exit = %v", err)
+	}
+	if !strings.Contains(res.summary(), "out of space") {
+		t.Fatalf("summary = %q", res.summary())
+	}
+
+	// A monitored wait sits out its wait, then names the refusal.
+	d = newFakeDaemon(t)
+	d.setDoc(blocked)
+	var mres recordResult
+	end := d.job(300*time.Millisecond, 0).watch(context.Background(), jobKey, true, nil, &mres)
+	if end.outcome != outcomeNoSpace || end.err != errNoSpace {
+		t.Fatalf("monitored end = %+v", end)
+	}
+}
+
+// A monitored wait records once space is freed and the daemon starts.
+func TestRecordJob_NoSpaceThenRoom(t *testing.T) {
+	d := newFakeDaemon(t)
+	d.setDoc(vlstate.StreamerDoc{Status: streamer.StatusLive, Activity: activityBlockedNoSpace})
+	d.setVOD("s1", vodindex.StateReady)
+	time.AfterFunc(100*time.Millisecond, func() {
+		d.setDoc(vlstate.StreamerDoc{Status: streamer.StatusLive, Activity: "recording"})
+		d.setSession("s1", recording.SessionRecording)
+	})
+	time.AfterFunc(200*time.Millisecond, func() { d.setSession("s1", recording.SessionFinished) })
+
+	res := runJob(t, context.Background(), d.job(recordableTimeout+time.Second, 0))
 	if res.Outcome != outcomeRecorded {
 		t.Fatalf("result = %+v", res)
 	}

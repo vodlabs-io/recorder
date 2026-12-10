@@ -67,6 +67,11 @@ sanitize_flv = true
 # meantime is recorded as a new VOD. "off" finishes interrupted recordings at
 # once.
 resume_window = "15m"
+# Keep the computer from falling asleep on its own while a recording runs
+# (macOS and Windows). A sleeping computer misses the stream until it wakes,
+# and the recording comes out in small parts. Closing a laptop's lid still
+# puts it to sleep, and the display can still turn off.
+keep_awake = true
 
 [processing]
 # Path to the processing queue database (processing.db), which tracks

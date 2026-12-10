@@ -364,6 +364,9 @@ func (c *Client) serve(
 	id streamer.StreamerRef,
 	kind requestKind,
 ) {
+	if kind == kindStream && !c.admitResign(ctx, log, l, id) {
+		return
+	}
 	if !c.waitHold(ctx, l) {
 		return
 	}
@@ -413,12 +416,22 @@ func (c *Client) serve(
 					"id", id, "kind", kind, "reason", err)
 				return
 			}
+			if kind == kindStream && c.resigns.failing(time.Now(), id) {
+				// This room's re-signs have already failed for good: retries
+				// would only ask the same question three more times.
+				log.Warn("Re-sign failed again; backing off",
+					"id", id, "error", err, "next_resign_after", c.resigns.failed(time.Now(), id))
+				return
+			}
 			log.Warn("Failed to fetch status", "id", id, "kind", kind, "error", err)
 			c.retryStatusFetch(ctx, log, l, id, kind)
 			return
 		}
 		if l.noteSuccess() {
 			log.Info("Platform checks recovered", "id", id, "kind", kind)
+		}
+		if kind == kindStream {
+			c.resigns.succeeded(id)
 		}
 		c.logStreamers(streamer.List{str})
 		c.handleFetchResult(ctx, str, kind)
@@ -568,6 +581,9 @@ func (c *Client) retryStatusFetch(
 			continue
 		}
 		l.noteSuccess()
+		if kind == kindStream {
+			c.resigns.succeeded(id)
+		}
 		log.Info("Status fetch recovered", "id", id, "kind", kind, "attempt", attempt)
 		c.logStreamers(streamer.List{str})
 		c.handleFetchResult(ctx, str, kind)
@@ -582,8 +598,13 @@ func (c *Client) retryStatusFetch(
 	if errors.As(lastErr, &unreachable) {
 		level = slog.LevelWarn
 	}
-	log.Log(ctx, level, "Giving up on status fetch",
-		"id", id, "kind", kind, "attempts", statusFetchRetries, "error", lastErr)
+	args := []any{"id", id, "kind", kind, "attempts", statusFetchRetries, "error", lastErr}
+	if kind == kindStream {
+		// The session asks again before its next attempt, and until a re-sign
+		// succeeds those wait out a growing delay (see resignBackoff).
+		args = append(args, "next_resign_after", c.resigns.failed(time.Now(), id))
+	}
+	log.Log(ctx, level, "Giving up on status fetch", args...)
 }
 
 // handleFetchResult routes a completed on-demand status fetch. A plain fetch or

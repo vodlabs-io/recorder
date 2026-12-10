@@ -146,6 +146,11 @@ type SessionConfig struct {
 	// recording restarts within this long of its last recorded byte. "off" or
 	// "0" finishes every stopped session at once.
 	ResumeWindow string `koanf:"resume_window"`
+	// KeepAwake keeps the computer from falling asleep on its own while a
+	// session records, on macOS and Windows. A sleeping computer misses the
+	// stream until it wakes. Closing a laptop's lid still puts it to sleep.
+	// Default true.
+	KeepAwake bool `koanf:"keep_awake"`
 }
 
 type ProcessingConfig struct {

@@ -30,7 +30,7 @@ func TestTSPathsRaiseAnalyzeDuration(t *testing.T) {
 	want := "-analyzeduration " + ffmpeg.AnalyzeDuration
 
 	t.Run("flv convert", func(t *testing.T) {
-		if got := inputOpts(t, flvConvertArgs("/vods/pt1.ts", "/vods/pt1.mp4", "")); !strings.Contains(got, want) {
+		if got := inputOpts(t, flvConvertArgs("/vods/pt1.ts", "/vods/pt1.mp4", "", false)); !strings.Contains(got, want) {
 			t.Errorf("input options = %q, want %q", got, want)
 		}
 	})
@@ -38,7 +38,7 @@ func TestTSPathsRaiseAnalyzeDuration(t *testing.T) {
 	for _, writer := range []string{"hlswriter", "flvwriter"} {
 		t.Run("concat "+writer, func(t *testing.T) {
 			j := &job{vod: recording.Output{WriterName: writer}}
-			if got := inputOpts(t, j.concatArgs("/vods/concat_list.txt", "/vods/vod1.mp4")); !strings.Contains(got, want) {
+			if got := inputOpts(t, j.concatArgs("/vods/concat_list.txt", "/vods/vod1.mp4", false)); !strings.Contains(got, want) {
 				t.Errorf("input options = %q, want %q", got, want)
 			}
 		})

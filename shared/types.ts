@@ -44,7 +44,10 @@ export type Activity =
   // A recording stopped while the stream was live (recorder restart, crash,
   // record switch off). It resumes into the same VOD if recording restarts
   // before resumeBy, and is finished then otherwise.
-  | "interrupted";
+  | "interrupted"
+  // Kept in the streamer list but left out of the cloud subscription (no room,
+  // or the day's quota of new streamers is spent); notWatched says which.
+  | "not_watched";
 
 // RecordingStats is the live progress of an active Session.
 export type RecordingStats = {
@@ -80,6 +83,9 @@ export type StreamerView = {
   // When an interrupted recording stops waiting to resume (unix seconds);
   // null unless activity is "interrupted".
   resumeBy: number | null;
+  // Why the cloud isn't watching this streamer; null unless activity is
+  // "not_watched".
+  notWatched: string | null;
 };
 
 export type ConnectionState =
@@ -607,6 +613,8 @@ export type VODFile = {
   end?: string;
   duration_sec?: number;
   has_thumb: boolean;
+  // The video codec vod.json names ("h264", "hevc"); absent when unknown.
+  video_codec?: string;
   // Named in vod.json but gone from disk; left out of the VOD's size.
   missing?: boolean;
 };

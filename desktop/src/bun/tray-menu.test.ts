@@ -37,6 +37,7 @@ function streamer(over: Partial<StreamerView> = {}): StreamerView {
     lastLiveStart: null,
     lastLiveDurationSec: null,
     resumeBy: null,
+    notWatched: null,
     ...over,
   };
 }

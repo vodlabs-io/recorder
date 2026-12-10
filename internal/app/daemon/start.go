@@ -19,6 +19,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/processing"
 	"github.com/vodlabs-io/recorder/internal/session"
 	"github.com/vodlabs-io/recorder/internal/streamerdb"
+	"github.com/vodlabs-io/recorder/internal/sysproxy"
 	"github.com/vodlabs-io/recorder/internal/version"
 	"github.com/vodlabs-io/recorder/internal/vlapi"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
@@ -37,6 +38,9 @@ func (a *App) start(ctx context.Context) (err error) {
 	a.watchCrashes()
 	a.log.Info("Starting", "version", version.Version)
 	a.log.Info("Config loaded", "path", a.appCfg.Daemon.ConfigFilePath)
+	if p := sysproxy.Applied(); p != "" {
+		a.log.Info("Using the system proxy", "proxy", p)
+	}
 
 	// Validate global split settings; invalid values are ignored rather than fatal.
 	if a.appCfg.Session.SplitSize != "" {

@@ -48,7 +48,12 @@ func TestBlockedAddr(t *testing.T) {
 		}
 	}
 
-	allowed := []string{"1.1.1.1", "93.184.216.34", "2606:4700:4700::1111", "100.128.0.1"}
+	allowed := []string{
+		"1.1.1.1", "93.184.216.34", "2606:4700:4700::1111", "100.128.0.1",
+		// IPv6's benchmarking range, where sing-box and Xray take IPv6
+		// stand-ins in fake-IP mode.
+		"2001:2::1",
+	}
 	for _, s := range allowed {
 		if BlockedAddr(netip.MustParseAddr(s)) {
 			t.Errorf("BlockedAddr(%s) = true, want false", s)
@@ -59,7 +64,7 @@ func TestBlockedAddr(t *testing.T) {
 func TestBlockedHost(t *testing.T) {
 	for host, want := range map[string]bool{
 		"localhost": true, "LOCALHOST.": true, "dev.localhost": true,
-		"127.0.0.1": true, "[::1]": true, "192.168.0.10": true,
+		"127.0.0.1": true, "[::1]": true, "192.168.0.10": true, "198.18.0.91": true,
 		"example.com": false, "8.8.8.8": false, "localhost.example.com": false,
 	} {
 		if got := BlockedHost(host); got != want {
@@ -157,6 +162,9 @@ func TestTransportRefusesProxiedPrivateName(t *testing.T) {
 		"public.example":   {"93.184.215.14"},
 		"internal.example": {"10.1.2.3"},
 		"mixed.example":    {"93.184.215.14", "127.0.0.1"},
+		// A fake-IP proxy answers this machine's DNS with stand-ins.
+		"gql.twitch.tv":          {"198.18.0.47"},
+		"stand-in.mixed.example": {"198.18.0.47", "10.1.2.3"},
 	})
 	var hits atomic.Int32
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -171,10 +179,13 @@ func TestTransportRefusesProxiedPrivateName(t *testing.T) {
 	})}
 
 	for host, wantRefused := range map[string]bool{
-		"public.example":     false,
-		"unresolved.example": false,
-		"internal.example":   true,
-		"Mixed.Example.":     true,
+		"public.example":         false,
+		"unresolved.example":     false,
+		"gql.twitch.tv":          false,
+		"internal.example":       true,
+		"Mixed.Example.":         true,
+		"stand-in.mixed.example": true,
+		"198.18.0.47":            true,
 	} {
 		before := hits.Load()
 		resp, err := client.Get("http://" + host + "/")
@@ -201,6 +212,79 @@ func TestTransportRefusesProxiedPrivateName(t *testing.T) {
 	}
 	if got := lookups.Load(); got != n {
 		t.Errorf("repeat requests made %d more lookups, want 0", got-n)
+	}
+}
+
+// A proxy app in TUN mode with fake-IP DNS, as Clash, mihomo and sing-box run
+// by default, answers every name with a stand-in address in 198.18.0.0/15 and
+// catches the dial to it. A name that resolves to a stand-in is reached; a URL
+// that names one, or a name that resolves somewhere private, is not.
+func TestTransportDialsStandInForName(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "through the TUN")
+	}))
+	defer target.Close()
+
+	names := map[string]string{
+		"gql.twitch.tv":    "198.18.0.91",
+		"api.swag.live":    "::ffff:198.19.255.1",
+		"internal.example": "10.1.2.3",
+		"local.example":    "127.0.0.1",
+		"cgnat.example":    "100.64.0.1",
+	}
+	var hits atomic.Int32
+	// Resolve as the proxy's DNS does, guard the address as net.Dialer does,
+	// then connect where the TUN would send a stand-in: the target.
+	tun := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		if a, ok := names[host]; ok {
+			host = a
+		}
+		if err := ControlContext(ctx, network, net.JoinHostPort(host, port), nil); err != nil {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: err}
+		}
+		hits.Add(1)
+		return net.Dial(network, target.Listener.Addr().String())
+	}
+	client := &http.Client{Transport: Transport(&http.Transport{DialContext: tun})}
+
+	for host, wantRefused := range map[string]bool{
+		"gql.twitch.tv":        false,
+		"api.swag.live":        false,
+		"198.18.0.91":          true,
+		"[::ffff:198.18.0.91]": true,
+		"internal.example":     true,
+		"local.example":        true,
+		"cgnat.example":        true,
+	} {
+		before := hits.Load()
+		resp, err := client.Get("http://" + host + "/")
+		var body []byte
+		if resp != nil {
+			body, _ = io.ReadAll(resp.Body)
+			resp.Body.Close()
+		}
+		reached := hits.Load() > before
+		if wantRefused && (!errors.Is(err, ErrPrivateAddress) || reached) {
+			t.Errorf("%s: error = %v, reached = %v; want %v, not reached", host, err, reached, ErrPrivateAddress)
+		}
+		if !wantRefused && (err != nil || string(body) != "through the TUN") {
+			t.Errorf("%s: error = %v, body = %q; want it reached", host, err, body)
+		}
+	}
+
+	// A dial that did not come through Transport knows no name, so it stays
+	// refused, as DialControl's is.
+	for _, control := range []func() error{
+		func() error { return ControlContext(context.Background(), "tcp", "198.18.0.91:443", nil) },
+		func() error { return DialControl("tcp", "198.18.0.91:443", nil) },
+	} {
+		if err := control(); !errors.Is(err, ErrPrivateAddress) {
+			t.Errorf("unguided dial to a stand-in: error = %v, want %v", err, ErrPrivateAddress)
+		}
 	}
 }
 

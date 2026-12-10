@@ -25,7 +25,10 @@ func (s *Service) runWorker(processCtx context.Context) {
 			return
 		}
 		if err := s.processAllJobs(processCtx); err != nil {
-			s.logger.Error("processAllJobs failed", "error", err)
+			// A job cut short by shutdown is back to pending, not failed.
+			if processCtx.Err() == nil {
+				s.logger.Error("processAllJobs failed", "error", err)
+			}
 			return
 		}
 		if !ok {
