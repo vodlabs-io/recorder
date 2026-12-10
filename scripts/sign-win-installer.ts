@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { clearCertTable } from "./pe-cert";
 
 if (process.env.ELECTROBUN_OS !== "win" || process.env.ELECTROBUN_BUILD_ENV === "dev") process.exit(0);
 if (!process.env.WINDOWS_SIGN_ACCOUNT) {
@@ -44,7 +45,9 @@ for (const zip of zips) {
 		const setups = readdirSync(staging).filter((name) => /Setup.*\.exe$/.test(name));
 		if (setups.length !== 1) throw new Error(`sign-win-installer: expected one Setup exe in ${zip}`);
 		const setup = join(staging, setups[0]!);
-		console.log(`sign-win-installer: signing ${setups[0]} from ${zip}`);
+		// Stamped from a signed extractor, it can carry that signature's stale table.
+		const cleared = clearCertTable(setup);
+		console.log(`sign-win-installer: signing ${setups[0]} from ${zip}${cleared ? " (cleared a stale signature)" : ""}`);
 		execFileSync(bash, [join(root, "scripts", "sign-windows.sh"), setup], { stdio: "inherit" });
 		// Both entries by path: the payload folder is hidden, which a wildcard skips.
 		powershell(

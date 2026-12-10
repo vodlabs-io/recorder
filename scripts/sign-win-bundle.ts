@@ -7,12 +7,16 @@
 // Microsoft's signature). The installer's Setup.exe is stamped later and signed
 // by scripts/sign-win-installer.ts; the release workflow checks both.
 //
+// A binary whose signature a resource edit broke (bun.exe, once the app icon is
+// embedded) has its stale certificate table cleared first; see pe-cert.ts.
+//
 // Signing itself is scripts/sign-windows.sh; without its configuration this
 // signs nothing. A failure fails the build.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { clearCertTable } from "./pe-cert";
 
 if (process.env.ELECTROBUN_OS !== "win") process.exit(0);
 if (!process.env.WINDOWS_SIGN_ACCOUNT) {
@@ -28,7 +32,7 @@ const bundles = readdirSync(buildDir).filter((name) => existsSync(join(buildDir,
 if (bundles.length !== 1) throw new Error(`expected one bundle in ${buildDir}, found ${bundles.length}`);
 
 const listUnsigned = `
-$files = @(Get-ChildItem -LiteralPath $env:SIGN_ROOT -Recurse -File -Include *.exe,*.dll | ForEach-Object FullName)
+$files = @(Get-ChildItem -LiteralPath $env:SIGN_ROOT -Recurse -File | Where-Object Extension -In '.exe','.dll' | ForEach-Object FullName)
 $files | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_).Status -ne 'Valid' }
 `;
 const unsigned = execFileSync(
@@ -47,7 +51,10 @@ const unsigned = execFileSync(
 	.filter(Boolean);
 
 console.log(`sign-win-bundle: signing ${unsigned.length} file(s)`);
-for (const file of unsigned) console.log(`  ${file}`);
+for (const file of unsigned) {
+	const cleared = clearCertTable(file);
+	console.log(`  ${file}${cleared ? " (cleared a stale signature)" : ""}`);
+}
 // Git Bash by path: a bare `bash` can resolve to WSL's System32\bash.exe.
 const gitBash = "C:\\Program Files\\Git\\bin\\bash.exe";
 const bash = existsSync(gitBash) ? gitBash : "bash";
