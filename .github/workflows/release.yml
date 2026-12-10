@@ -399,8 +399,10 @@ jobs:
           done
 
       # Setup.exe is stamped while packaging and signed after it (see
-      # scripts/sign-win-installer.ts), so confirm the installer users run, and
-      # every binary the app ships, carries a valid signature.
+      # scripts/sign-win-installer.ts). The app ships as a .tar.zst bundle, both
+      # inside the installer and as the update file; the build folder holds
+      # working copies that Electrobun changes after packing. So unpack what
+      # ships and confirm every binary in it carries a valid signature.
       - name: Verify Windows signatures
         if: steps.winsigning.outcome == 'success'
         shell: pwsh
@@ -410,8 +412,28 @@ jobs:
           foreach ($zip in Get-ChildItem artifacts -Filter '${{ matrix.installer }}') {
             Expand-Archive -LiteralPath $zip.FullName -DestinationPath $staging -Force
           }
-          $files = @(Get-ChildItem $staging, build -Recurse -File -Include *.exe, *.dll)
+          # -Force: the installer's payload folder is hidden.
+          $bundles = @(Get-ChildItem $staging, artifacts -Recurse -File -Force -Filter '*.tar.zst')
+          if ($bundles.Count -lt 2) { throw "Expected the installer's bundle and the update bundle, found $($bundles.Count)" }
+          # Windows' own tar: Git's GNU tar reads D:\... as a remote host.
+          $tar = Join-Path $env:SystemRoot System32 tar.exe
+          $i = 0
+          foreach ($bundle in $bundles) {
+            $dir = Join-Path $staging "bundle-$i"
+            $i++
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $env:SRC = $bundle.FullName
+            $env:DST = Join-Path $dir 'bundle.tar'
+            bun -e 'await Bun.write(process.env.DST, Bun.zstdDecompressSync(new Uint8Array(await Bun.file(process.env.SRC).arrayBuffer())))'
+            if ($LASTEXITCODE) { throw "Could not decompress $($bundle.FullName)" }
+            & $tar -xf $env:DST -C $dir
+            if ($LASTEXITCODE) { throw "Could not unpack $($bundle.FullName)" }
+            Remove-Item -LiteralPath $env:DST
+          }
+          $files = @(Get-ChildItem $staging -Recurse -File -Force -Include *.exe, *.dll)
           if (-not ($files | Where-Object Name -like '*Setup*.exe')) { throw 'No Setup exe found in the installer zip' }
+          if (@($files | Where-Object Name -eq 'launcher.exe').Count -ne $bundles.Count) { throw 'A bundle holds no launcher.exe' }
+          Write-Output "Checking $($files.Count) binaries from $($bundles.Count) bundles and the installer"
           $bad = $files | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' }
           if ($bad) {
             $bad | ForEach-Object { Write-Output "::error::Not validly signed: $($_.FullName)" }
