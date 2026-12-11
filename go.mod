@@ -42,7 +42,7 @@ require (
 	modernc.org/sqlite v1.64.0
 )
 
-require github.com/andybalholm/brotli v1.0.6 // indirect
+require github.com/andybalholm/brotli v1.2.8 // indirect
 
 require (
 	github.com/antithesishq/antithesis-sdk-go v0.9.0-default-no-op // indirect

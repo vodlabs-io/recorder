@@ -55,7 +55,7 @@ Linked into `vod` and `vlrecd`.
 
 The package ships no license file.
 
-### github.com/andybalholm/brotli v1.0.6
+### github.com/andybalholm/brotli v1.2.8
 
 LICENSE:
 
