@@ -43,12 +43,13 @@ func (p *connectProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
-	c, _, err := w.(http.Hijacker).Hijack()
+	c, rw, err := w.(http.Hijacker).Hijack()
 	if err != nil {
 		up.Close()
 		return
 	}
-	go func() { _, _ = io.Copy(up, c); up.Close() }()
+	// Bytes the client sent right after CONNECT may already be in rw's buffer.
+	go func() { _, _ = io.Copy(up, rw.Reader); up.Close() }()
 	_, _ = io.Copy(c, up)
 	c.Close()
 }
