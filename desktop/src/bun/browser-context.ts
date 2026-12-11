@@ -20,7 +20,7 @@
 // deletes. captureCookies() in platform-login.ts skips that prefix.
 //
 // Lifecycle: one hidden window + view per partition, reused and parked on
-// about:blank between requests, which are serialised. A rendered request orders
+// about:blank between requests, which are serialised, and closed once idle. A rendered request orders
 // the window in for its duration only. The background login refresh borrows the
 // same view via withLoginView.
 
@@ -108,6 +108,9 @@ const BROWSER_HEADERS = new Set(["cookie", "user-agent", "host", "origin", "refe
 // Backstop for armIdle: a view's own navigation commits in ~160ms, but a commit
 // event that never arrives must not wedge the context forever.
 const IDLE_FALLBACK_MS = 3000;
+// How long a parked view is kept for the next request before its window, and the
+// WebKit process holding the last page's memory, is closed.
+const IDLE_CLOSE_MS = 60_000;
 
 function partitionFor(platform: string): string {
   return `persist:${platform}`;
@@ -375,6 +378,9 @@ type Partition = {
   // rendered is set once a rendered request has come for the partition: its
   // window is then built at renderFrame().
   rendered: boolean;
+  // closeTimer closes the parked view once no request has leased it for
+  // IDLE_CLOSE_MS.
+  closeTimer: ReturnType<typeof setTimeout> | null;
 };
 
 const partitions = new Map<string, Partition>();
@@ -382,7 +388,7 @@ const partitions = new Map<string, Partition>();
 function partitionState(partition: string): Partition {
   let p = partitions.get(partition);
   if (!p) {
-    p = { ctx: null, busy: false, waiters: [], rendered: false };
+    p = { ctx: null, busy: false, waiters: [], rendered: false, closeTimer: null };
     partitions.set(partition, p);
   }
   return p;
@@ -460,6 +466,7 @@ function createContext(partition: string, state: Partition): FetchContext {
 // work for a reply nobody reads.
 function acquire(partition: string, timeoutMs: number): Promise<FetchContext | null> {
   const state = partitionState(partition);
+  cancelIdleClose(state);
   // Drop a view that died under us so this lease builds a replacement.
   if (state.ctx?.view.isRemoved) state.ctx = null;
 
@@ -513,6 +520,30 @@ function release(partition: string, ctx: FetchContext): void {
   }
   if (state.ctx === ctx) park(ctx);
   state.busy = false;
+  scheduleIdleClose(state);
+}
+
+function cancelIdleClose(state: Partition): void {
+  if (state.closeTimer) clearTimeout(state.closeTimer);
+  state.closeTimer = null;
+}
+
+// scheduleIdleClose closes the partition's parked window after IDLE_CLOSE_MS
+// without a lease; the next request builds a fresh one. The partition is
+// persistent, so its cookies survive the close.
+function scheduleIdleClose(state: Partition): void {
+  cancelIdleClose(state);
+  state.closeTimer = setTimeout(() => {
+    state.closeTimer = null;
+    const ctx = state.ctx;
+    if (!ctx || state.busy) return;
+    state.ctx = null;
+    try {
+      ctx.win.close();
+    } catch {
+      /* already gone */
+    }
+  }, IDLE_CLOSE_MS);
 }
 
 // navigate drives the reused view to url and resolves once that page's document
