@@ -5,7 +5,7 @@ go 1.26.0
 // The toolchain every build uses, so released binaries, container images and
 // a developer's laptop are not each compiled by whatever Go they happen to
 // have. CI follows this file rather than naming a version of its own.
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/DeRuina/timberjack v1.4.10
@@ -77,8 +77,8 @@ require (
 	github.com/tidwall/match v1.2.0 // indirect
 	github.com/tidwall/pretty v1.3.1 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.63.0
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
