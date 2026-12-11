@@ -298,6 +298,8 @@ func (w *worker) Run(ctx context.Context) error {
 						"part_index", w.output.PartIndex,
 						"part_bytes", w.output.CurrentPart.Bytes,
 						"min_part_bytes", recording.MinPartBytes)
+				} else if err != nil && ctx.Err() == nil {
+					w.logger.Info("No data recorded for part", "part_index", w.output.PartIndex, "error", err)
 				} else {
 					w.logger.Info("No data recorded for part", "part_index", w.output.PartIndex)
 				}

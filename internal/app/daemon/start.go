@@ -13,6 +13,7 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/vodlabs-io/recorder/internal/browsertls"
 	"github.com/vodlabs-io/recorder/internal/cloud"
 	"github.com/vodlabs-io/recorder/internal/encoding"
 	"github.com/vodlabs-io/recorder/internal/platformauth"
@@ -162,7 +163,8 @@ func (a *App) start(ctx context.Context) (err error) {
 		return fmt.Errorf("failed to load streamers: %w", err)
 	}
 
-	httpClient := &http.Client{Timeout: 10 * time.Second}
+	// Hosts that refuse Go's TLS handshake are reached over a browser's.
+	httpClient := &http.Client{Timeout: 10 * time.Second, Transport: browsertls.Wrap(nil)}
 
 	// The cookie store holds the user's third-party platform logins locally.
 	// PRIVACY: this data never leaves the machine (see internal/platformauth).

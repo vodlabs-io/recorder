@@ -31,6 +31,7 @@ require (
 	github.com/pion/rtcp v1.2.20
 	github.com/pion/rtp v1.10.6
 	github.com/pion/webrtc/v4 v4.2.29
+	github.com/refraction-networking/utls v1.8.2
 	github.com/sgtdi/fswatcher v1.3.0
 	github.com/spf13/pflag v1.1.0
 	github.com/tidwall/gjson v1.21.2
@@ -40,6 +41,8 @@ require (
 	golang.org/x/sys v0.50.0
 	modernc.org/sqlite v1.64.0
 )
+
+require github.com/andybalholm/brotli v1.0.6 // indirect
 
 require (
 	github.com/antithesishq/antithesis-sdk-go v0.9.0-default-no-op // indirect
