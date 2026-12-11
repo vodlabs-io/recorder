@@ -83,7 +83,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### github.com/coder/websocket v1.8.15
+### github.com/coder/websocket v1.8.16
 
 LICENSE.txt:
 
@@ -187,7 +187,7 @@ SOFTWARE.
 <http://www.opensource.org/licenses/mit-license.php>
 ```
 
-### github.com/Eyevinn/hls-m3u8 v0.6.5
+### github.com/Eyevinn/hls-m3u8 v0.7.0
 
 LICENSE:
 
@@ -224,7 +224,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### github.com/Eyevinn/mp4ff v0.63.0
+### github.com/Eyevinn/mp4ff v0.64.0
 
 LICENSE:
 
@@ -2079,7 +2079,7 @@ Apache License
    limitations under the License.
 ```
 
-### github.com/nats-io/nkeys v0.4.17
+### github.com/nats-io/nkeys v0.4.18
 
 LICENSE:
 
@@ -2854,7 +2854,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### github.com/pion/interceptor v0.1.51
+### github.com/pion/interceptor v0.1.53
 
 LICENSE:
 
@@ -3183,7 +3183,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### github.com/tidwall/gjson v1.20.6
+### github.com/tidwall/gjson v1.21.2
 
 LICENSE:
 
@@ -3237,7 +3237,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### github.com/tidwall/pretty v1.3.0
+### github.com/tidwall/pretty v1.3.1
 
 LICENSE:
 
@@ -3355,7 +3355,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### golang.org/x/crypto v0.58.0
+### golang.org/x/crypto v0.60.0
 
 LICENSE:
 
@@ -3423,7 +3423,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### golang.org/x/net v0.60.0
+### golang.org/x/net v0.64.0
 
 LICENSE:
 
@@ -4038,7 +4038,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### modernc.org/sqlite v1.62.0
+### modernc.org/sqlite v1.64.0
 
 LICENSE:
 
@@ -5959,7 +5959,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @hookform/resolvers 7.0.8 (MIT)
+### @hookform/resolvers 7.0.12 (MIT)
 
 LICENSE:
 
@@ -7623,7 +7623,7 @@ The package ships no license file.
 
 The package ships no license file.
 
-### @sentry/browser 11.16.0 (MIT)
+### @sentry/browser 11.23.0 (MIT)
 
 LICENSE:
 
@@ -7651,7 +7651,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/browser-utils 11.16.0 (MIT)
+### @sentry/browser-utils 11.23.0 (MIT)
 
 LICENSE:
 
@@ -7679,7 +7679,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/conventions 0.34.0 (MIT)
+### @sentry/conventions 0.37.0 (MIT)
 
 LICENSE:
 
@@ -7707,7 +7707,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/core 11.16.0 (MIT)
+### @sentry/core 11.23.0 (MIT)
 
 LICENSE:
 
@@ -7735,7 +7735,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/feedback 11.16.0 (MIT)
+### @sentry/feedback 11.23.0 (MIT)
 
 LICENSE:
 
@@ -7763,7 +7763,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/react 11.16.0 (MIT)
+### @sentry/react 11.23.0 (MIT)
 
 LICENSE:
 
@@ -7791,7 +7791,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/replay 11.16.0 (MIT)
+### @sentry/replay 11.23.0 (MIT)
 
 LICENSE:
 
@@ -7819,7 +7819,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/replay-canvas 11.16.0 (MIT)
+### @sentry/replay-canvas 11.23.0 (MIT)
 
 LICENSE:
 
@@ -8410,7 +8410,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @types/react 19.3.0 (MIT)
+### @types/react 19.3.3 (MIT)
 
 LICENSE:
 
@@ -8466,7 +8466,7 @@ MIT License
     SOFTWARE
 ```
 
-### @videojs/core 10.6.0 (Apache-2.0)
+### @videojs/core 10.8.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8493,7 +8493,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/hlsjs-video 10.6.0 (Apache-2.0)
+### @videojs/hlsjs-video 10.8.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8520,7 +8520,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/media 10.6.0 (Apache-2.0)
+### @videojs/media 10.8.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8547,7 +8547,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/native-hls-video 10.6.0 (Apache-2.0)
+### @videojs/native-hls-video 10.8.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8574,7 +8574,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/react 10.6.0 (Apache-2.0)
+### @videojs/react 10.8.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8601,7 +8601,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/spf 10.6.0 (Apache-2.0)
+### @videojs/spf 10.8.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8628,7 +8628,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/store 10.6.0 (Apache-2.0)
+### @videojs/store 10.8.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8655,7 +8655,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/utils 10.6.0 (Apache-2.0)
+### @videojs/utils 10.8.0 (Apache-2.0)
 
 LICENSE:
 
@@ -9357,7 +9357,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 ```
 
-### lucide-react 1.77.0 (ISC)
+### lucide-react 1.88.0 (ISC)
 
 LICENSE:
 
@@ -9495,7 +9495,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### react-hook-form 7.92.0 (MIT)
+### react-hook-form 7.93.0 (MIT)
 
 LICENSE:
 
@@ -9555,7 +9555,7 @@ SOFTWARE.
 
 The package ships no license file.
 
-### react-router 7.18.6 (MIT)
+### react-router 7.18.7 (MIT)
 
 LICENSE.md:
 
@@ -9585,7 +9585,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### react-router-dom 7.18.6 (MIT)
+### react-router-dom 7.18.7 (MIT)
 
 LICENSE.md:
 
@@ -9963,7 +9963,7 @@ Apache License
    limitations under the License.
 ```
 
-### tailwind-merge 3.7.1 (MIT)
+### tailwind-merge 3.7.3 (MIT)
 
 LICENSE.md:
 
@@ -10181,7 +10181,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### video.js 10.6.0 (Apache-2.0)
+### video.js 10.8.0 (Apache-2.0)
 
 LICENSE:
 
