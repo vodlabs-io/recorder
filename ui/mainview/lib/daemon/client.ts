@@ -20,6 +20,7 @@ export type {
   DiskStatus,
   FolderSuggestion,
   SpaceState,
+  StorageRecheck,
   StorageRoot,
   DaemonUpdateStatus,
   EncodeJob,
@@ -85,6 +86,7 @@ import type { SharingMethods } from "./sharing-methods";
 import type {
   VODDeleteOptions,
   FolderSuggestion,
+  StorageRecheck,
   StartAtLogin,
   VODDeleteManyResponse,
   VODCancelMovesResponse,
@@ -189,6 +191,10 @@ export interface DaemonClient extends RetentionMethods, SharingMethods {
   // Folders mounted into a container daemon, offered as suggestions in the
   // folder settings. Empty for any other daemon.
   getFolderSuggestions(): Promise<FolderSuggestion[]>;
+  // recheckStorage samples the Storage roots now rather than at the daemon's
+  // next tick, for a user who has just fixed one. The daemon also retries the
+  // moves into every reachable folder and rescans the VOD Archive.
+  recheckStorage(): Promise<StorageRecheck>;
   retryConnect(): Promise<ConnectionInfo>;
 
   // vodlabs.io account. startCloudSignIn mints a link code and returns the

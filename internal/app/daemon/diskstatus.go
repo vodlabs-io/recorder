@@ -34,18 +34,25 @@ type diskStatus struct {
 }
 
 // runDiskMonitor samples the Storage roots and publishes them until ctx ends.
+// RecheckStorage asks it for a sample between ticks.
 func (a *App) runDiskMonitor(ctx context.Context) {
 	// Key for the set of roots the previous sample could not probe. Nil until
 	// the first sample has landed: a daemon starting with an offline drive has
 	// no transition to react to, and the index is doing its own first walk.
 	var unreachable *string
+	// Callers of RecheckStorage waiting on the next sample.
+	var asked []chan []diskspace.Root
 	for {
-		low, nowUnreachable := a.sampleAndPublishDisk(ctx)
+		roots := a.sampleAndPublishDisk(ctx)
+		nowUnreachable := unreachableKey(roots)
 
-		// A root coming back (or dropping out) changes which VODs the VOD
-		// Archive should list, and the index's processing hooks never see it,
-		// so rescan on the transition rather than waiting for the TTL.
-		if unreachable != nil && *unreachable != nowUnreachable {
+		switch {
+		case len(asked) > 0:
+			a.storageRechecked(ctx, roots)
+		case unreachable != nil && *unreachable != nowUnreachable:
+			// A root coming back (or dropping out) changes which VODs the VOD
+			// Archive should list, and the index's processing hooks never see
+			// it, so rescan on the transition rather than waiting for the TTL.
 			if a.vodIndex != nil {
 				a.log.Info("Storage root reachability changed; rescanning the VOD Archive")
 				a.vodIndex.Rescan()
@@ -56,10 +63,19 @@ func (a *App) runDiskMonitor(ctx context.Context) {
 			}
 		}
 		unreachable = &nowUnreachable
+		for _, reply := range asked {
+			reply <- roots
+		}
+		asked = nil
 
+		// Unknown counts as a reason to re-sample quickly too, so a recovered
+		// drive stops reading as unreachable promptly.
 		interval := diskSampleInterval
-		if low {
-			interval = diskSampleLowInterval
+		for _, r := range roots {
+			if r.State != diskspace.StateOK {
+				interval = diskSampleLowInterval
+				break
+			}
 		}
 		timer := time.NewTimer(interval)
 		select {
@@ -67,8 +83,67 @@ func (a *App) runDiskMonitor(ctx context.Context) {
 			timer.Stop()
 			return
 		case <-timer.C:
+		case reply := <-a.diskRecheck:
+			timer.Stop()
+			asked = append(asked, reply)
 		}
 	}
+}
+
+// RecheckStorage samples the Storage roots now instead of at the next tick, for
+// a user who has just reconnected a drive or fixed a folder, and returns what
+// the sample found. A request made while a sample is under way waits for the
+// next one, so the answer never predates the ask.
+func (a *App) RecheckStorage(ctx context.Context) ([]diskspace.Root, error) {
+	reply := make(chan []diskspace.Root, 1) // buffered: the monitor never waits on a caller that gave up
+	select {
+	case a.diskRecheck <- reply:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case roots := <-reply:
+		return roots, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// storageRechecked acts on a sample a user asked for. The cause they fixed may
+// never have shown as a transition — a permission repaired between two samples
+// that both read the folder as reachable, or a Scan folder, which no sample
+// covers — so it retries the pending moves into every folder reachable now and
+// walks the VOD Archive even while it is busy.
+func (a *App) storageRechecked(ctx context.Context, roots []diskspace.Root) {
+	a.log.Info("Storage roots re-checked on request; rescanning the VOD Archive")
+	if a.vodIndex != nil {
+		a.vodIndex.ForceRescan()
+	}
+	if a.procSvc == nil {
+		return
+	}
+	var reachable []string
+	for _, r := range roots {
+		if r.State != diskspace.StateUnknown {
+			reachable = append(reachable, r.Paths...)
+		}
+	}
+	a.procSvc.DestinationsRecovered(ctx, reachable)
+}
+
+// unreachableKey identifies the set of roots that could not be probed, so two
+// samples can be compared for a root appearing or disappearing.
+func unreachableKey(roots []diskspace.Root) string {
+	var paths []string
+	for _, r := range roots {
+		if r.State == diskspace.StateUnknown {
+			// An unprobeable folder is never grouped with another, so a root in
+			// this state carries exactly the one path.
+			paths = append(paths, r.Paths...)
+		}
+	}
+	sort.Strings(paths)
+	return strings.Join(paths, "\x00")
 }
 
 // recoveredPaths returns the paths in the before key that are absent from the
@@ -93,24 +168,10 @@ func recoveredPaths(before, after string) []string {
 }
 
 // sampleAndPublishDisk probes every Storage root, acts on the download root if
-// it has crossed the hard floor, and publishes the result. It reports whether
-// any root is low enough to warrant fast re-sampling, plus a key identifying
-// the set of roots that could not be probed at all, so the caller can spot one
-// appearing or disappearing.
-func (a *App) sampleAndPublishDisk(ctx context.Context) (low bool, unreachable string) {
+// it has crossed the hard floor, publishes the result and returns it.
+func (a *App) sampleAndPublishDisk(ctx context.Context) []diskspace.Root {
 	roots := a.diskRoots(ctx)
-	var unreachablePaths []string
 	for _, r := range roots {
-		// Unknown counts as a reason to re-sample quickly too, so a recovered
-		// drive stops reading as unreachable promptly.
-		if r.State != diskspace.StateOK {
-			low = true
-		}
-		if r.State == diskspace.StateUnknown {
-			// An unprobeable folder is never grouped with another, so a root in
-			// this state carries exactly the one path.
-			unreachablePaths = append(unreachablePaths, r.Paths...)
-		}
 		// Only the download root can cost footage: it is the one being written
 		// to while a Broadcast is live. An archive root filling up wedges moves,
 		// which is recoverable and needs no intervention here.
@@ -126,26 +187,23 @@ func (a *App) sampleAndPublishDisk(ctx context.Context) (low bool, unreachable s
 		}
 	}
 
-	sort.Strings(unreachablePaths)
-	unreachable = strings.Join(unreachablePaths, "\x00")
-
 	if a.retentionReady() {
 		a.ret.cleaner.DiskSampled(retentionDisks(roots))
 	}
 
 	if a.natsKV == nil {
-		return low, unreachable
+		return roots
 	}
 	doc := diskStatus{Roots: roots, WarnBytes: a.lowSpaceWarnBytes(), SampledAt: time.Now()}
 	b, err := json.Marshal(doc)
 	if err != nil {
 		a.log.Warn("Failed to encode disk status", "error", err)
-		return low, unreachable
+		return roots
 	}
 	if _, err := a.natsKV.Put(ctx, diskStatusKey, b); err != nil {
 		a.log.Warn("Failed to publish disk status", "error", err)
 	}
-	return low, unreachable
+	return roots
 }
 
 // diskRoots resolves the configured folders to Storage roots and probes each.

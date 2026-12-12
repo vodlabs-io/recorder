@@ -34,6 +34,9 @@ export const Subjects = {
   // Finishes an interrupted recording now instead of holding it for a resume.
   streamerFinishRecording: "streamer.finish_recording",
   streamerSetOptions: "streamer.set_options",
+  // Samples the Storage roots now, retries moves into the reachable ones and
+  // rescans the VOD Archive. Reply: StorageRecheck.
+  storageRecheck: "storage.recheck",
   vodsList: "vods.list",
   vodsThumbnail: "vods.thumbnail",
   vodsPreviews: "vods.previews",
@@ -77,6 +80,10 @@ export const Subjects = {
   reportsSet: "reports.set",
   reportsBug: "reports.bug",
 } as const;
+
+// STORAGE_RECHECK_TIMEOUT_MS sits just above the daemon's own bound
+// (storageRecheckTimeout), which a couple of hung network drives can use up.
+export const STORAGE_RECHECK_TIMEOUT_MS = 35_000;
 
 // BUG_REPORT_TIMEOUT_MS covers a bug report with its logs leaving the daemon.
 export const BUG_REPORT_TIMEOUT_MS = 45_000;

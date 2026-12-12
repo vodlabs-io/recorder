@@ -224,6 +224,12 @@ export type StorageRoot = {
   error?: string;
 };
 
+// StorageRecheck mirrors vlapi.StorageRecheck (storage.recheck): what the
+// sample the daemon took for the request found.
+export type StorageRecheck = {
+  roots: StorageRoot[];
+};
+
 // DiskStatus mirrors the daemon's disk_status KV doc.
 export type DiskStatus = {
   roots: StorageRoot[];

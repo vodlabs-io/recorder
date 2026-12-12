@@ -115,6 +115,7 @@ const electrobunClient: DaemonClient = {
   sendBugReport: (r) => req.sendBugReport(r),
   // The desktop's daemon runs on this machine, with a folder picker.
   getFolderSuggestions: () => Promise.resolve([]),
+  recheckStorage: () => req.recheckStorage({}),
   retryConnect: () => req.retryConnect({}),
 
   getStartAtLogin: () => req.getStartAtLogin({}),

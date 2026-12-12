@@ -21,6 +21,7 @@ export const TRAY_ADD_STREAMER = "add-streamer";
 export const TRAY_OPEN_RECORDINGS = "open-recordings";
 export const TRAY_PAUSE_ENCODING = "pause-encoding";
 export const TRAY_RESUME_ENCODING = "resume-encoding";
+export const TRAY_RECHECK_STORAGE = "recheck-storage";
 export const TRAY_INSTALL_UPDATE = "install-update";
 export const TRAY_QUIT = "quit";
 const ROUTE_PREFIX = "route:";
@@ -148,8 +149,10 @@ function attentionRows({
   for (const r of roots) {
     if (r.state === "full") add(`Out of space: ${rootLabel(r)}`, FILES);
   }
-  for (const r of roots) {
-    if (r.state === "unknown") add(`Folder unavailable: ${rootLabel(r)}`, FILES);
+  const unavailable = roots.filter((r) => r.state === "unknown");
+  for (const r of unavailable) add(`Folder unavailable: ${rootLabel(r)}`, FILES);
+  if (unavailable.length > 0) {
+    rows.push({ type: "normal", label: "Check Folders Again", action: TRAY_RECHECK_STORAGE });
   }
   for (const r of roots) {
     if (r.state !== "low") continue;

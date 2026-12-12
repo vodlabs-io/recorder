@@ -338,10 +338,10 @@ func (a *App) ListVODs(ctx context.Context) vodindex.Result {
 	return res
 }
 
-// RescanVODs implements vlapi.VODController: it force-expires the cached scan
-// so the next List reconciles against the filesystem. Concurrent scans
-// coalesce, so a rapid double-click can't stack walks. This is the one walk
-// that runs even while the archive is busy — it is the user asking.
+// RescanVODs implements vlapi.VODController: it starts a walk that reconciles
+// the cached scan against the filesystem. Concurrent scans coalesce, so a rapid
+// double-click can't stack walks. It runs even while the archive is busy — it
+// is the user asking.
 func (a *App) RescanVODs(ctx context.Context) {
 	a.vodIndex.ForceRescan()
 }

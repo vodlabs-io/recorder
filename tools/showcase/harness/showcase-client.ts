@@ -2,6 +2,7 @@ import { wsconnect, type Authenticator } from "@nats-io/nats-core"
 import { DaemonSession } from "@shared/daemon/session"
 import {
   Subjects,
+  STORAGE_RECHECK_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
   VODS_REV_KEY,
   VODS_PREVIEWS_TIMEOUT_MS,
@@ -22,6 +23,7 @@ import type {
   PlatformInfo,
   QuitPrompt,
   StartAtLogin,
+  StorageRecheck,
   StreamersSnapshot,
   UpdateState,
   UserConfig,
@@ -308,6 +310,12 @@ export class ShowcaseDaemonClient implements DaemonClient {
     return `${this.media}/${route}?${new URLSearchParams({ dir, file })}`
   }
   getFolderSuggestions = () => Promise.resolve([])
+  recheckStorage = () =>
+    this.session.request<StorageRecheck>(
+      Subjects.storageRecheck,
+      {},
+      STORAGE_RECHECK_TIMEOUT_MS,
+    )
 
   getQuitPrompt = () => Promise.resolve<QuitPrompt | null>(null)
   confirmQuit = () => Promise.resolve(false)

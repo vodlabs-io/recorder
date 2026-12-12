@@ -19,6 +19,7 @@ import type {
   StreamersSnapshot,
   UpdateState,
   StartAtLogin,
+  StorageRecheck,
   UserConfig,
   ErrorReportsState,
   BugReportRequest,
@@ -56,6 +57,8 @@ export type AppRPCType = {
       getErrorReports: { params: {}; response: ErrorReportsState };
       setErrorReports: { params: { enabled: boolean }; response: ErrorReportsState };
       sendBugReport: { params: BugReportRequest; response: BugReportResult };
+      // Samples the Storage roots now (the daemon's storage.recheck).
+      recheckStorage: { params: {}; response: StorageRecheck };
       retryConnect: { params: {}; response: ConnectionInfo };
       // Start at login. The response is what the OS holds after the change,
       // which is not always what was asked for — see desktop/src/bun/start-at-login.

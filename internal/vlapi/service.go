@@ -65,6 +65,9 @@ type Service struct {
 	// after startup rather than passed to Init, since only the daemon can
 	// resolve per-streamer archive folders. nil omits the numbers from info.
 	diskRoots func(context.Context) []diskspace.Root
+	// recheckStorage samples the Storage roots on request. Installed by the
+	// daemon after startup; nil answers storage.recheck as unavailable.
+	recheckStorage func(context.Context) ([]diskspace.Root, error)
 	// reportCtl handles error and bug reports. Installed by the daemon after
 	// startup; nil answers reports.* with an internal error.
 	reportCtl reportController
@@ -154,6 +157,9 @@ func Init(
 	configGroup.AddEndpoint("set", micro.HandlerFunc(vs.handleSetConfig))
 	// Local-only: names the container's mounted folders.
 	configGroup.AddEndpoint("folders", micro.HandlerFunc(vs.handleConfigFolders))
+	// Re-checking the Storage roots after the user fixed one.
+	storageGroup := ms.AddGroup("storage")
+	storageGroup.AddEndpoint("recheck", micro.HandlerFunc(vs.handleStorageRecheck))
 	// The group name is the subject prefix, so it must track Subjects.vods* and
 	// the bridge allowlist.
 	vodsGroup := ms.AddGroup("vods")

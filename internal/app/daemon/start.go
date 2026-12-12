@@ -257,6 +257,7 @@ func (a *App) start(ctx context.Context) (err error) {
 	// Storage-root free space: published for every client over the existing
 	// "daemon.>" KV watch, and sampled on demand for `vod info`.
 	a.apiSvc.SetDiskStatusProvider(a.diskRoots)
+	a.apiSvc.SetStorageRechecker(a.RecheckStorage)
 	a.apiSvc.SetReportController(a)
 	if a.retentionReady() {
 		a.apiSvc.SetRetentionController(a)

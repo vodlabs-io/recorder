@@ -134,6 +134,17 @@ recorder, for example in a file manager, is listed as "Removed outside the
 recorder" once the recorder notices. A recording on a disk that is unplugged
 is not gone: it comes back when the disk does.
 
+## A folder shows as unavailable
+
+A download, archive or scan folder the recorder can't reach, such as an
+unplugged drive, a disconnected network share or a folder it isn't allowed to
+open, shows as unavailable in **Settings › Files** and the VOD Archive.
+Finished recordings wait to be moved there. After you fix it, select **Check
+again** beside the folder, or **Check Folders Again** in the tray or menu bar
+menu. The recorder looks at its folders again, retries the waiting moves and
+lists the folder's recordings. It also checks on its own, but that can take a
+while.
+
 ## Cleanup isn't freeing space
 
 If deleting recordings doesn't free space on a disk, cleanup stops deleting

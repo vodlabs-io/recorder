@@ -3,6 +3,7 @@ import { DaemonSession } from "@shared/daemon/session"
 import {
   Subjects,
   BUG_REPORT_TIMEOUT_MS,
+  STORAGE_RECHECK_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
   RETENTION_TIMEOUT_MS,
   SHARING_TIMEOUT_MS,
@@ -28,6 +29,7 @@ import type {
   PlatformInfo,
   QuitPrompt,
   StartAtLogin,
+  StorageRecheck,
   StreamersSnapshot,
   UpdateState,
   UserConfig,
@@ -232,6 +234,12 @@ export class WebDaemonClient implements DaemonClient {
     this.session.request<UserConfig>(Subjects.configSet, cfg)
   getFolderSuggestions = () =>
     this.session.request<FolderSuggestion[]>(Subjects.configFolders)
+  recheckStorage = () =>
+    this.session.request<StorageRecheck>(
+      Subjects.storageRecheck,
+      {},
+      STORAGE_RECHECK_TIMEOUT_MS,
+    )
 
   getErrorReports = () =>
     this.session.request<ErrorReportsState>(Subjects.reportsGet)

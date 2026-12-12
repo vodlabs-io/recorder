@@ -12,6 +12,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/vodlabs-io/recorder/internal/cloud"
+	"github.com/vodlabs-io/recorder/internal/diskspace"
 	"github.com/vodlabs-io/recorder/internal/encoding"
 	"github.com/vodlabs-io/recorder/internal/platformauth"
 	"github.com/vodlabs-io/recorder/internal/processing"
@@ -64,6 +65,7 @@ type App struct {
 	cookieStore *platformauth.Store             // Local, encrypted third-party platform logins
 	shareSvc    atomic.Pointer[sharing.Service] // Sharing, once started; nil if unavailable
 	errCh       chan error                      // Fatal error channel
+	diskRecheck chan chan []diskspace.Root      // Asks the disk monitor to sample now
 	// flushReports sends queued error reports; set by startErrorReports.
 	flushReports func()
 }
@@ -92,9 +94,10 @@ func New(ctx context.Context) (*App, error) {
 	}
 
 	return &App{
-		k:      k,
-		appCfg: cfg,
-		errCh:  make(chan error, 1),
+		k:           k,
+		appCfg:      cfg,
+		errCh:       make(chan error, 1),
+		diskRecheck: make(chan chan []diskspace.Root),
 	}, nil
 }
 

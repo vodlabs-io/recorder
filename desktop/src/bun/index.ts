@@ -28,6 +28,7 @@ import type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  StorageRecheck,
 } from "../../../shared/types";
 import {
   getStartAtLogin,
@@ -44,6 +45,7 @@ import {
   PLATFORM_LOGIN_REFRESH_SUBJECT,
   Subjects,
   BUG_REPORT_TIMEOUT_MS,
+  STORAGE_RECHECK_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
   RETENTION_SUBJECTS,
   RETENTION_TIMEOUT_MS,
@@ -65,6 +67,7 @@ import {
   TRAY_OPEN_RECORDINGS,
   TRAY_PAUSE_ENCODING,
   TRAY_QUIT,
+  TRAY_RECHECK_STORAGE,
   TRAY_RESUME_ENCODING,
   type TrayMenuItem,
 } from "./tray-menu";
@@ -283,6 +286,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         ),
       sendBugReport: (r: BugReportRequest) =>
         session.request<BugReportResult>(Subjects.reportsBug, r, BUG_REPORT_TIMEOUT_MS),
+      recheckStorage: () => recheckStorage(),
       getStartAtLogin: async () => ({
         supported: startAtLoginSupported(),
         enabled: await getStartAtLogin(),
@@ -1326,6 +1330,7 @@ function onTrayClicked(event: unknown): void {
   else if (action === TRAY_OPEN_RECORDINGS) void openRecordingsFolder();
   else if (action === TRAY_PAUSE_ENCODING) void setEncodingPaused(true);
   else if (action === TRAY_RESUME_ENCODING) void setEncodingPaused(false);
+  else if (action === TRAY_RECHECK_STORAGE) void recheckStorageFromTray();
   else if (action === TRAY_INSTALL_UPDATE) installUpdatesFromTray();
   else if (route) showAppIntent({ route });
   else showMainWindow(); // "" = bare icon click, "open" = menu item
@@ -1404,6 +1409,30 @@ async function refreshPlatformNames(): Promise<void> {
 function trayActionFailed(title: string, err: unknown): void {
   console.error(`${title}:`, err);
   Utils.showNotification({ title, body: err instanceof Error ? err.message : String(err) });
+}
+
+function recheckStorage(): Promise<StorageRecheck> {
+  return session.request<StorageRecheck>(
+    Subjects.storageRecheck,
+    {},
+    STORAGE_RECHECK_TIMEOUT_MS,
+  );
+}
+
+// A folder that is back drops out of the menu by itself, so only one that is
+// still unavailable needs saying.
+async function recheckStorageFromTray(): Promise<void> {
+  try {
+    const { roots } = await recheckStorage();
+    const down = roots.filter((r) => r.state === "unknown");
+    if (down.length === 0) return;
+    Utils.showNotification({
+      title: down.length === 1 ? "Folder still unavailable" : "Folders still unavailable",
+      body: down.map((r) => r.paths[0]).join("\n"),
+    });
+  } catch (err) {
+    trayActionFailed("Couldn't check the folders", err);
+  }
 }
 
 // Finished recordings end up in the archive folder when there is one.

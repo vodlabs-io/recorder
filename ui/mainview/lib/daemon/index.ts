@@ -20,6 +20,7 @@ export type {
   VODCancelMovesResponse,
   VODDeleteResult,
   SpaceState,
+  StorageRecheck,
   StorageRoot,
   DaemonUpdateStatus,
   EncodeJob,

@@ -1,5 +1,6 @@
 import { AlertTriangle, HardDrive, HelpCircle } from "lucide-react"
 import { Banner, PAGE_BANNER } from "@/components/banner"
+import { RecheckStorageButton } from "@/components/recheck-storage-button"
 import {
   Card,
   CardContent,
@@ -65,7 +66,10 @@ function StorageBar({ root }: { root: StorageRoot }) {
         <span className="truncate" title={label}>
           {label}
         </span>
-        <span className="text-muted-foreground">unavailable</span>
+        <span className="shrink-0 text-muted-foreground" title={root.error}>
+          unavailable
+        </span>
+        <RecheckStorageButton paths={root.paths} className="ml-auto" />
       </div>
     )
   }

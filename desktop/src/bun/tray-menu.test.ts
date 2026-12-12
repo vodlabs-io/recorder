@@ -14,6 +14,7 @@ import {
   TRAY_INSTALL_UPDATE,
   TRAY_OPEN_RECORDINGS,
   TRAY_PAUSE_ENCODING,
+  TRAY_RECHECK_STORAGE,
   TRAY_RESUME_ENCODING,
   type TrayMenuInput,
 } from "./tray-menu";
@@ -253,6 +254,16 @@ describe("attention", () => {
       "⚠ Low disk space: /low (1.0 MB free)",
     ]);
     expect(routeOf("Folder unavailable", over)).toBe("#/settings/files");
+  });
+
+  test("offers one re-check while a folder is unavailable", () => {
+    const withRoots = (...roots: StorageRoot[]) => ({
+      snapshot: snapshot({ daemon: { diskStatus: { roots, warn_bytes: 1, sampled_at: "" } } }),
+    });
+    const down = withRoots(root("unknown", "/nas"), root("unknown", "/usb"));
+    expect(labels(down).filter((l) => l === "Check Folders Again")).toHaveLength(1);
+    expect(actionOf("Check Folders Again", down)).toBe(TRAY_RECHECK_STORAGE);
+    expect(labels(withRoots(root("low", "/low"))).includes("Check Folders Again")).toBe(false);
   });
 
   test("keeps the end of a long folder path", () => {

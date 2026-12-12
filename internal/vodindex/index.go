@@ -333,14 +333,20 @@ func (ix *Index) postponeScan() {
 // is scheduled behind it. Subject to the busy gate — use ForceRescan for a walk
 // a user asked for.
 func (ix *Index) Invalidate() {
-	ix.invalidate(false)
+	ix.mu.Lock()
+	ix.cachedAt = time.Time{} // force-expire; keep the data for stale-serving
+	if ix.scanning {
+		ix.invalidatedMidScan = true
+	}
+	ix.mu.Unlock()
 }
 
-// ForceRescan is Invalidate for a walk someone explicitly asked for — the VOD
-// Archive's Refresh button. It bypasses the busy gate: a user who asks for a
-// reconcile while a move is running has said which they would rather have.
+// ForceRescan is Rescan for a walk someone explicitly asked for — the VOD
+// Archive's Refresh button, or re-checking the Storage roots. It bypasses the
+// busy gate: a user who asks for a reconcile while a move is running has said
+// which they would rather have.
 func (ix *Index) ForceRescan() {
-	ix.invalidate(true)
+	ix.rescan(true)
 }
 
 // Rescan invalidates the cache and starts the walk now instead of waiting for
@@ -348,9 +354,16 @@ func (ix *Index) ForceRescan() {
 // root coming back online — where no client request is on its way to trigger
 // the reconcile. Subject to the busy gate.
 func (ix *Index) Rescan() {
+	ix.rescan(false)
+}
+
+func (ix *Index) rescan(force bool) {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
 	ix.cachedAt = time.Time{} // force-expire; keep the data for stale-serving
+	if force {
+		ix.forceScan = true
+	}
 	if ix.scanning {
 		// The in-flight walk began before this change; the completion hook
 		// nudges clients, whose next List starts the follow-up walk.
@@ -358,18 +371,6 @@ func (ix *Index) Rescan() {
 		return
 	}
 	ix.startScanLocked()
-}
-
-func (ix *Index) invalidate(force bool) {
-	ix.mu.Lock()
-	ix.cachedAt = time.Time{} // force-expire; keep the data for stale-serving
-	if force {
-		ix.forceScan = true
-	}
-	if ix.scanning {
-		ix.invalidatedMidScan = true
-	}
-	ix.mu.Unlock()
 }
 
 // Learn rescans just the given session folders and merges them into the cached
