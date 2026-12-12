@@ -205,9 +205,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 // daemonHasLogin reports whether the daemon currently stores a login for the
-// platform. Distinguishes "Sign in again" (login exists — silent re-capture of
-// the same account is wanted) from a fresh sign-in (no login — the user is
-// choosing an account and must get a real login page).
+// platform.
 async function daemonHasLogin(
   session: DaemonSession,
   platform: string,
@@ -215,16 +213,19 @@ async function daemonHasLogin(
   return (await daemonLogin(session, platform)) !== null;
 }
 
+// StoredLogin is the part of the daemon's non-secret login status read here.
+type StoredLogin = { platform: string; captured_at: number; healthy: boolean };
+
 // daemonLogin returns the daemon's stored login status for the platform, or
 // null when it holds none (or cannot be asked).
 async function daemonLogin(
   session: DaemonSession,
   platform: string,
-): Promise<{ platform: string; captured_at: number } | null> {
+): Promise<StoredLogin | null> {
   try {
-    const logins = await session.request<
-      { platform: string; captured_at: number }[] | null
-    >(Subjects.platformLoginList);
+    const logins = await session.request<StoredLogin[] | null>(
+      Subjects.platformLoginList,
+    );
     return (logins ?? []).find((l) => l.platform === platform) ?? null;
   } catch {
     return null;
@@ -281,13 +282,13 @@ export async function runPlatformLogin(
     ? new RegExp(login.success_url_pattern)
     : null;
 
-  // Fresh sign-in (first time, or right after sign-out): the user is choosing
-  // an account, so a leftover webview session must not be insta-captured — that
-  // would silently re-store the account they just signed out of and make
-  // switching accounts impossible. Wipe the partition so the platform serves a
-  // real login page. When a stored login EXISTS ("Sign in again"), the leftover
-  // session IS that account and the insta-capture below is the wanted refresh.
-  if (!(await daemonHasLogin(session, platform))) {
+  // The window opens on a real login page unless the daemon holds a healthy
+  // login for the platform. With no login stored (a first sign-in, or right
+  // after sign-out) the user is choosing an account, and a leftover webview
+  // session would be captured at once as the account they just signed out of.
+  // With an expired login ("Sign in again"), a session left in the window is
+  // the one the platform turned away.
+  if (!(await daemonLogin(session, platform))?.healthy) {
     wipePartition(partition);
   }
 
@@ -361,18 +362,26 @@ export async function runPlatformLogin(
 
       // Signed in — but don't store this jar yet: let the page settle and
       // re-capture, so freshly rotated tokens are included (see
-      // CAPTURE_SETTLE_MS). Especially matters for the already-signed-in
-      // "refresh" case, where the first capture is the stale previous jar.
+      // CAPTURE_SETTLE_MS). Especially matters when the window opened already
+      // signed in, where the first capture is the stale previous jar.
       capturePending = true;
       setTimeout(() => {
         void (async () => {
           if (settled) return; // user closed the window during the settle
-          const fresh = captureCookies(login, partition) ?? cookies;
+          // A page that signed out during the settle (a platform ends a session
+          // it no longer accepts once its page loads) leaves nothing to store:
+          // the window stays open for the user to sign in.
+          const fresh = captureCookies(login, partition);
+          if (!fresh) {
+            capturePending = false;
+            return;
+          }
           try {
             // PRIVACY: cookies go ONLY to the local daemon over local NATS.
             await session.request(Subjects.platformLoginSet, {
               platform,
               cookies: fresh,
+              sign_in: true,
             });
             finish(true);
           } catch (err) {

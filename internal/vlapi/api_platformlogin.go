@@ -29,6 +29,11 @@ type setLoginRequest struct {
 	Account      string                `json:"account,omitempty"`
 	Cookies      []platformauth.Cookie `json:"cookies,omitempty"`
 	CookieHeader string                `json:"cookie_header,omitempty"`
+	// SignIn marks a login the user just made (the sign-in window, a pasted
+	// Cookie header), which starts healthy. Without it the request re-stores
+	// the jar of the login already held (the desktop's background refresh),
+	// and the login keeps its health while its session cookie is unchanged.
+	SignIn bool `json:"sign_in,omitempty"`
 }
 
 // removeLoginRequest signs out of one platform (deletes its stored login).
@@ -95,7 +100,7 @@ func (s *Service) handlePlatformLoginSet(req micro.Request) {
 		CapturedAt: time.Now().Unix(),
 		Healthy:    true, // fresh login is assumed valid until a check says otherwise
 	}
-	if prev, ok := s.cookies.Get(payload.Platform); ok {
+	if prev, ok := s.cookies.Get(payload.Platform); ok && !payload.SignIn {
 		keepHealth(&sess, prev, login.SessionCookie)
 	}
 	if err := s.cookies.Set(sess); err != nil {

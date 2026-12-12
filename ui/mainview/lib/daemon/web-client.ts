@@ -255,6 +255,7 @@ export class WebDaemonClient implements DaemonClient {
       platform: params.platform,
       account: params.account,
       cookie_header: params.cookieHeader,
+      sign_in: true,
     })
   }
   signOutPlatform = async (platform: string) => {

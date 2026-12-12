@@ -324,6 +324,56 @@ func TestAccountLoginHealth(t *testing.T) {
 	}
 }
 
+// TestAccountLoginSignInClearsExpired covers "Sign in again" on a login the
+// platform turned away. A refresh re-storing the same session keeps it
+// expired. A sign-in starts healthy even when its session cookie has the same
+// value, since on some platforms that cookie names the account, not the session.
+func TestAccountLoginSignInClearsExpired(t *testing.T) {
+	keyring.MockInit()
+	nc, kv := newTestNATSKV(t)
+	store := platformauth.NewStore(platformauth.WithFilePath(filepath.Join(t.TempDir(), "cookies.json")))
+	logger, _ := vllog.NewFileLogger(vlconfig.LoggerConfig{Mode: "off", Level: "error"}, "test")
+	if _, err := Init(nc, vlconfig.AppConfig{}, nil, nil, nil, nil, logger,
+		testSignals(), make(chan streamer.StreamerRef, 1), kv, nil, StreamerFuncs{}, store, nil); err != nil {
+		t.Fatalf("vlapi init: %v", err)
+	}
+
+	set := func(signIn bool) *platformauth.Status {
+		t.Helper()
+		st, err := Request[setLoginRequest, platformauth.Status](nc, "platformlogin.set", setLoginRequest{
+			Platform: "twitch", CookieHeader: "auth-token=abc; login=someviewer", SignIn: signIn,
+		})
+		if err != nil {
+			t.Fatalf("set: %v", err)
+		}
+		return st
+	}
+
+	set(true)
+	// An authenticated check the platform rejected.
+	if err := store.SetHealth("twitch", false, time.Now().Unix()); err != nil {
+		t.Fatalf("set health: %v", err)
+	}
+	if st := set(false); st.Healthy {
+		t.Fatalf("a refresh of the same session cleared the expiry: %+v", st)
+	}
+	if st := set(true); !st.Healthy {
+		t.Fatalf("signing in again left the login expired: %+v", st)
+	}
+
+	entry, err := kv.Get(context.Background(), platformlogin.Key("twitch"))
+	if err != nil {
+		t.Fatalf("kv get: %v", err)
+	}
+	var doc platformauth.Status
+	if err := json.Unmarshal(entry.Value(), &doc); err != nil {
+		t.Fatalf("unmarshal account doc: %v", err)
+	}
+	if !doc.Healthy {
+		t.Fatalf("account KV doc should show the login healthy: %s", entry.Value())
+	}
+}
+
 // TestAccountLoginRejectsUnknownPlatform confirms a platform with no login
 // descriptor can't have cookies stored.
 func TestAccountLoginRejectsUnknownPlatform(t *testing.T) {
