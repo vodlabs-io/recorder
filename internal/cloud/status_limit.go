@@ -661,21 +661,28 @@ func (c *Client) handleFetchResult(ctx context.Context, str streamer.StreamerSta
 // live check confirms it healthy. A still-restricted result leaves health
 // untouched (the usual cause is a stale jar, not a dead login) but asks a
 // running desktop app to refresh the jar. Other outcomes (errors) change
-// nothing.
+// nothing. Only a change of health is logged, so repeated checks stay quiet.
 func (c *Client) applyAuthedResult(ctx context.Context, str streamer.StreamerState) {
 	if c.cookies == nil {
 		return
 	}
 	log := c.logger.With("func", "applyAuthedResult", "platform", str.Platform, "status", str.Status)
-	now := time.Now().Unix()
 	switch str.Status {
-	case streamer.StatusAuthRequired:
-		if err := c.cookies.SetHealth(str.Platform, false, now); err != nil {
-			log.Warn("Failed to mark login expired", "error", err)
-		}
-	case streamer.StatusLive:
-		if err := c.cookies.SetHealth(str.Platform, true, now); err != nil {
-			log.Warn("Failed to mark login healthy", "error", err)
+	case streamer.StatusAuthRequired, streamer.StatusLive:
+		healthy := str.Status == streamer.StatusLive
+		prev, stored := c.cookies.Get(str.Platform)
+		if err := c.cookies.SetHealth(str.Platform, healthy, time.Now().Unix()); err != nil {
+			log.Warn("Failed to set login health", "healthy", healthy, "error", err)
+		} else if stored && prev.Healthy != healthy {
+			var args []any
+			if id := str.StreamerRef.String(); id != "" { // a live-feed read names no streamer
+				args = append(args, "id", id)
+			}
+			if healthy {
+				log.Info("Signed-in check accepted the login again; marked it healthy", args...)
+			} else {
+				log.Info("Signed-in check turned the login away; marked it expired", args...)
+			}
 		}
 	case streamer.StatusRestricted:
 		// The check ran with cookies attached and the room stayed locked. The
