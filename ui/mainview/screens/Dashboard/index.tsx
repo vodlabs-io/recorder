@@ -58,7 +58,7 @@ import { StreamerOptionsDialog } from "@/components/streamer-options-dialog"
 import { appStore } from "@/state/app-state"
 import { DEFAULT_COLUMN_VIS, DEFAULT_PAGE_SIZE } from "@/state/prefs"
 import { useVodCounts, vodCountKey } from "@/state/vods"
-import { getDaemonClient, type StreamerView } from "@/lib/daemon"
+import { getDaemonClient, inBackground, type StreamerView } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
 import AddStreamer from "../AddStreamer"
 import { buildColumns, dashboardFeatures, type DashboardRow } from "./columns"
@@ -190,12 +190,12 @@ function Dashboard() {
 
   function handleDisableAllClicked() {
     setActionsMenuOpen(false)
-    client.disableAllStreamers()
+    inBackground(client.disableAllStreamers())
   }
 
   function handleEnableAllClicked() {
     setActionsMenuOpen(false)
-    client.enableAllStreamers()
+    inBackground(client.enableAllStreamers())
   }
 
   const table = useTable({
@@ -435,7 +435,7 @@ function Dashboard() {
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
                       <AlertDialogAction
                         onClick={() => {
-                          client.removeAllStreamers()
+                          inBackground(client.removeAllStreamers())
                           setConfirmRemoveAllOpen(false)
                         }}
                         className="bg-destructive"

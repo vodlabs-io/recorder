@@ -75,3 +75,4 @@ export type {
   VODMarkResult,
 } from "./client";
 export { getDaemonClient, setDaemonClient } from "./registry";
+export { inBackground } from "./background";

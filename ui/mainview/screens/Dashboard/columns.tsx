@@ -67,6 +67,7 @@ import {
 } from "@/data/supported-platforms"
 import {
   getDaemonClient,
+  inBackground,
   type SetStreamerOptionsParams,
   type StreamerView,
 } from "@/lib/daemon"
@@ -228,7 +229,7 @@ function RemoveStreamerButton({
             ref={confirmRef}
             className="bg-destructive"
             onClick={() => {
-              client.removeStreamer(streamerRef(s))
+              inBackground(client.removeStreamer(streamerRef(s)))
               setOpen(false)
             }}
           >
@@ -412,7 +413,7 @@ export function buildColumns({
             checked={s.monitor}
             disabled={disabled || blocked}
             onCheckedChange={(monitor) =>
-              client.setStreamerOptions(optionsParams(s, { monitor }))
+              inBackground(client.setStreamerOptions(optionsParams(s, { monitor })))
             }
           />
         )
@@ -448,9 +449,11 @@ export function buildColumns({
             checked={s.record}
             disabled={locked}
             onCheckedChange={(record) =>
-              record
-                ? client.enableStreamer(streamerRef(s))
-                : client.disableStreamer(streamerRef(s))
+              inBackground(
+                record
+                  ? client.enableStreamer(streamerRef(s))
+                  : client.disableStreamer(streamerRef(s)),
+              )
             }
           />
         )
@@ -509,7 +512,7 @@ export function buildColumns({
                     table renders, so it can never be reading a staler status
                     than the row the user just clicked. */}
                 <DropdownMenuItem
-                  onClick={() => client.checkStreamer(streamerRef(s))}
+                  onClick={() => inBackground(client.checkStreamer(streamerRef(s)))}
                 >
                   <RefreshCw />
                   <span>Check now</span>
@@ -520,7 +523,7 @@ export function buildColumns({
                     instead, which the daemon supplies for every platform. */}
                 {channelURL && (
                   <DropdownMenuItem
-                    onClick={() => client.openExternal(channelURL)}
+                    onClick={() => inBackground(client.openExternal(channelURL))}
                   >
                     <Eye />
                     <span>Open in browser</span>
