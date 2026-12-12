@@ -41,7 +41,7 @@ own sign-in page opens in a window. Sign in as you normally would; the window
 closes when you're done, and the platform shows as signed in.
 
 The app keeps the login fresh in the background. If a platform signs you out
-anyway, the account shows **Sign in again**.
+anyway, the account shows **Sign in again**; click it and sign in once more.
 
 **Sign out** deletes the stored login and the app's browsing data for that
 platform.

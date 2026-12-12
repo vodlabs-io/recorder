@@ -1,7 +1,13 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { Session } from "electrobun/main";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import { Subjects } from "../../../shared/daemon/subjects";
-import { hostAllowed, refreshPlatformLogin, storageCookieScript } from "./platform-login";
+import {
+  hostAllowed,
+  refreshPlatformLogin,
+  runPlatformLogin,
+  storageCookieScript,
+} from "./platform-login";
 
 // hostAllowed is the capture-side half of the cookie guard: it decides which of
 // a login partition's cookies are stored at all. It matters most where a
@@ -140,5 +146,152 @@ describe("refreshPlatformLogin without a login descriptor", () => {
 
     expect(await refreshPlatformLogin(session, "youtube")).toBe("failed");
     expect(errors).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The sign-in window, faked: a test plays the platform's page by filling the
+// login partition's cookie jar and firing navigations.
+type FakeCookie = { name: string; value: string; domain: string };
+type FakeWindow = { closed: boolean; navigate(url: string): void };
+
+const jars = new Map<string, FakeCookie[]>();
+const windows: FakeWindow[] = [];
+const twitchJar = (): FakeCookie[] => jars.get("persist:twitch") ?? [];
+const twitchCookie = (name: string, value: string): FakeCookie => ({
+  name,
+  value,
+  domain: ".twitch.tv",
+});
+
+Object.assign(Session, {
+  fromPartition: (partition: string) => ({
+    cookies: {
+      get: () => jars.get(partition) ?? [],
+      clear: () => jars.set(partition, []),
+      remove: (_url: string, name: string) =>
+        jars.set(partition, (jars.get(partition) ?? []).filter((c) => c.name !== name)),
+    },
+    clearStorageData: () => {},
+  }),
+});
+
+mock.module("./partitioned-window", () => ({
+  createPartitionedWindow: () => {
+    const handlers = new Map<string, ((e: unknown) => void)[]>();
+    const on = (event: string, handler: (e: unknown) => void) =>
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+    const fire = (event: string, e: unknown) =>
+      (handlers.get(event) ?? []).forEach((handler) => handler(e));
+    const w: FakeWindow = {
+      closed: false,
+      navigate: (url) => fire("did-navigate", { data: { detail: url } }),
+    };
+    windows.push(w);
+    return {
+      win: { on, close: () => (w.closed = true) },
+      view: { on, executeJavascript: () => {}, remove: () => {} },
+    };
+  },
+}));
+mock.module("./login-popups", () => ({ enableLoginPopups: () => {} }));
+
+// signInDaemon answers what a sign-in asks the daemon, and keeps the logins it
+// is asked to store. stored is the login it holds for Twitch, if any.
+function signInDaemon(stored: { healthy: boolean } | null) {
+  const sets: unknown[] = [];
+  const session = {
+    request: async (subject: string, payload?: unknown) => {
+      if (subject === Subjects.platforms) {
+        return [
+          {
+            name: "twitch",
+            login: {
+              url: "https://www.twitch.tv/login",
+              cookie_domains: ["twitch.tv"],
+              session_cookie: "auth-token",
+            },
+          },
+        ];
+      }
+      if (subject === Subjects.platformLoginList) {
+        return stored ? [{ platform: "twitch", captured_at: 1, healthy: stored.healthy }] : [];
+      }
+      if (subject === Subjects.platformLoginSet) {
+        sets.push(payload);
+        return {};
+      }
+      throw new Error(`unexpected request ${subject}`);
+    },
+  } as unknown as DaemonSession;
+  return { session, sets };
+}
+
+// advance moves the fake clock, then lets the promises it woke run.
+async function advance(ms: number): Promise<void> {
+  jest.advanceTimersByTime(ms);
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+}
+
+describe("runPlatformLogin", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jars.clear();
+    windows.length = 0;
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("Sign in again opens a login page when the window holds the turned-away session", async () => {
+    jars.set("persist:twitch", [twitchCookie("auth-token", "old"), twitchCookie("unique_id", "d")]);
+    const { session, sets } = signInDaemon({ healthy: false });
+
+    const done = runPlatformLogin(session, "twitch");
+    await advance(0);
+    expect(twitchJar()).toEqual([]);
+
+    // Nothing is captured until the user signs in.
+    await advance(5000);
+    expect(sets).toEqual([]);
+
+    jars.set("persist:twitch", [twitchCookie("auth-token", "new")]);
+    windows[0].navigate("https://www.twitch.tv/");
+    await advance(3000);
+
+    expect(await done).toBe(true);
+    expect(sets).toEqual([
+      {
+        platform: "twitch",
+        cookies: [expect.objectContaining({ name: "auth-token", value: "new" })],
+        sign_in: true,
+      },
+    ]);
+  });
+
+  test("a page that signs out while the capture settles stores nothing", async () => {
+    jars.set("persist:twitch", [twitchCookie("auth-token", "old")]);
+    const { session, sets } = signInDaemon({ healthy: true });
+
+    const done = runPlatformLogin(session, "twitch");
+    await advance(0);
+    windows[0].navigate("https://www.twitch.tv/");
+    // The platform rejects the session as its page loads, and signs out.
+    jars.set("persist:twitch", []);
+    await advance(3000);
+    expect(sets).toEqual([]);
+    expect(windows[0].closed).toBe(false);
+
+    // The user signs in: the next poll sees it, and the capture settles.
+    jars.set("persist:twitch", [twitchCookie("auth-token", "new")]);
+    await advance(2000);
+    await advance(3000);
+
+    expect(await done).toBe(true);
+    expect(sets).toEqual([
+      expect.objectContaining({
+        cookies: [expect.objectContaining({ name: "auth-token", value: "new" })],
+        sign_in: true,
+      }),
+    ]);
   });
 });

@@ -23,6 +23,7 @@ import (
 type accountSetReq struct {
 	Platform     string `json:"platform"`
 	CookieHeader string `json:"cookie_header"`
+	SignIn       bool   `json:"sign_in"`
 }
 
 type accountRemoveReq struct {
@@ -105,7 +106,7 @@ func (a *App) runLogin(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	status, err := vlapi.Request[accountSetReq, accountStatus](
-		a.nc, "platformlogin.set", accountSetReq{Platform: platform, CookieHeader: header})
+		a.nc, "platformlogin.set", accountSetReq{Platform: platform, CookieHeader: header, SignIn: true})
 	if err != nil {
 		return err
 	}

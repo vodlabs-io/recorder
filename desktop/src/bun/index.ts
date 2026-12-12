@@ -311,6 +311,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
           platform,
           account,
           cookie_header: cookieHeader,
+          sign_in: true,
         });
         return true;
       },
