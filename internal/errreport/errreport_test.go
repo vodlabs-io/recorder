@@ -3,14 +3,17 @@ package errreport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/DeRuina/timberjack"
 	"github.com/getsentry/sentry-go"
 )
 
@@ -212,10 +215,13 @@ func TestLogTails(t *testing.T) {
 	dir := t.TempDir()
 	long := strings.Repeat("old line\n", maxLogTailBytes/9+10) + "level=ERROR path=/Users/jane/x\n"
 	files := map[string]string{
-		"daemon.log":                         long,
-		"daemon-2026-10-30T07-55-32.123.log": "rotated",
-		"desktop.prev.log":                   "prev",
-		"notes.txt":                          "not a log",
+		"daemon.log": long,
+		"daemon-2026-10-30T07-55-32.123-size.log":   "rotated",
+		"daemon-2026-10-30T07-55-32.123-size_1.log": "rotated",
+		"cloud-2026-11-21T05-41-25.750-time.log":    "rotated",
+		"cloud-2026-11-21T05-41-25.750-size.log.gz": "rotated",
+		"desktop.prev.log":                          "prev",
+		"notes.txt":                                 "not a log",
 	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
@@ -229,6 +235,79 @@ func TestLogTails(t *testing.T) {
 	d := string(got[0].Data)
 	if len(d) > maxLogTailBytes || !strings.HasPrefix(d, "old line\n") || !strings.HasSuffix(d, "path=~/x\n") {
 		t.Errorf("tail starts %q, ends %q, %d bytes", d[:20], d[len(d)-20:], len(d))
+	}
+}
+
+// The rotator's own backups must be skipped, whatever it names them.
+func TestLogTailsSkipsRotatorBackups(t *testing.T) {
+	dir := t.TempDir()
+	l := &timberjack.Logger{Filename: filepath.Join(dir, "daemon.log"), MaxBackups: 20, LocalTime: true}
+	for _, reason := range []string{"", "", "manual check"} {
+		if _, err := l.Write([]byte("line\n")); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.RotateWithReason(reason); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := l.Write([]byte("current\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 4 {
+		t.Fatalf("rotator left %d files, want 4", len(entries))
+	}
+	got := LogTails(dir)
+	if len(got) != 1 || got[0].Name != "daemon.log" || string(got[0].Data) != "current\n" {
+		t.Fatalf("attachments = %v", names(got))
+	}
+}
+
+// Backups that sort first and would fill the budget must not crowd out the
+// current logs, and every current log gets a tail even when they alone exceed
+// the budget.
+func TestLogTailsBudget(t *testing.T) {
+	dir := t.TempDir()
+	big := strings.Repeat("log line\n", maxLogTailBytes*3/2/9)
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 10 {
+		write(fmt.Sprintf("cloud-2026-11-%02dT05-41-25.750-size.log", i+1), big)
+	}
+	current := []string{
+		"cloud.log", "crash.log", "daemon.log", "desktop.log", "desktop.prev.log",
+		"processing.log", "scraper.log", "session.log", "vlrecd-stderr.log", "vlrecd-stderr.prev.log",
+	}
+	for _, name := range current {
+		write(name, big)
+	}
+	write("crash.log", "panic: boom\n")
+
+	got := LogTails(dir)
+	if n := names(got); !slices.Equal(n, current) {
+		t.Fatalf("attachments = %v, want %v", n, current)
+	}
+	total := 0
+	for _, a := range got {
+		total += len(a.Data)
+		if len(a.Data) > maxLogTailBytes {
+			t.Errorf("%s: %d bytes, over the per-file limit", a.Name, len(a.Data))
+		}
+	}
+	if total > maxLogBytes {
+		t.Errorf("attached %d bytes, over the %d budget", total, maxLogBytes)
+	}
+	if string(got[1].Data) != "panic: boom\n" {
+		t.Errorf("crash.log = %q", got[1].Data)
 	}
 }
 
