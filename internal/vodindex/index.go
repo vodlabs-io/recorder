@@ -39,6 +39,7 @@ const snapshotVersion = 5
 type indexSnapshot struct {
 	Version int    `json:"version"`
 	Result  Result `json:"result"`
+	Away    []VOD  `json:"away,omitempty"`
 }
 
 // Index caches scans of the VOD Archive's roots. A scan can walk slow network drives and
@@ -82,6 +83,10 @@ type Index struct {
 	// forceScan marks the pending walk as explicitly asked for, so the busy
 	// gate does not postpone it. Consumed when that walk starts.
 	forceScan bool
+	// away holds, by folder, the last listing of roots the latest walk could
+	// not reach, so a root that comes back costs one stat per session rather
+	// than a read of every folder on it.
+	away map[string]VOD
 
 	snapshotPath string
 	savePending  bool
@@ -164,6 +169,7 @@ func (ix *Index) SetSnapshotPath(path string) error {
 	res := snap.Result
 	res.Scanning = false
 	ix.cached = &res
+	ix.away = byDir(snap.Away)
 	ix.rev = res.Rev
 	ix.fp = fingerprint(&res)
 	// cachedAt stays zero: the snapshot serves immediately but counts as
@@ -227,8 +233,10 @@ func (ix *Index) runScan() {
 	}
 	roots := ix.roots()
 	started := time.Now()
-	res := ScanReusing(ctx, roots, active, ix.reusableSessions())
+	prev := ix.reusableSessions()
+	res := ScanReusing(ctx, roots, active, prev)
 	cancel()
+	away := sessionsIn(prev, res.UnavailableRoots)
 	took := time.Since(started)
 	fp := fingerprint(&res)
 
@@ -244,6 +252,7 @@ func (ix *Index) runScan() {
 	}
 
 	ix.mu.Lock()
+	ix.away = away
 	if fp != ix.fp {
 		ix.bumpRevLocked()
 		res.Rev = ix.rev
@@ -289,8 +298,44 @@ func (ix *Index) reusableSessions() map[string]VOD {
 	if ix.cached == nil {
 		return nil
 	}
-	m := make(map[string]VOD, len(ix.cached.Sessions))
+	m := make(map[string]VOD, len(ix.cached.Sessions)+len(ix.away))
+	for dir, sess := range ix.away {
+		m[dir] = sess
+	}
 	for _, sess := range ix.cached.Sessions {
+		m[sess.Dir] = sess
+	}
+	return m
+}
+
+// sessionsIn returns the sessions of byDir that live in one of roots, or nil.
+func sessionsIn(byDir map[string]VOD, roots []string) map[string]VOD {
+	if len(roots) == 0 {
+		return nil
+	}
+	in := make(map[string]bool, len(roots))
+	for _, r := range roots {
+		in[r] = true
+	}
+	var out map[string]VOD
+	for dir, sess := range byDir {
+		if in[sess.Root] {
+			if out == nil {
+				out = make(map[string]VOD)
+			}
+			out[dir] = sess
+		}
+	}
+	return out
+}
+
+// byDir indexes sessions by folder, or returns nil for none.
+func byDir(sessions []VOD) map[string]VOD {
+	if len(sessions) == 0 {
+		return nil
+	}
+	m := make(map[string]VOD, len(sessions))
+	for _, sess := range sessions {
 		m[sess.Dir] = sess
 	}
 	return m
@@ -585,6 +630,9 @@ func (ix *Index) saveSnapshot() {
 		res := *ix.cached
 		res.Scanning = false
 		snap = &indexSnapshot{Version: snapshotVersion, Result: res}
+		for _, sess := range ix.away {
+			snap.Away = append(snap.Away, sess)
+		}
 	}
 	ix.mu.Unlock()
 	if snap == nil {

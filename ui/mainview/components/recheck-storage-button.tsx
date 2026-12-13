@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { appStore } from "@/state/app-state"
 import { recheckStorage, storageRecheckStore } from "@/state/storage-recheck"
+import type { StorageRoot } from "@/lib/daemon"
 import { cn } from "@/lib/utils"
 
 // How long the outcome of a check stays beside the button.
@@ -19,7 +20,8 @@ export function RecheckStorageButton({
 }: {
   // The folders this button is offered for. Omitted, any unavailable root counts.
   paths?: string[]
-  onChecked?: () => void
+  // Called after a check with the roots among paths that are still unavailable.
+  onChecked?: (still: StorageRoot[]) => void
   className?: string
 }) {
   const connected = appStore((s) => s.connection.state === "connected")
@@ -36,10 +38,10 @@ export function RecheckStorageButton({
     setOutcome(null)
     try {
       const roots = await recheckStorage()
-      onChecked?.()
       const still = roots.filter(
         (r) => r.state === "unknown" && (!paths || r.paths.some((p) => paths.includes(p))),
       )
+      onChecked?.(still)
       if (still.length > 0) {
         setOutcome({
           text: "Still unavailable",
