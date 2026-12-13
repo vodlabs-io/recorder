@@ -66,7 +66,8 @@ account: the recorder can follow streamers there only while you are signed in.
 
 On Bigo, the recorder sees when a streamer goes live without an account, but
 Bigo shows the stream itself only to signed-in viewers. To record Bigo streams,
-[sign in](platform-sign-in.md) to Bigo.
+[sign in](platform-sign-in.md) to Bigo with a spare account, not the one you
+watch with. The app asks you to confirm this before it opens Bigo's sign-in page.
 
 Bigo's website stops showing any stream to an account that has looked up too
 many rooms, so the recorder looks a room up with your account only when a

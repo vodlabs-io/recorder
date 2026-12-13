@@ -15,6 +15,16 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { ConnectionBanner } from "@/components/connection-banner"
@@ -22,6 +32,7 @@ import { PasteCookiesDialog } from "@/components/paste-cookies-dialog"
 import { appStore } from "@/state/app-state"
 import { getDaemonClient, type PlatformLoginView } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
+import { signInWarning } from "@/data/sign-in-warnings"
 
 type Row = {
   platform: string
@@ -137,6 +148,8 @@ export function Accounts() {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pastePlatform, setPastePlatform] = useState<string | null>(null)
+  const [warnPlatform, setWarnPlatform] = useState<string | null>(null)
+  const warning = warnPlatform ? signInWarning(warnPlatform) : null
 
   const client = getDaemonClient()
   const canWebviewLogin = client.capabilities.webviewLogin
@@ -175,8 +188,11 @@ export function Accounts() {
     }
   }
 
-  const signIn = (platform: string) =>
+  const openSignIn = (platform: string) =>
     run(platform, () => client.platformLogin(platform))
+  // A platform with a sign-in warning shows it first; Continue opens sign-in.
+  const signIn = (platform: string) =>
+    signInWarning(platform) ? setWarnPlatform(platform) : openSignIn(platform)
   const signOut = (platform: string) =>
     run(platform, () => client.signOutPlatform(platform))
 
@@ -322,6 +338,32 @@ export function Accounts() {
           </CardContent>
         </Card>
       </div>
+
+      <AlertDialog
+        open={warning !== null}
+        onOpenChange={(open) => {
+          if (!open) setWarnPlatform(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{warning?.title}</AlertDialogTitle>
+            <AlertDialogDescription>{warning?.body}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const platform = warnPlatform
+                setWarnPlatform(null)
+                if (platform) void openSignIn(platform)
+              }}
+            >
+              Continue
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <PasteCookiesDialog
         platform={pastePlatform}

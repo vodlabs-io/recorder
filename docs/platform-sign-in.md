@@ -40,6 +40,10 @@ Open **Accounts** and click **Sign in** next to the platform. The platform's
 own sign-in page opens in a window. Sign in as you normally would; the window
 closes when you're done, and the platform shows as signed in.
 
+Bigo shows a warning first: its website can stop showing an account any rooms
+after it has looked many up, so sign in with a spare Bigo account, not the one
+you watch with. `vod login bigo` prints the same warning.
+
 The app keeps the login fresh in the background. If a platform signs you out
 anyway, the account shows **Sign in again**; click it and sign in once more.
 

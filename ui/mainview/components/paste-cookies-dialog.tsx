@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { getDaemonClient } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
+import { signInWarning } from "@/data/sign-in-warnings"
 
 // PasteCookiesDialog is the "advanced" login path: the user pastes a raw Cookie
 // header copied from their browser's dev tools. It's the only login method
@@ -60,6 +61,7 @@ export function PasteCookiesDialog({
   }
 
   const name = platform ? platformDisplayName(platform) : ""
+  const warning = platform ? signInWarning(platform) : null
   // Over plain HTTP from another machine, the pasted login crosses the
   // network unencrypted. localhost counts as secure, so this shows only there.
   const insecure = typeof window !== "undefined" && !window.isSecureContext
@@ -75,6 +77,12 @@ export function PasteCookiesDialog({
             Cookie). It stays on this device and is never uploaded.
           </DialogDescription>
         </DialogHeader>
+
+        {warning && (
+          <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+            <span className="font-medium">{warning.title}.</span> {warning.body}
+          </p>
+        )}
 
         {insecure && (
           <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">

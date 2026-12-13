@@ -93,6 +93,9 @@ func (a *App) runLogin(ctx context.Context, cmd *cli.Command) error {
 	if err := a.checkLoginPlatform(platform); err != nil {
 		return err
 	}
+	if w := signInWarnings[platform]; w != "" {
+		fmt.Fprintln(os.Stderr, w)
+	}
 	var (
 		header string
 		err    error
@@ -114,6 +117,15 @@ func (a *App) runLogin(ctx context.Context, cmd *cli.Command) error {
 	fmt.Printf("Signed in to %s — %d cookies stored on this device only (never uploaded).\n",
 		status.Platform, status.CookieCount)
 	return nil
+}
+
+// signInWarnings is printed before signing in to a platform that may stop
+// showing the account anything once the recorder has used it.
+var signInWarnings = map[string]string{
+	"bigo": "Use a spare Bigo account, not the one you watch with: Bigo's website can stop " +
+		"showing an account any rooms after it has looked many up, and signing in again " +
+		"won't undo that. The recorder makes at most 24 lookups a day with your login, " +
+		"but that may not prevent it.",
 }
 
 func promptCookieHeader(platform string) (string, error) {
