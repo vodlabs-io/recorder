@@ -56,6 +56,9 @@ func (j *job) processGroupJob(ctx context.Context, logger *slog.Logger, s *Servi
 			logger.Info("Group already produced and queued for move", "output", j.groupOutput)
 			return nil
 		}
+		if err := folderGone(j.vod.BaseOutDir); err != nil {
+			return err
+		}
 		return fmt.Errorf("group %s: inputs missing and no output present", j.groupOutput)
 	}
 

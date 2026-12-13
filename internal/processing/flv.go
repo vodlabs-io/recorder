@@ -18,6 +18,9 @@ func (j *job) processFLVConvert(ctx context.Context, logger *slog.Logger) error 
 	if j.inputPath == "" {
 		return fmt.Errorf("missing input path for convert job")
 	}
+	if err := folderGone(j.vod.BaseOutDir); err != nil {
+		return err
+	}
 
 	outputPath := j.inputPath
 	if before, ok := strings.CutSuffix(outputPath, ".ts"); ok {
