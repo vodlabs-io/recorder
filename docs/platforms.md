@@ -71,7 +71,7 @@ Bigo shows the stream itself only to signed-in viewers. To record Bigo streams,
 Bigo's website stops showing any stream to an account that has looked up too
 many rooms, so the recorder looks a room up with your account only when a
 recording needs it: once to start each broadcast, and again when the recording
-needs a fresh stream. It makes at most 48 such lookups a day. When they are used
+needs a fresh stream. It makes at most 24 such lookups a day. When they are used
 up, broadcasts that start later that day wait until lookups free up again.
 
 If Bigo's website stops showing your account rooms anyway, the Accounts page
