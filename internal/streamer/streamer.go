@@ -18,8 +18,10 @@ type StreamerState struct {
 	// and everything that identifies, keys or names a file uses the username.
 	// Empty means there is nothing better to show than the username.
 	DisplayName string     `json:"display_name,omitempty"`
-	Status      LiveStatus `json:"status"`                // Current state of the streamer
-	PrevStatus  LiveStatus `json:"prev_status,omitempty"` // Previous status, for detecting changes
+	Status      LiveStatus `json:"status"` // Current state of the streamer
+	// AuthReason says why the cloud answered auth_required; see AuthReason.
+	AuthReason AuthReason `json:"auth_reason,omitempty"`
+	PrevStatus LiveStatus `json:"prev_status,omitempty"` // Previous status, for detecting changes
 	// Streams are the variants to record, worst to best. Where the cloud also
 	// sends the full ladder (full_streams), that is what Streams holds; see
 	// FullLadder.

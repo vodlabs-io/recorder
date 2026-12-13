@@ -657,8 +657,9 @@ func (c *Client) handleFetchResult(ctx context.Context, str streamer.StreamerSta
 
 // applyAuthedResult updates a stored login's health from the outcome of an
 // authenticated re-check and republishes its account status doc. A rejected
-// login (StatusAuthRequired) flips it to expired ("sign in again"); a successful
-// live check confirms it healthy. A still-restricted result leaves health
+// login (StatusAuthRequired) flips it to expired ("sign in again"), or to
+// refused ("use a different account") when the platform turned the account
+// itself away; a successful live check confirms it healthy. A still-restricted result leaves health
 // untouched (the usual cause is a stale jar, not a dead login) but asks a
 // running desktop app to refresh the jar. Other outcomes (errors) change
 // nothing. Only a change of health is logged, so repeated checks stay quiet.
@@ -670,17 +671,27 @@ func (c *Client) applyAuthedResult(ctx context.Context, str streamer.StreamerSta
 	switch str.Status {
 	case streamer.StatusAuthRequired, streamer.StatusLive:
 		healthy := str.Status == streamer.StatusLive
+		refused := !healthy && str.AuthReason == streamer.AuthReasonAccountRefused
 		prev, stored := c.cookies.Get(str.Platform)
-		if err := c.cookies.SetHealth(str.Platform, healthy, time.Now().Unix()); err != nil {
-			log.Warn("Failed to set login health", "healthy", healthy, "error", err)
-		} else if stored && prev.Healthy != healthy {
+		var err error
+		if refused {
+			err = c.cookies.SetRefused(str.Platform, time.Now().Unix())
+		} else {
+			err = c.cookies.SetHealth(str.Platform, healthy, time.Now().Unix())
+		}
+		if err != nil {
+			log.Warn("Failed to set login health", "healthy", healthy, "refused", refused, "error", err)
+		} else if stored && (prev.Healthy != healthy || prev.Refused != refused) {
 			var args []any
 			if id := str.StreamerRef.String(); id != "" { // a live-feed read names no streamer
 				args = append(args, "id", id)
 			}
-			if healthy {
+			switch {
+			case healthy:
 				log.Info("Signed-in check accepted the login again; marked it healthy", args...)
-			} else {
+			case refused:
+				log.Info("Signed-in check found the platform refusing this account; marked it refused", args...)
+			default:
 				log.Info("Signed-in check turned the login away; marked it expired", args...)
 			}
 		}

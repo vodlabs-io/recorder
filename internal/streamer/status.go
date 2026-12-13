@@ -2,6 +2,14 @@ package streamer
 
 type LiveStatus string
 
+// AuthReason qualifies StatusAuthRequired. Empty means the login lapsed, and
+// signing in again restores it.
+type AuthReason string
+
+// AuthReasonAccountRefused means the platform turns the signed-in account
+// itself away, so only a different account can clear the wall.
+const AuthReasonAccountRefused AuthReason = "account_refused"
+
 const (
 	StatusUnknown LiveStatus = "unknown"
 	// StatusInvalid means the streamer was never verified as valid: its first

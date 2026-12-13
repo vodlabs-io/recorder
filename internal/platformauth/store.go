@@ -94,6 +94,9 @@ type Session struct {
 	// the last authenticated check. Both are non-secret (surfaced in Status).
 	Healthy       bool  `json:"healthy"`
 	LastCheckedAt int64 `json:"last_checked_at,omitempty"`
+	// Refused is set, with Healthy false, when the platform turns this account
+	// itself away: signing in again with the same account cannot help.
+	Refused bool `json:"refused,omitempty"`
 }
 
 // Header returns the value for an outbound "Cookie" request header: the full jar
@@ -154,6 +157,9 @@ type Status struct {
 	// the signature is derived from, so the login would show Active yet
 	// authenticate nothing. Always true for platforms with no scheme.
 	CanAuthenticate bool `json:"can_authenticate"`
+	// Refused reports that the platform turns this account itself away, so
+	// only a different account helps. Healthy is false with it.
+	Refused bool `json:"refused,omitempty"`
 }
 
 func (s Session) Status() Status {
@@ -178,6 +184,7 @@ func (s Session) Status() Status {
 		Healthy:         healthy,
 		LastCheckedAt:   s.LastCheckedAt,
 		CanAuthenticate: canAuth,
+		Refused:         s.Refused && !healthy,
 	}
 }
 
@@ -303,8 +310,19 @@ func (s *Store) Has(platform string) bool {
 
 // SetHealth records the outcome of an authenticated check for a platform: a
 // still-valid login (healthy=true) or one the platform rejected (healthy=false),
-// stamped with checkedAt (unix seconds). No-ops if the platform isn't stored.
+// stamped with checkedAt (unix seconds). It clears Refused. No-ops if the
+// platform isn't stored.
 func (s *Store) SetHealth(platform string, healthy bool, checkedAt int64) error {
+	return s.setVerdict(platform, healthy, false, checkedAt)
+}
+
+// SetRefused records that the platform turns the stored account itself away:
+// unhealthy, and Refused. No-ops if the platform isn't stored.
+func (s *Store) SetRefused(platform string, checkedAt int64) error {
+	return s.setVerdict(platform, false, true, checkedAt)
+}
+
+func (s *Store) setVerdict(platform string, healthy, refused bool, checkedAt int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sessions, err := s.load()
@@ -316,6 +334,7 @@ func (s *Store) SetHealth(platform string, healthy bool, checkedAt int64) error 
 		return nil
 	}
 	sess.Healthy = healthy
+	sess.Refused = refused
 	sess.LastCheckedAt = checkedAt
 	sessions[platform] = sess
 	return s.save(sessions)
