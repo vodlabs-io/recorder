@@ -246,6 +246,9 @@ export type PlatformLoginView = {
   cookieCount: number;
   healthy: boolean;
   lastCheckedAt: number; // unix seconds, 0 = never checked
+  // The platform turns this account itself away: signing in again with it
+  // won't help, only a different account. healthy is false with it.
+  refused: boolean;
 };
 
 export type StreamersSnapshot = {

@@ -326,7 +326,7 @@ func TestAccountLoginHealth(t *testing.T) {
 
 // TestAccountLoginSignInClearsExpired covers "Sign in again" on a login the
 // platform turned away. A refresh re-storing the same session keeps it
-// expired. A sign-in starts healthy even when its session cookie has the same
+// expired, or refused. A sign-in starts healthy even when its session cookie has the same
 // value, since on some platforms that cookie names the account, not the session.
 func TestAccountLoginSignInClearsExpired(t *testing.T) {
 	keyring.MockInit()
@@ -359,6 +359,18 @@ func TestAccountLoginSignInClearsExpired(t *testing.T) {
 	}
 	if st := set(true); !st.Healthy {
 		t.Fatalf("signing in again left the login expired: %+v", st)
+	}
+
+	// A platform that refused the account: a refresh keeps the refusal, and a
+	// sign-in (another account) starts healthy.
+	if err := store.SetRefused("twitch", time.Now().Unix()); err != nil {
+		t.Fatalf("set refused: %v", err)
+	}
+	if st := set(false); !st.Refused || st.Healthy {
+		t.Fatalf("a refresh of the same session cleared the refusal: %+v", st)
+	}
+	if st := set(true); st.Refused || !st.Healthy {
+		t.Fatalf("signing in left the login refused: %+v", st)
 	}
 
 	entry, err := kv.Get(context.Background(), platformlogin.Key("twitch"))

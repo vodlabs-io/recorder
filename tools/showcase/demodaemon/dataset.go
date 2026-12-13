@@ -100,6 +100,8 @@ type loginSpec struct {
 	Expires string `toml:"expires"`
 	// Expired shows the login as expired.
 	Expired bool `toml:"expired"`
+	// Refused shows the platform refusing the account.
+	Refused bool `toml:"refused"`
 }
 
 // Dataset is a dataset resolved against one instant.
@@ -122,6 +124,7 @@ type Login struct {
 	Account  string
 	Expires  time.Time // zero: unknown
 	Healthy  bool
+	Refused  bool
 }
 
 type Root struct {
@@ -247,7 +250,7 @@ func (f *datasetFile) resolve(dir string, now time.Time) (*Dataset, error) {
 		if err != nil {
 			return nil, fmt.Errorf("login %s: %w", platform, err)
 		}
-		login := Login{Platform: platform, Account: l.Account, Healthy: !l.Expired}
+		login := Login{Platform: platform, Account: l.Account, Healthy: !l.Expired && !l.Refused, Refused: l.Refused}
 		if in > 0 {
 			login.Expires = now.Add(in)
 		}

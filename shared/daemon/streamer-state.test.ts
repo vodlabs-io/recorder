@@ -23,6 +23,24 @@ const aliceStats = JSON.stringify({
 });
 
 describe("StreamerState.snapshot", () => {
+  test("reads a login the platform refuses apart from an expired one", () => {
+    const s = new StreamerState();
+    s.applyKvEntry(
+      "platformlogin.bigo.state",
+      "PUT",
+      JSON.stringify({ platform: "bigo", healthy: false, refused: true, captured_at: 1 }),
+    );
+    // A daemon that predates refusals sends no field: an expired login.
+    s.applyKvEntry(
+      "platformlogin.twitch.state",
+      "PUT",
+      JSON.stringify({ platform: "twitch", healthy: false, captured_at: 1 }),
+    );
+    const byPlatform = new Map(s.snapshot().accounts.map((a) => [a.platform, a]));
+    expect(byPlatform.get("bigo")).toMatchObject({ healthy: false, refused: true });
+    expect(byPlatform.get("twitch")).toMatchObject({ healthy: false, refused: false });
+  });
+
   test("maps docs to views and attaches stats via active_session_id", () => {
     const s = new StreamerState();
     s.applyKvEntry("streamer.tiktok.alice.state", "PUT", aliceDoc);

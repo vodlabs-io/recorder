@@ -39,6 +39,7 @@ type accountStatus struct {
 	Healthy     bool   `json:"healthy"`
 	ExpiresHint int64  `json:"expires_hint"`
 	CanAuth     bool   `json:"can_authenticate"`
+	Refused     bool   `json:"refused"`
 }
 
 func (a *App) loginCommand() *cli.Command {
@@ -225,7 +226,10 @@ func (a *App) runLoginList(ctx context.Context, cmd *cli.Command) error {
 			account = "-"
 		}
 		health := "active"
-		if !s.Healthy {
+		switch {
+		case s.Refused:
+			health = "refused — sign in with a different account"
+		case !s.Healthy:
 			health = "expired — sign in again"
 		}
 		// A jar that cannot satisfy the platform's signing scheme is stored and

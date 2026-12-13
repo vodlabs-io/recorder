@@ -43,6 +43,10 @@ closes when you're done, and the platform shows as signed in.
 The app keeps the login fresh in the background. If a platform signs you out
 anyway, the account shows **Sign in again**; click it and sign in once more.
 
+If the platform stops showing your account any streams, the account shows
+**Account refused** instead. Signing in again with the same account won't
+change that: click **Use another account** and sign in with a different one.
+
 **Sign out** deletes the stored login and the app's browsing data for that
 platform.
 

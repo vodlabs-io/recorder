@@ -32,6 +32,7 @@ type AccountDoc = {
   cookie_count?: number;
   healthy?: boolean;
   last_checked_at?: number;
+  refused?: boolean;
 };
 
 // StreamerDoc mirrors vlstate.StreamerDoc: the daemon's consolidated
@@ -309,6 +310,7 @@ function parseAccount(val: string): PlatformLoginView | undefined {
       cookieCount: raw.cookie_count ?? 0,
       healthy: raw.healthy ?? false,
       lastCheckedAt: raw.last_checked_at ?? 0,
+      refused: raw.refused ?? false,
     };
   } catch {
     return undefined;

@@ -74,6 +74,11 @@ recording needs it: once to start each broadcast, and again when the recording
 needs a fresh stream. It makes at most 48 such lookups a day. When they are used
 up, broadcasts that start later that day wait until lookups free up again.
 
+If Bigo's website stops showing your account rooms anyway, the Accounts page
+shows **Account refused**, and the recorder makes no more lookups with it.
+Signing in again with the same account doesn't help: sign in with a different
+Bigo account. Bigo's app may still work for the refused account.
+
 On RPLAY, some streams can only be recorded by the desktop app: for those, the
 app opens RPLAY's own page in a small window for a few seconds, so the site's
 browser check passes, and asks for the stream from there. Without the desktop

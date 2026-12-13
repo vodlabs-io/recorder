@@ -554,6 +554,7 @@ func (d *demo) publishLogins(ctx context.Context) {
 			CookieCount:     14,
 			Healthy:         l.Healthy,
 			CanAuthenticate: true,
+			Refused:         l.Refused,
 		}
 		if !l.Expires.IsZero() {
 			st.ExpiresHint = l.Expires.Unix()

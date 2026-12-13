@@ -50,8 +50,8 @@ function recording(speed: number): StreamerView {
   });
 }
 
-function login(platform: string, healthy: boolean): PlatformLoginView {
-  return { platform, expiresHint: 0, capturedAt: 0, cookieCount: 1, healthy, lastCheckedAt: 0 };
+function login(platform: string, healthy: boolean, refused = false): PlatformLoginView {
+  return { platform, expiresHint: 0, capturedAt: 0, cookieCount: 1, healthy, lastCheckedAt: 0, refused };
 }
 
 function root(state: StorageRoot["state"], path: string): StorageRoot {
@@ -217,6 +217,16 @@ describe("attention", () => {
     };
     expect(labels(over)).toContain("⚠ 1 login expired: Twitch");
     expect(routeOf("login expired", over)).toBe("#/accounts");
+  });
+
+  test("names logins the platform refuses apart from expired ones", () => {
+    const over = {
+      snapshot: snapshot({ accounts: [login("bigo", false, true), login("twitch", false)] }),
+      platformNames: new Map([["bigo", "Bigo"], ["twitch", "Twitch"]]),
+    };
+    expect(labels(over)).toContain("⚠ 1 login needs a different account: Bigo");
+    expect(labels(over)).toContain("⚠ 1 login expired: Twitch");
+    expect(routeOf("different account", over)).toBe("#/accounts");
   });
 
   test("caps the names of expired logins", () => {

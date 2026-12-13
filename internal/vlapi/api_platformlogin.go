@@ -139,7 +139,7 @@ func keepHealth(sess *platformauth.Session, prev platformauth.Session, sessionCo
 	if sessionCookie == "" || cookieValue(prev.Cookies, sessionCookie) != cookieValue(sess.Cookies, sessionCookie) {
 		return
 	}
-	sess.Healthy, sess.LastCheckedAt = prev.Healthy, prev.LastCheckedAt
+	sess.Healthy, sess.Refused, sess.LastCheckedAt = prev.Healthy, prev.Refused, prev.LastCheckedAt
 }
 
 // hasCookie reports whether the jar contains a non-empty cookie by name.

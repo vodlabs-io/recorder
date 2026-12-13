@@ -121,7 +121,8 @@ function accountsEqual(a: PlatformLoginView[], b: PlatformLoginView[]): boolean 
       x.capturedAt === y.capturedAt &&
       x.cookieCount === y.cookieCount &&
       x.healthy === y.healthy &&
-      x.lastCheckedAt === y.lastCheckedAt
+      x.lastCheckedAt === y.lastCheckedAt &&
+      x.refused === y.refused
     )
   })
 }

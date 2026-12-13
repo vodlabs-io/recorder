@@ -1,4 +1,4 @@
-import { expiredLogins } from "../../../shared/daemon/logins";
+import { expiredLogins, refusedLogins } from "../../../shared/daemon/logins";
 import { countPendingWork } from "../../../shared/daemon/pending-work";
 import type {
   ConnectionInfo,
@@ -169,6 +169,16 @@ function attentionRows({
     const more = names.length - MAX_NAMED_LOGINS;
     add(
       `${plural(names.length, "login")} expired: ${shown}${more > 0 ? ` +${more} more` : ""}`,
+      ACCOUNTS,
+    );
+  }
+  const refused = refusedLogins(accounts);
+  if (refused.length > 0) {
+    const names = refused.map((a) => platformNames.get(a.platform) ?? a.platform);
+    const shown = names.slice(0, MAX_NAMED_LOGINS).join(", ");
+    const more = names.length - MAX_NAMED_LOGINS;
+    add(
+      `${plural(names.length, "login needs", "logins need")} a different account: ${shown}${more > 0 ? ` +${more} more` : ""}`,
       ACCOUNTS,
     );
   }

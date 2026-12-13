@@ -32,15 +32,16 @@ type Row = {
 type SortCol = "platform" | "status" | "expires"
 type SortState = { col: SortCol; dir: "asc" | "desc" }
 
-// statusRank orders rows so the ones needing attention (expired) surface first
-// on an ascending status sort: expired < signed-out < active.
+// statusRank orders rows so the ones needing attention (expired or refused)
+// surface first on an ascending status sort: needs attention < signed-out <
+// active.
 function statusRank(a: PlatformLoginView | null): number {
   if (!a) return 1
   return a.healthy ? 2 : 0
 }
 
 function formatExpiry(a: PlatformLoginView | null): string {
-  if (!a) return "—"
+  if (!a || a.refused) return "—"
   if (!a.healthy) return "Expired"
   // No expiry date: the login lasts until the platform signs it out.
   if (!a.expiresHint) return "No set date"
@@ -96,17 +97,33 @@ function SortHeader({
   )
 }
 
-function StatusCell({ account }: { account: PlatformLoginView | null }) {
+function StatusCell({
+  account,
+  displayName,
+}: {
+  account: PlatformLoginView | null
+  displayName: string
+}) {
   const { color, label } = !account
     ? { color: "bg-slate-500", label: "Not signed in" }
     : account.healthy
       ? { color: "bg-green-500", label: "Active" }
-      : { color: "bg-yellow-500", label: "Expired" }
+      : account.refused
+        ? { color: "bg-yellow-500", label: "Account refused" }
+        : { color: "bg-yellow-500", label: "Expired" }
   return (
-    <span className="flex items-center gap-2">
-      <span className={cn("inline-flex h-2.5 w-2.5 rounded-full", color)} />
-      <span className="text-sm">{label}</span>
-    </span>
+    <div className="flex flex-col gap-1">
+      <span className="flex items-center gap-2">
+        <span className={cn("inline-flex h-2.5 w-2.5 rounded-full", color)} />
+        <span className="text-sm">{label}</span>
+      </span>
+      {account?.refused && (
+        <p className="max-w-xs text-xs whitespace-normal text-muted-foreground">
+          {displayName} isn't showing this account any rooms on its website.
+          Sign in with a different {displayName} account.
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -235,7 +252,7 @@ export function Accounts() {
                           {row.account?.account || (signedIn ? "signed in" : "—")}
                         </TableCell>
                         <TableCell>
-                          <StatusCell account={row.account} />
+                          <StatusCell account={row.account} displayName={row.displayName} />
                         </TableCell>
                         <TableCell
                           className="text-sm tabular-nums"
@@ -277,7 +294,11 @@ export function Accounts() {
                                     disabled={rowBusy || !connected}
                                     onClick={() => signIn(row.platform)}
                                   >
-                                    {rowBusy ? "Opening…" : "Sign in again"}
+                                    {rowBusy
+                                      ? "Opening…"
+                                      : row.account.refused
+                                        ? "Use another account"
+                                        : "Sign in again"}
                                   </Button>
                                 )}
                                 <Button
