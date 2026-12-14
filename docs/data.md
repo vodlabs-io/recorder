@@ -200,6 +200,12 @@ disconnected network share, its VODs stop being listed as soon as your
 recorder notices, usually within a minute. They are listed again when the
 folder is back.
 
+Your VODs are listed only while your recorder is running and can upload
+them. Closing the app's window keeps it running in the system tray, so they
+stay listed. Quitting the app takes them off vod.garden at once; your
+computer sleeping or losing its connection does within a few minutes. They
+are listed again when your recorder is back.
+
 For each VOD it shares, your recorder sends:
 
 - the streamer (platform, username and display name), the stream's title and
