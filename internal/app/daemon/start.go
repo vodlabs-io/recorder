@@ -190,6 +190,10 @@ func (a *App) start(ctx context.Context) (err error) {
 		return fmt.Errorf("failed to initialize cloud client: %w", err)
 	}
 
+	// After the cloud client, which a finished Recording's callback reads, and
+	// before the sessions, whose resumed Recordings it must drain.
+	a.procSvc.Start()
+
 	a.sessionReg, err = session.Init(
 		ctx,
 		a.appCfg.Session,

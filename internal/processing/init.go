@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/vodlabs-io/recorder/internal/diskspace"
 	"github.com/vodlabs-io/recorder/internal/recording"
@@ -57,6 +58,10 @@ type Service struct {
 	curMoveMu     sync.Mutex
 	curMoveID     int64
 	curMoveCancel context.CancelFunc
+
+	processCtx context.Context
+	startOnce  sync.Once
+	started    atomic.Bool
 }
 
 func Init(
@@ -104,28 +109,36 @@ func Init(
 		logger:               logger,
 		db:                   db,
 		store:                store,
+		processCtx:           processCtx,
 		processCancel:        processCancel,
 		onRecordingProcessed: onRecordingProcessed,
 		resolveDelete:        resolveDelete,
 		resolveMove:          resolveMove,
 		sampler:              diskspace.System(),
 	}
-
-	go func() {
-		s.runWorker(processCtx)
-		processCancel()
-		close(workerDone)
-	}()
-
-	// The move worker drains the move queue on its own goroutine so retrying
-	// moves never block ffmpeg post-processing. It is cancelled together with
-	// the ffmpeg worker when processCtx is cancelled and signals MoverDone.
-	go s.runMoveWorker(processCtx)
-
-	// Enqueue jobs for Recordings that need to be processed
-	go s.queuePendingJobs(processCtx)
-
 	return s, nil
+}
+
+// Start runs the workers. No job runs before it, so onRecordingProcessed may
+// rely on whatever the caller sets up between Init and Start. Recordings sent
+// to PendingRecordings before Start wait in its buffer.
+func (s *Service) Start() {
+	s.startOnce.Do(func() {
+		s.started.Store(true)
+		go func() {
+			s.runWorker(s.processCtx)
+			s.processCancel()
+			close(s.WorkerDone)
+		}()
+
+		// The move worker drains the move queue on its own goroutine so retrying
+		// moves never block ffmpeg post-processing. It is cancelled together with
+		// the ffmpeg worker when processCtx is cancelled and signals MoverDone.
+		go s.runMoveWorker(s.processCtx)
+
+		// Enqueue jobs for Recordings that need to be processed
+		go s.queuePendingJobs(s.processCtx)
+	})
 }
 
 // CancelProcessing aborts any in-flight job and prevents new jobs from being
@@ -138,7 +151,9 @@ func (s *Service) Close() {
 	// Stop the move worker and wait for it to finish so it is no longer
 	// touching the database before we close it.
 	s.processCancel()
-	<-s.moverDone
+	if s.started.Load() {
+		<-s.moverDone
+	}
 	if s.db != nil {
 		s.db.Close()
 	}
