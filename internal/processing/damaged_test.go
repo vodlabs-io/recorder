@@ -397,7 +397,7 @@ func TestDeleteGroupInputsKeepsAPartLeftOut(t *testing.T) {
 	j := &job{groupInputs: []string{"pt1_high", "pt2_high", "pt3_high"}, groupOutput: "vod.mp4"}
 	j.vod.WriterName = "hlswriter"
 	j.vod.BaseOutDir = base
-	j.deleteGroupInputs(discardLogger(), true)
+	j.deleteGroupInputs(discardLogger(), true, nil)
 	for stem, kept := range map[string]bool{"pt1_high": false, "pt2_high": true, "pt3_high": false} {
 		_, err := os.Stat(filepath.Join(base, stem))
 		if (err == nil) != kept {

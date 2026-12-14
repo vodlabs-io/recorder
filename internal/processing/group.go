@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/vodlabs-io/recorder/internal/ffmpeg"
@@ -27,7 +28,8 @@ import (
 // while the inputs are still present, and a group whose inputs are already gone
 // but whose output exists (a crash between concat and cleanup) is treated as
 // produced. The per-file move row is enqueued idempotently, so a re-run never
-// queues a duplicate move.
+// queues a duplicate move. A group that lost some of its inputs, with no output
+// yet, is joined from the ones left and reported.
 func (j *job) processGroupJob(ctx context.Context, logger *slog.Logger, s *Service) error {
 	if j.groupOutput == "" || len(j.groupInputs) == 0 {
 		return fmt.Errorf("group job missing inputs or output")
@@ -35,18 +37,24 @@ func (j *job) processGroupJob(ctx context.Context, logger *slog.Logger, s *Servi
 
 	outPath := filepath.Join(j.vod.BaseOutDir, j.groupOutput)
 	inputs := j.groupInputPaths()
-	inputsPresent := allPathsExist(inputs)
+	present, missing := j.presentInputs(inputs)
 	_, statErr := os.Stat(outPath)
 	outExists := statErr == nil
 
 	switch {
-	case inputsPresent:
+	case len(missing) == 0:
 		_ = os.Remove(outPath) // discard a stale partial from a hard crash
 		if err := j.concatGroup(ctx, logger, inputs, outPath); err != nil {
 			return err
 		}
 	case outExists:
 		logger.Warn("Resuming group from existing output", "output", j.groupOutput)
+	case len(present) > 0:
+		logger.Error("Joining a group without its missing parts",
+			"output", j.groupOutput, "missing", missing, "on_disk", partEntries(j.vod.BaseOutDir))
+		if err := j.concatGroup(ctx, logger, present, outPath); err != nil {
+			return err
+		}
 	default:
 		queued, err := s.fileMoveQueued(ctx, j.vod.SessionID, j.groupOutput)
 		if err != nil {
@@ -97,7 +105,7 @@ func (j *job) processGroupJob(ctx context.Context, logger *slog.Logger, s *Servi
 	}
 
 	deletePartFiles := s.resolveDelete != nil && s.resolveDelete(ctx, j.strKey())
-	j.deleteGroupInputs(logger, deletePartFiles)
+	j.deleteGroupInputs(logger, deletePartFiles, missing)
 	logger.Info("Produced split group", "output", j.groupOutput, "part_count", len(j.groupInputs))
 	return nil
 }
@@ -517,9 +525,13 @@ func (j *job) concatArgs(concatFilePath, outPath string, hevc bool) []string {
 // are always removed; the raw part files and raw HLS segment directories are
 // removed only when part-file deletion is enabled (otherwise they are retained
 // for the end-of-session sweep, matching the global delete_part_files policy).
-// An HLS part the join left out while it holds segments is always retained.
-func (j *job) deleteGroupInputs(logger *slog.Logger, deletePartFiles bool) {
+// An HLS part the join left out while it holds segments is always retained, as
+// is every file of a part named in leftOut.
+func (j *job) deleteGroupInputs(logger *slog.Logger, deletePartFiles bool, leftOut []string) {
 	for _, stem := range j.groupInputs {
+		if slices.Contains(leftOut, stem) {
+			continue
+		}
 		if ext := recording.PartFileExt(j.vod.WriterName); ext != "" {
 			if j.vod.WriterName == "flvwriter" {
 				mp4 := filepath.Join(j.vod.BaseOutDir, stem+".mp4")
@@ -549,12 +561,30 @@ func (j *job) deleteGroupInputs(logger *slog.Logger, deletePartFiles bool) {
 	}
 }
 
-// allPathsExist reports whether every path (file or directory) exists.
-func allPathsExist(paths []string) bool {
-	for _, p := range paths {
+// presentInputs splits the group's input paths into those on disk and the
+// stems of those that are not.
+func (j *job) presentInputs(paths []string) (present []string, missing []string) {
+	for i, p := range paths {
 		if _, err := os.Stat(p); err != nil {
-			return false
+			missing = append(missing, j.groupInputs[i])
+			continue
+		}
+		present = append(present, p)
+	}
+	return present, missing
+}
+
+// partEntries names the part files and folders in dir.
+func partEntries(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "pt") {
+			names = append(names, e.Name())
 		}
 	}
-	return true
+	return names
 }
