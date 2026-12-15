@@ -402,7 +402,9 @@ jobs:
       # scripts/sign-win-installer.ts). The app ships as a .tar.zst bundle, both
       # inside the installer and as the update file; the build folder holds
       # working copies that Electrobun changes after packing. So unpack what
-      # ships and confirm every binary in it carries a valid signature.
+      # ships and confirm every binary in it carries a valid signature,
+      # including the extension-less Resources\uninstall, which the updater
+      # runs.
       - name: Verify Windows signatures
         if: steps.winsigning.outcome == 'success'
         shell: pwsh
@@ -431,6 +433,9 @@ jobs:
             Remove-Item -LiteralPath $env:DST
           }
           $files = @(Get-ChildItem $staging -Recurse -File -Force -Include *.exe, *.dll)
+          $helpers = @(Get-ChildItem $staging -Recurse -File -Force | Where-Object { $_.Name -eq 'uninstall' -and $_.Directory.Name -eq 'Resources' })
+          if ($helpers.Count -ne $bundles.Count) { throw "Expected Resources\uninstall in each of $($bundles.Count) bundles, found $($helpers.Count)" }
+          $files += $helpers
           if (-not ($files | Where-Object Name -like '*Setup*.exe')) { throw 'No Setup exe found in the installer zip' }
           if (@($files | Where-Object Name -eq 'launcher.exe').Count -ne $bundles.Count) { throw 'A bundle holds no launcher.exe' }
           Write-Output "Checking $($files.Count) binaries from $($bundles.Count) bundles and the installer"
