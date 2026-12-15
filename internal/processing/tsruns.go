@@ -123,47 +123,19 @@ func tsResetRuns(playlist string) ([]initRun, error) {
 // ticks, falling back to the first PTS of any stream when the head holds no
 // video. ok is false when the file is not readable MPEG-TS.
 func tsFirstPTS(path string) (pts int64, ok bool) {
-	f, err := os.Open(path)
+	buf, err := readHead(path, tsHeadBytes)
 	if err != nil {
 		return 0, false
 	}
-	defer f.Close()
-	buf := make([]byte, tsHeadBytes)
-	n, err := io.ReadFull(f, buf)
-	if err != nil && err != io.ErrUnexpectedEOF {
-		return 0, false
-	}
-	buf = buf[:n]
-
 	anyPTS, haveAny := int64(0), false
 	for off := 0; off+188 <= len(buf); off += 188 {
-		pkt := buf[off : off+188]
-		if pkt[0] != 0x47 {
+		sid, v, found, sync := tsPacketPTS(buf[off : off+188])
+		if !sync {
 			return 0, false // not MPEG-TS, or encrypted
 		}
-		if pkt[1]&0x40 == 0 { // no payload unit start
+		if !found {
 			continue
 		}
-		p := 4
-		switch pkt[3] >> 4 & 0x3 {
-		case 1:
-		case 3:
-			p += 1 + int(pkt[4])
-		default:
-			continue
-		}
-		if p+14 > len(pkt) {
-			continue
-		}
-		pes := pkt[p:]
-		if pes[0] != 0 || pes[1] != 0 || pes[2] != 1 {
-			continue
-		}
-		sid := pes[3]
-		if pes[7]&0x80 == 0 { // no PTS
-			continue
-		}
-		v := pesTimestamp(pes[9:14])
 		if sid >= 0xE0 && sid <= 0xEF {
 			return v, true
 		}
@@ -172,6 +144,120 @@ func tsFirstPTS(path string) (pts int64, ok bool) {
 		}
 	}
 	return anyPTS, haveAny
+}
+
+// tsSpanTail is added to a measured span to cover its last frame's own length.
+const tsSpanTail = 0.1
+
+// tsSpan returns how long an MPEG-TS playlist's timestamps run, in seconds:
+// from the earliest PTS at the head of its first segment to the latest in its
+// last, plus tsSpanTail. ok is false when either end cannot be read.
+func tsSpan(playlist string) (sec float64, ok bool) {
+	segs := playlistSegmentPaths(playlist)
+	if len(segs) == 0 {
+		return 0, false
+	}
+	head, err := readHead(segs[0], tsHeadBytes)
+	if err != nil {
+		return 0, false
+	}
+	lo, _, ok := tsPTSBounds(head)
+	if !ok {
+		return 0, false
+	}
+	last, err := os.ReadFile(segs[len(segs)-1])
+	if err != nil {
+		return 0, false
+	}
+	_, hi, ok := tsPTSBounds(last)
+	if !ok || hi < lo {
+		return 0, false
+	}
+	return float64(hi-lo)/90000 + tsSpanTail, true
+}
+
+// tsPTSBounds returns the lowest and highest PTS of any stream in MPEG-TS
+// data. ok is false when the data is not MPEG-TS or carries no PTS.
+func tsPTSBounds(buf []byte) (lo, hi int64, ok bool) {
+	for off := 0; off+188 <= len(buf); off += 188 {
+		_, v, found, sync := tsPacketPTS(buf[off : off+188])
+		if !sync {
+			return 0, 0, false
+		}
+		if !found {
+			continue
+		}
+		if !ok || v < lo {
+			lo = v
+		}
+		if !ok || v > hi {
+			hi = v
+		}
+		ok = true
+	}
+	return lo, hi, ok
+}
+
+// tsPacketPTS reads the PTS of a PES that starts in an MPEG-TS packet. sync is
+// false when the packet does not open on a sync byte; found is false when no
+// PES with a PTS starts in it.
+func tsPacketPTS(pkt []byte) (sid byte, pts int64, found, sync bool) {
+	if pkt[0] != 0x47 {
+		return 0, 0, false, false
+	}
+	if pkt[1]&0x40 == 0 { // no payload unit start
+		return 0, 0, false, true
+	}
+	p := 4
+	switch pkt[3] >> 4 & 0x3 {
+	case 1:
+	case 3:
+		p += 1 + int(pkt[4])
+	default:
+		return 0, 0, false, true
+	}
+	if p+14 > len(pkt) {
+		return 0, 0, false, true
+	}
+	pes := pkt[p:]
+	if pes[0] != 0 || pes[1] != 0 || pes[2] != 1 {
+		return 0, 0, false, true
+	}
+	if pes[7]&0x80 == 0 { // no PTS
+		return 0, 0, false, true
+	}
+	return pes[3], pesTimestamp(pes[9:14]), true, true
+}
+
+// readHead reads at most n bytes from the start of a file.
+func readHead(path string, n int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	buf := make([]byte, n)
+	m, err := io.ReadFull(f, buf)
+	if err != nil && err != io.ErrUnexpectedEOF {
+		return nil, err
+	}
+	return buf[:m], nil
+}
+
+// playlistSegmentPaths lists the segment files a part playlist names, in order.
+func playlistSegmentPaths(playlist string) []string {
+	data, err := os.ReadFile(playlist)
+	if err != nil {
+		return nil
+	}
+	dir := filepath.Dir(playlist)
+	var paths []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			paths = append(paths, filepath.Join(dir, line))
+		}
+	}
+	return paths
 }
 
 // pesTimestamp decodes a 33-bit PES PTS/DTS field.

@@ -144,7 +144,7 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 	concatFilePath := filepath.Join(j.vod.BaseOutDir, "concat_list.txt")
 	defer os.Remove(concatFilePath)
 
-	var listed []string
+	var listed []concatInput
 	var runs []initRun
 	var parts []partInfo
 	var inBytes int64
@@ -153,7 +153,7 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		// HLS parts are directories; concat their playlists, split at each
 		// init-segment change. FLV and WebM parts are files.
 		if recording.PartFileExt(j.vod.WriterName) != "" {
-			listed = append(listed, in)
+			listed = append(listed, concatInput{path: in})
 			inBytes += pathSize(in)
 			parts = append(parts, partInfo{name: filepath.Base(in)})
 			continue
@@ -220,7 +220,7 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 	}
 	for _, r := range runs {
 		if !remux || r.init == nil {
-			listed = append(listed, r.playlist)
+			listed = append(listed, playlistInput(logger, r.playlist))
 			continue
 		}
 		mp4, err := j.remuxRun(ctx, logger, r)
@@ -228,19 +228,22 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 			return err
 		}
 		defer os.Remove(mp4)
-		listed = append(listed, mp4)
+		listed = append(listed, concatInput{path: mp4})
 	}
 
 	var sb strings.Builder
 	for _, l := range listed {
-		fmt.Fprintf(&sb, "file '%s'\n", l)
+		fmt.Fprintf(&sb, "file '%s'\n", l.path)
+		if l.duration > 0 {
+			fmt.Fprintf(&sb, "duration %.3f\n", l.duration)
+		}
 	}
 	if err := os.WriteFile(concatFilePath, []byte(sb.String()), 0o644); err != nil {
 		return fmt.Errorf("failed to write concat_list.txt: %w", err)
 	}
 	j.writeLogFile(fmt.Sprintf("Concatenating group %s: %d parts\n", filepath.Base(outPath), len(inputs)))
 
-	hevc := len(listed) > 0 && hevcVideo(ctx, logger, listed[0])
+	hevc := len(listed) > 0 && hevcVideo(ctx, logger, listed[0].path)
 	if err := j.runFFmpeg(ctx, j.concatArgs(concatFilePath, outPath, hevc), outPath, logger); err != nil {
 		return err
 	}
@@ -248,6 +251,37 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		return err
 	}
 	return j.verifyGroupVideo(ctx, logger, outPath, parts)
+}
+
+// concatInput is one entry of a group's concat list. A non-zero duration is
+// listed with it, in place of the length the concat demuxer reads from it.
+type concatInput struct {
+	path     string
+	duration float64
+}
+
+// playlistInput lists an MPEG-TS part playlist by its timestamps' span where
+// that runs past its EXTINF total. The concat demuxer starts each input where
+// the one before ends by its reported length, which for a playlist is the
+// EXTINF total: tags that fall short put the next input over this one's tail,
+// where the muxer squeezes it into a burst lasting milliseconds.
+func playlistInput(logger *slog.Logger, playlist string) concatInput {
+	in := concatInput{path: playlist}
+	span, ok := tsSpan(playlist)
+	if !ok {
+		return in
+	}
+	tagged := playlistDuration(playlist)
+	if span <= tagged {
+		return in
+	}
+	in.duration = span
+	if span-tagged >= 1 {
+		logger.Info("Part's timestamps run past its playlist's durations; timing the join by the timestamps",
+			"playlist", filepath.Base(filepath.Dir(playlist))+"/"+filepath.Base(playlist),
+			"playlist_sec", tagged, "timestamps_sec", span)
+	}
+	return in
 }
 
 // verifyGroupLength fails a group whose output kept far less than its inputs
