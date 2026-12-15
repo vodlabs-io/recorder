@@ -12,6 +12,11 @@ import { notifyOnce } from "./update-notify";
 // is one click, and fires a debounced native notification once the build is
 // ready to install.
 //
+// Electrobun's downloadUpdate() and applyUpdate() resolve even when the native
+// updater failed; updateInfo() says how they ended, so every call is followed
+// by a read of it. Updater status goes to the desktop log, and download and
+// install failures are reported as errors.
+//
 // All of this must live in the bun process: Electrobun's Updater only exists in
 // electrobun/bun, and the bun process outlives the webview (which is destroyed
 // when the window closes to the tray, so it can't be the one to notify).
@@ -22,6 +27,24 @@ import { notifyOnce } from "./update-notify";
 // calls check() on mount, so opening it never shows a stale answer.
 const STARTUP_DELAY_MS = 10_000;
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6h
+
+// The part of Electrobun's Updater this module uses, so tests can script it.
+export type AppUpdaterBackend = Pick<
+  typeof Updater,
+  | "getLocalInfo"
+  | "onStatusChange"
+  | "checkForUpdate"
+  | "downloadUpdate"
+  | "applyUpdate"
+  | "updateInfo"
+>;
+
+export type AppUpdaterDeps = {
+  updater: AppUpdaterBackend;
+  // Whether the install folder can't be written, which turns self-update off.
+  readOnly: boolean;
+  notify: typeof notifyOnce;
+};
 
 function emptyStatus(): AppUpdateStatus {
   return {
@@ -35,6 +58,10 @@ function emptyStatus(): AppUpdateStatus {
   };
 }
 
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 export class AppUpdater {
   private status: AppUpdateStatus = emptyStatus();
   // Pushed on every status change (set by index.ts, which folds both halves
@@ -42,9 +69,23 @@ export class AppUpdater {
   private onChange: () => void = () => {};
   // Coalesces an overlapping manual check and periodic tick into one run.
   private checking: Promise<AppUpdateStatus> | null = null;
+  // True while apply() waits on Electrobun, so an error it emits is not taken
+  // for the result of an earlier install.
+  private applying = false;
+  // How the previous install attempt failed, as Electrobun reports it on the
+  // next launch. Shown under the update until the next install attempt.
+  private lastInstallFailure: string | null = null;
+  private readonly updater: AppUpdaterBackend;
   // In a read-only install folder, checks still report a newer version, but
   // nothing is downloaded or installed.
-  private readOnly = !installFolderWritable(process.execPath);
+  private readonly readOnly: boolean;
+  private readonly notify: typeof notifyOnce;
+
+  constructor(deps: Partial<AppUpdaterDeps> = {}) {
+    this.updater = deps.updater ?? Updater;
+    this.readOnly = deps.readOnly ?? !installFolderWritable(process.execPath);
+    this.notify = deps.notify ?? notifyOnce;
+  }
 
   setOnChange(cb: () => void): void {
     this.onChange = cb;
@@ -77,32 +118,19 @@ export class AppUpdater {
     this.set({ phase: "disabled", build, message: devBuildMessage(build) });
   }
 
-  // start primes the local version/channel, wires Electrobun's status stream for
-  // download progress, and — unless this is a dev build (updates disabled) —
-  // schedules the first check and the periodic loop.
+  // start primes the local version/channel, follows Electrobun's status stream,
+  // and — unless this is a dev build (updates disabled) — schedules the first
+  // check and the periodic loop.
   async start(): Promise<void> {
     let local: { version: string; channel: string };
     try {
-      local = await Updater.getLocalInfo();
-    } catch {
+      local = await this.updater.getLocalInfo();
+    } catch (err) {
+      console.warn(`[app-update] updater unavailable: ${errorText(err)}`);
       local = { version: "", channel: "" };
     }
     this.set({ currentVersion: local.version, channel: local.channel });
-
-    // Electrobun emits a granular status stream; we only lift download progress
-    // out of it. The imperative check()/download() flow owns the major phases, so
-    // there's no fight over the phase field.
-    Updater.onStatusChange((entry) => {
-      if (
-        entry.status === "download-progress" &&
-        entry.details?.progress != null
-      ) {
-        this.set({
-          phase: "downloading",
-          progress: Math.round(entry.details.progress),
-        });
-      }
-    });
+    this.watchStatus();
 
     if (local.channel === "dev") {
       this.setDevBuild();
@@ -111,6 +139,38 @@ export class AppUpdater {
 
     setTimeout(() => void this.check(), STARTUP_DELAY_MS);
     setInterval(() => void this.check(), CHECK_INTERVAL_MS);
+  }
+
+  // watchStatus logs Electrobun's status stream and lifts download progress out
+  // of it. The imperative check()/download()/apply() flow owns the major phases
+  // and logs its own failures. An error that arrives while none of those runs is
+  // the result of the last install, which Electrobun reconciles at startup.
+  private watchStatus(): void {
+    this.updater.onStatusChange((entry) => {
+      if (entry.status === "download-progress") {
+        if (entry.details?.progress != null) {
+          this.set({
+            phase: "downloading",
+            progress: Math.round(entry.details.progress),
+          });
+        }
+        return;
+      }
+      if (entry.status !== "error") {
+        console.log(`[app-update] ${entry.status}: ${entry.message}`);
+        return;
+      }
+      if (this.checking || this.applying) return;
+      // An attempt at the version already running has nothing left to retry.
+      const details = entry.details;
+      if (details?.latestHash && details.latestHash === details.currentHash) {
+        console.warn(`[app-update] ${entry.message}`);
+        return;
+      }
+      console.error(`[app-update] last install failed: ${entry.message}`);
+      this.lastInstallFailure = entry.message;
+      this.set({ phase: "error", message: entry.message, progress: null });
+    });
   }
 
   // check runs one desktop-update check, auto-downloading when a newer build is
@@ -136,53 +196,72 @@ export class AppUpdater {
     if (this.status.phase === "idle" || this.status.phase === "error") {
       this.set({ phase: "checking", message: null });
     }
+    let res: Awaited<ReturnType<AppUpdaterBackend["checkForUpdate"]>>;
     try {
-      const res = await Updater.checkForUpdate();
-      if (res.error) {
-        this.set({ phase: "error", message: res.error, progress: null });
-        return this.status;
-      }
-      if (this.readOnly) {
-        this.set({
-          phase: "disabled",
-          availableVersion: res.updateAvailable ? res.version : null,
-          message: READ_ONLY_INSTALL_MESSAGE,
-          progress: null,
-        });
-        return this.status;
-      }
-      if (!res.updateAvailable) {
-        this.set({ phase: "up-to-date", availableVersion: null, progress: null });
-        return this.status;
-      }
-      // A newer build exists. Download it now so installing later is one click.
-      this.set({
-        phase: "downloading",
-        availableVersion: res.version,
-        progress: null,
-      });
-      await Updater.downloadUpdate();
-      this.set({ phase: "ready", progress: null });
-      void notifyOnce("app", res.version, {
-        title: "Update ready to install",
-        body: `VodLabs Recorder ${res.version} is ready. Open the app → Update to install it.`,
-      });
-      return this.status;
+      res = await this.updater.checkForUpdate();
+      if (res.error) throw new Error(res.error);
     } catch (err) {
+      const message = errorText(err);
+      console.warn(`[app-update] update check failed: ${message}`);
+      this.set({ phase: "error", message, progress: null });
+      return this.status;
+    }
+    if (this.readOnly) {
       this.set({
-        phase: "error",
-        message: err instanceof Error ? err.message : String(err),
+        phase: "disabled",
+        availableVersion: res.updateAvailable ? res.version : null,
+        message: READ_ONLY_INSTALL_MESSAGE,
         progress: null,
       });
       return this.status;
     }
+    if (!res.updateAvailable) {
+      this.set({ phase: "up-to-date", availableVersion: null, progress: null });
+      return this.status;
+    }
+    // A newer build exists. Download it now so installing later is one click.
+    this.set({
+      phase: "downloading",
+      availableVersion: res.version,
+      progress: null,
+    });
+    try {
+      await this.updater.downloadUpdate();
+      const info = this.updater.updateInfo();
+      if (!info.updateReady) {
+        throw new Error(info.error || "The update didn't download.");
+      }
+    } catch (err) {
+      const message = errorText(err);
+      console.error(`[app-update] download of ${res.version} failed: ${message}`);
+      this.set({ phase: "error", message, progress: null });
+      return this.status;
+    }
+    this.set({ phase: "ready", progress: null, message: this.lastInstallFailure });
+    void this.notify("app", res.version, {
+      title: "Update ready to install",
+      body: `VodLabs Recorder ${res.version} is ready. Open the app → Update to install it.`,
+    });
+    return this.status;
   }
 
   // apply installs the downloaded build and relaunches the app. Only meaningful
   // when isReady() — Electrobun's applyUpdate() silently does nothing otherwise.
-  // The process exits mid-call, so the resolved value rarely reaches the caller.
-  async apply(): Promise<boolean> {
-    await Updater.applyUpdate();
-    return true;
+  // The process exits mid-call once the installer has taken over. A failure
+  // throws, and the build is prepared again so Install can be retried.
+  async apply(): Promise<void> {
+    this.lastInstallFailure = null;
+    this.applying = true;
+    try {
+      await this.updater.applyUpdate();
+    } finally {
+      this.applying = false;
+    }
+    const { error } = this.updater.updateInfo();
+    if (!error) return;
+    console.error(`[app-update] install failed: ${error}`);
+    this.set({ phase: "error", message: null, progress: null });
+    void this.check();
+    throw new Error(error);
   }
 }

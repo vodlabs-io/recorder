@@ -55,6 +55,17 @@ automatically**. The warning clears within a minute.
 The service has stopped serving this version. Open **Update**, or run
 `vod update` if you use the command-line tool.
 
+## The app won't update itself
+
+The **Update** page says why the download or install failed. To get past it,
+download the installer from the
+[latest release](https://github.com/vodlabs-io/recorder/releases/latest) and
+run it. It installs over the current version and keeps your settings and
+recordings.
+
+**Windows:** security software can block the updater. It runs a helper from
+your temp folder and uses a scheduled task to replace the app once it quits.
+
 ## "This recorder could not reach" a platform
 
 The status check ran on this machine and its request to the platform failed, with
@@ -99,7 +110,8 @@ version.
 ## The app doesn't open
 
 **Windows:** if SmartScreen shows "Windows protected your PC", click **More
-info**, then **Run anyway**. The app isn't code-signed for Windows yet.
+info**, then **Run anyway**. Releases since 0.0.37 are signed by VODLABS LLC,
+but SmartScreen can still warn about a release few people have run yet.
 
 **Linux:** an error about `libwebkit2gtk-4.1.so.0` or the app indicator means
 a library is missing:
