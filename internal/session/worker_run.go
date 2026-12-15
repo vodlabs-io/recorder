@@ -10,6 +10,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/agora"
 	"github.com/vodlabs-io/recorder/internal/flvfix"
 	"github.com/vodlabs-io/recorder/internal/recording"
+	"github.com/vodlabs-io/recorder/internal/stream"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
 	"github.com/vodlabs-io/recorder/internal/vlerror"
@@ -38,6 +39,33 @@ func reconnectPlan(err error, partBytes int64) (freshURL, skipDelay bool) {
 		return false, false
 	}
 	return true, partBytes > 0
+}
+
+// restrictedKeepsStream names the platforms where a broadcast read restricted
+// is still live, and only a signed-out check is refused its stream URL: TikTok
+// withholds an age-restricted room's stream that way, while the stream a
+// session already holds goes on playing.
+var restrictedKeepsStream = map[string]bool{
+	"tiktok": true,
+}
+
+// recordsThroughRestricted reports whether a session on platform records on
+// with held, the stream it already has, once its streamer reads restricted. It
+// keeps trying that stream until the streamer goes offline or comes back with
+// fresh URLs.
+func recordsThroughRestricted(platform string, held *stream.Stream) bool {
+	return held != nil && restrictedKeepsStream[platform]
+}
+
+// asksFreshURL reports whether the attempt after a hole asks for freshly signed
+// stream URLs first. A room read restricted gives a check no URL to sign, so
+// none is asked for while it reads so: the status that opens it again arrives
+// unasked.
+func asksFreshURL(status streamer.LiveStatus, refreshAfterPart, lastWasEmpty bool, gap time.Duration) bool {
+	if status == streamer.StatusRestricted {
+		return false
+	}
+	return refreshAfterPart || lastWasEmpty || gap >= stallTimeout
 }
 
 // unmonitoredStallLimit is how long a session on a no_monitor platform may go
@@ -117,7 +145,11 @@ func (w *worker) Run(ctx context.Context) error {
 				// retrying.
 				return errors.New("streamer account is unavailable")
 			case streamer.StatusRestricted:
-				return errors.New("stream is restricted")
+				if !recordsThroughRestricted(w.strKey.Platform, w.selectedStream) {
+					return errors.New("stream is restricted")
+				}
+				w.logger.Info("Stream is restricted; recording on with the stream the session holds")
+				state = streamLagging
 			case streamer.StatusOffline:
 				state = streamerOffline
 				continue
@@ -199,7 +231,11 @@ func (w *worker) Run(ctx context.Context) error {
 				// honouring can never succeed: ask for a freshly signed one and
 				// wait for it here. Some platforms sign a URL for only a few
 				// tens of seconds, so the reply is applied and recorded immediately.
-				needsFreshURL := refreshAfterPart || w.lastRecordingWasEmpty() || gap >= stallTimeout
+				var status streamer.LiveStatus
+				if cur := w.str.Load(); cur != nil {
+					status = cur.Status
+				}
+				needsFreshURL := asksFreshURL(status, refreshAfterPart, w.lastRecordingWasEmpty(), gap)
 				if needsFreshURL && refreshedAtAttempt != w.recAttempts {
 					w.requestFreshStreams()
 					refreshedAtAttempt = w.recAttempts
