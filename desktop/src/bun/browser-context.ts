@@ -394,6 +394,27 @@ function partitionState(partition: string): Partition {
   return p;
 }
 
+type Frame = { x: number; y: number; width: number; height: number };
+
+// fetchWindowOptions builds a fetch window hidden and inactive. Electrobun
+// otherwise shows and activates a new window, and on Windows a shown window
+// takes the foreground (out of a fullscreen game, too). The window is rebuilt
+// after every idle close, so it must never appear.
+export function fetchWindowOptions(frame: Frame) {
+  return {
+    title: "…",
+    frame,
+    url: BLANK_URL,
+    sandbox: true,
+    preload: MUTE_MEDIA,
+    hidden: true,
+    activate: false,
+    // Borderless: AppKit moves a titled window when it is shown, and only a
+    // titled one can join a tab group.
+    styleMask: { Borderless: true, Titled: false, Closable: false, Miniaturizable: false, Resizable: false },
+  };
+}
+
 // createContext builds one hidden window + view, parked on about:blank. Event
 // handlers are attached exactly once, here — electrobun's `on()` has no `off()`,
 // so per-request handlers would accumulate in the global emitter forever.
@@ -404,21 +425,7 @@ function createContext(partition: string, state: Partition): FetchContext {
   // The page is the window's OWN webview: a BrowserView added on top of one
   // is never painted on Windows (see partitioned-window.ts). This view is
   // hidden either way, but there is no reason to keep the broken shape.
-  const { win, view } = createPartitionedWindow(
-    {
-      title: "…",
-      frame,
-      url: BLANK_URL,
-      sandbox: true,
-      preload: MUTE_MEDIA,
-      // Borderless: AppKit moves a titled window when it is shown, and only a
-      // titled one can join a tab group.
-      styleMask: { Borderless: true, Titled: false, Closable: false, Miniaturizable: false, Resizable: false },
-    },
-    partition,
-  );
-  // Never steal the user's focus: this window exists only to host the view.
-  win.hide();
+  const { win, view } = createPartitionedWindow(fetchWindowOptions(frame), partition);
   // Platform pages autoplay with sound; nobody is watching this one.
   muteWebview(view);
 

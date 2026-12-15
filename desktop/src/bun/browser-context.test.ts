@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildInjectedScript, fetchInit, pageURLFor } from "./browser-context";
+import { buildInjectedScript, fetchInit, fetchWindowOptions, pageURLFor } from "./browser-context";
 
 describe("pageURLFor", () => {
   test("defaults to the origin's front page", () => {
@@ -100,5 +100,17 @@ describe("buildInjectedScript", () => {
   test("is script a JavaScript engine can parse", () => {
     const js = buildInjectedScript("id", "https://a/x", "GET", "", "(a)(b)", true, { "X-A": "1" });
     expect(() => new Function(js)).not.toThrow();
+  });
+});
+
+describe("fetchWindowOptions", () => {
+  test("builds the window hidden and without taking focus", () => {
+    const frame = { x: 0, y: 0, width: 480, height: 760 };
+    const opts = fetchWindowOptions(frame);
+    expect(opts.hidden).toBe(true);
+    expect(opts.activate).toBe(false);
+    expect(opts.frame).toEqual(frame);
+    expect(opts.url).toBe("about:blank");
+    expect(opts.sandbox).toBe(true);
   });
 });
