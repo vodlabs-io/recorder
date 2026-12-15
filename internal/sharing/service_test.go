@@ -511,16 +511,40 @@ func TestStaleGenerationStartsAFullSync(t *testing.T) {
 	s := newTestService(t, b, a, linked(true))
 	s.SetEnabled(true)
 	// The backend is ahead: this Recorder's state was restored from an old
-	// copy, say.
+	// copy, say, and it still holds a VOD that copy reported.
 	b.generation = 40
-	if err := s.Pass(ctx); err == nil {
-		t.Fatal("a stale generation passed")
-	}
+	b.held["gone-since"] = 40
 	if err := s.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if b.generation != 41 || len(b.heldIDs()) != 1 {
-		t.Fatalf("generation %d, held %d", b.generation, len(b.heldIDs()))
+	if b.generation != 41 || len(b.heldIDs()) != 1 || b.heldIDs()["gone-since"] {
+		t.Fatalf("generation %d, held %v", b.generation, b.heldIDs())
+	}
+}
+
+// A Recorder that lost its index but not its identity starts again at
+// generation 1, which the backend may already have: what it held then must
+// not outlast the first pass.
+func TestLostIndexDropsWhatItHeld(t *testing.T) {
+	ctx := context.Background()
+	b := newFakeBackend()
+	a := &archive{t: t, root: t.TempDir()}
+	a.add(vodSpec{platform: "twitch", username: "one", session: "s1", start: t0, access: "signed_out", sizes: []int{3000}})
+	s := newTestService(t, b, a, linked(true))
+	s.SetEnabled(true)
+	b.generation = 1
+	b.held["gone-since"] = 1
+	if err := s.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.heldIDs()) != 1 || b.heldIDs()["gone-since"] {
+		t.Fatalf("held %v", b.heldIDs())
+	}
+	s.mu.Lock()
+	need := s.st.NeedFull
+	s.mu.Unlock()
+	if need {
+		t.Fatal("still out of step with the backend")
 	}
 }
 

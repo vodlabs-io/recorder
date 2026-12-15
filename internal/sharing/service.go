@@ -472,10 +472,34 @@ func (s *Service) sync(ctx context.Context, entries map[string]candidate, rules 
 	s.mu.Lock()
 	full := s.st.Generation == 0 || s.st.NeedFull || s.now().Sub(s.st.FullAt) > fullEvery
 	s.mu.Unlock()
-	if full {
-		return s.fullSync(ctx, entries, rules)
+	if !full {
+		return s.incrementalSync(ctx, entries, rules)
 	}
-	return s.incrementalSync(ctx, entries, rules)
+	err := s.fullSync(ctx, entries, rules)
+	if s.behind(err) {
+		// The backend still holds VODs from an earlier copy of this index, of
+		// the same generation or a later one: a full sync past it drops them.
+		err = s.fullSync(ctx, entries, rules)
+	}
+	s.mu.Lock()
+	need := s.st.NeedFull
+	s.mu.Unlock()
+	if err == nil && need {
+		s.log.Warn("The backend disagrees with this Recorder's share index after a full sync")
+	}
+	return err
+}
+
+// behind says whether a full sync ended with the backend holding more than
+// this Recorder reported, or ahead of its generation.
+func (s *Service) behind(err error) bool {
+	var apiErr *cloud.APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.Status == http.StatusConflict && apiErr.Code == "stale_generation"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return err == nil && s.st.NeedFull
 }
 
 // withdrawOffline withdraws the shared VODs in folders that can't be reached
@@ -568,9 +592,6 @@ func (s *Service) fullSync(ctx context.Context, entries map[string]candidate, ru
 	}
 	err = s.saveLocked()
 	s.mu.Unlock()
-	if resp.NeedFull {
-		s.log.Warn("The backend disagrees with this Recorder's share index after a full sync")
-	}
 	return err
 }
 
