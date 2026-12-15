@@ -53,6 +53,16 @@ func TestRenderOutputDir(t *testing.T) {
 			tmpl: "{platform}/{usrname}/{datetime}",
 			want: "tiktok/{usrname}/2026-06-02_09-30-05-0700",
 		},
+		{
+			name: "absolute Windows path falls back to default",
+			tmpl: `D:\Media\Loop\Download\{username}`,
+			want: "tiktok/alice/2026-06-02_09-30-05-0700",
+		},
+		{
+			name: "absolute Unix path falls back to default",
+			tmpl: "/mnt/recordings/{platform}/{username}",
+			want: "tiktok/alice/2026-06-02_09-30-05-0700",
+		},
 	}
 
 	for _, tt := range tests {
@@ -134,6 +144,26 @@ func TestSessionDirGivesEverySessionItsOwnFolder(t *testing.T) {
 			if got := readFile(t, filepath.Join(dir1, "vod.mp4")); got != "first" {
 				t.Errorf("first session's vod.mp4 = %q, want it untouched", got)
 			}
+		})
+	}
+}
+
+// A config holding a full path as its template still records, inside the
+// download folder in the default layout. Joined under the download folder, a
+// Windows drive's colon failed every recording.
+func TestSessionDirRecordsAFullPathTemplateInsideTheDownloadFolder(t *testing.T) {
+	now := time.Date(2026, 12, 15, 9, 0, 0, 0, time.FixedZone("+0100", 60*60))
+	for _, tmpl := range []string{
+		`D:\Media\Loop\Download\{platform}\{username}`,
+		"/mnt/recordings/{platform}/{username}",
+	} {
+		t.Run(tmpl, func(t *testing.T) {
+			root := t.TempDir()
+			dir, err := sessionDir(root, tmpl, "tiktok", "alice", "S1", now)
+			if err != nil {
+				t.Fatalf("sessionDir: %v", err)
+			}
+			wantDir(t, root, dir, "tiktok/alice/2026-12-15_09-00-00+0100")
 		})
 	}
 }

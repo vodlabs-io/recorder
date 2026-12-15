@@ -25,7 +25,9 @@ port = 4222
 download_dir = ""
 # Quality variant to record (e.g. best, worst, 720p, etc).
 variant = "best"
-# Directory layout for each session's files, relative to download_dir.
+# Directory layout for each session's files, relative to download_dir. A full
+# path (D:\Recordings\{username}, /mnt/recordings) is not a layout: recordings
+# use the default layout instead.
 # Available placeholders:
 #   {platform} {username} {session_id}
 #   {datetime}   -> 2006-01-02_15-04-05-0700 (local time)

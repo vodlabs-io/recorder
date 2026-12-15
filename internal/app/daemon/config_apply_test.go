@@ -3,6 +3,7 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/knadh/koanf/parsers/toml"
@@ -77,5 +78,23 @@ func TestGetConfigNormalizesScanDirs(t *testing.T) {
 	}
 	if !a.isReadOnlyVODRoot(got[0]) {
 		t.Errorf("isReadOnlyVODRoot(%q) = false; the API and the guard disagree", got[0])
+	}
+}
+
+// A full path is not a layout inside the download folder, so Settings refuses
+// it with the reason and keeps the template it had.
+func TestSetConfigRefusesAFullPathOutputTemplate(t *testing.T) {
+	for _, tmpl := range []string{`D:\Media\Loop\Download\{username}`, "/mnt/recordings/{username}"} {
+		t.Run(tmpl, func(t *testing.T) {
+			a := &App{}
+			a.appCfg.Session.OutputTemplate = "{platform}/{username}"
+			err := a.SetConfig(vlapi.UserConfig{DownloadDir: t.TempDir(), OutputTemplate: tmpl})
+			if err == nil || !strings.Contains(err.Error(), "download folder") {
+				t.Fatalf("SetConfig(output_template %q) = %v, want an error naming the download folder", tmpl, err)
+			}
+			if got := a.appCfg.Session.OutputTemplate; got != "{platform}/{username}" {
+				t.Errorf("output template = %q after a refused save, want it unchanged", got)
+			}
+		})
 	}
 }

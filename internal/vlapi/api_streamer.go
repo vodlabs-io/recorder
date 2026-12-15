@@ -806,6 +806,13 @@ func (s *Service) handleSetStreamerOptions(req micro.Request) {
 		return
 	}
 
+	if payload.OutputTemplate != nil {
+		if err := vlconfig.ValidateOutputTemplate(*payload.OutputTemplate); err != nil {
+			respond(req, fail(errInvalidArg, fmt.Sprintf("invalid output_template: %v", err)))
+			return
+		}
+	}
+
 	if err := s.streamersFile.Load(); err != nil {
 		respond(req, fail(errInternal, fmt.Sprintf("failed to load streamers: %v", err)))
 		return

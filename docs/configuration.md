@@ -40,7 +40,7 @@ with `vod config edit`. The main settings:
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `session.download_dir` | your Downloads folder | Where recordings are written while they are captured. A local disk works best. |
-| `session.output_template` | `{platform}/{username}/{datetime}` | The folder layout for each recording, inside the download folder. Other placeholders include `{date}`, `{time}`, `{year}` and `{timestamp}`. Every recording gets a folder of its own: a layout that can't tell two recordings apart, such as `{platform}/{username}`, gets the start `{datetime}` added to its last folder's name, such as `alice_2026-11-30_20-15-00-0800`. |
+| `session.output_template` | `{platform}/{username}/{datetime}` | The folder layout for each recording, inside the download folder. It can't be a full path such as `D:\Recordings\{username}`: Settings won't save one, and recordings use the default layout instead. Other placeholders include `{date}`, `{time}`, `{year}` and `{timestamp}`. Every recording gets a folder of its own: a layout that can't tell two recordings apart, such as `{platform}/{username}`, gets the start `{datetime}` added to its last folder's name, such as `alice_2026-11-30_20-15-00-0800`. |
 | `session.variant` | `best` | The quality to record: `best`, `worst`, or a named one such as `720p`. Where a platform sends its best quality only in HEVC, `best` records HEVC; see [A recording won't play](troubleshooting.md#a-recording-wont-play-or-plays-sound-without-a-picture). |
 | `session.split_size`<br>`session.split_duration` | off | Start a new file at a size (`"2GB"`) or a length (`"1h30m"`). |
 | `session.sanitize_flv` | `true` | Repair unstable FLV streams while recording. |
