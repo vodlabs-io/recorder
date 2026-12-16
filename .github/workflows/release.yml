@@ -120,7 +120,7 @@ jobs:
       - name: Create Sentry release
         if: steps.sentry_version.outcome == 'success'
         continue-on-error: true
-        uses: getsentry/action-release@2e505a70ff06dac263413242aa3617fec90134e5 # v3.9.1
+        uses: getsentry/action-release@83a53cd388fe80bdcb17f99958e3639774b6df01 # v3.9.2
         env:
           SENTRY_ORG: vodlabs
           SENTRY_PROJECT: recorder
@@ -473,7 +473,7 @@ jobs:
       # Adds the installers to the release goreleaser created.
       - name: Publish to release
         if: github.event_name == 'push'
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ github.ref_name }}
           files: artifacts/*
