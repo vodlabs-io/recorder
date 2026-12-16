@@ -8,6 +8,7 @@
 // that one construction.
 
 import { BrowserWindow, BrowserView, type WindowOptionsType } from "electrobun/main";
+import { dropListenersOnClose } from "./window-listeners";
 
 // The partition to hand the next webview built, set only for the duration of a
 // single synchronous `new BrowserWindow(...)` below.
@@ -24,7 +25,8 @@ viewPrototype.init = function (this: Initialisable) {
 
 // createPartitionedWindow opens a window whose own webview loads `options.url`
 // in `partition`. The returned view is that webview — the caller drives it as
-// it would any BrowserView (loadURL, executeJavascript, events).
+// it would any BrowserView (loadURL, executeJavascript, events). Their listeners
+// are dropped once the window closes (see window-listeners.ts).
 //
 // Throws if the partition did not take: an electrobun upgrade that changes how
 // a window builds its webview must fail loudly here rather than quietly open a
@@ -53,5 +55,6 @@ export function createPartitionedWindow(
       `partitioned window: webview landed on partition "${view?.partition ?? "none"}", wanted "${partition}"`,
     );
   }
+  dropListenersOnClose(win, view);
   return { win, view };
 }

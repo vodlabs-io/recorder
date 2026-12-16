@@ -83,6 +83,7 @@ import {
   signOutPlatform,
 } from "./platform-login";
 import { subscribeBrowserFetch } from "./browser-context";
+import { dropListenersOnClose } from "./window-listeners";
 import { CleanupNotifier } from "./cleanup-notify";
 import { subscribeStreamSniff } from "./stream-sniff";
 import {
@@ -1183,6 +1184,9 @@ function createMainWindow(): void {
   });
   lastNativeFrame = null;
   mainWindow = win;
+  // A close to the tray destroys the window and a reopen builds a new one, so
+  // the listeners below must go with it.
+  dropListenersOnClose(win, win.webview);
   // Electrobun never gives a Windows window an icon, so set it ourselves — this
   // also settles the class icon every later window inherits. No-op off Windows.
   // See win-window-icon.ts.
