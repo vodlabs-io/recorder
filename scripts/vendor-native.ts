@@ -6,10 +6,10 @@
 //   set() returns false, for every partition) and on Linux answers from a stale
 //   snapshot of the partition's jar. Either way desktop platform login cannot
 //   finish: the user signs in and captureCookies() never sees the session
-//   cookie. On macOS the wrapper hands the SDK strings it never frees, which
-//   grows the app with every hidden webview it builds, and the patched SDK
-//   (patches/electrobun-<version>-sdk-native-strings.patch) calls exports only
-//   the patched wrapper has. patches/README.md has the diagnoses. The fixes are
+//   cookie. On macOS and Linux the wrapper hands the SDK strings it never
+//   frees, which grows the app with every hidden webview it builds, and the
+//   patched SDK (patches/electrobun-<version>-sdk-native-strings.patch) calls
+//   exports only the patched wrappers have. patches/README.md has the diagnoses. The fixes are
 //   patches to Electrobun's own native wrappers, so they ride in as rebuilt
 //   libraries until upstream ships them.
 //
@@ -19,8 +19,8 @@
 //   the bundle, and overwrites the bundled library with the vendored one.
 //
 //   NOT best-effort: shipping the stock library means shipping a sign-in flow
-//   that cannot finish, or on macOS an SDK that cannot load its wrapper, and
-//   nothing downstream would say so. A build with no vendored library, or one
+//   that cannot finish, or on macOS and Linux an SDK that cannot load its
+//   wrapper, and nothing downstream would say so. A build with no vendored library, or one
 //   built for another Electrobun release (its native ABI changes between
 //   releases), fails here instead.
 //

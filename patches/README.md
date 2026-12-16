@@ -73,11 +73,12 @@ entry per item. The tray menu rebuilds every few seconds while recording.
 ## `electrobun-2.0.7-sdk-native-strings.patch`
 
 Same SDK and same hook, its own file for the same reason as the menu-data
-patch. The SDK half of `electrobun-2.0.7-macos-native-strings.patch` (below):
-on macOS it releases the strings the patched wrapper hands over.
+patch. The SDK half of `electrobun-2.0.7-macos-native-strings.patch` and
+`electrobun-2.0.7-linux-native-strings.patch` (below): on macOS and Linux it
+releases the strings the patched wrapper hands over.
 
 - `Session.cookies.get()` and `Screen.getAllDisplays()` /
-  `getPrimaryDisplay()` declare their results as pointers on macOS, and
+  `getPrimaryDisplay()` declare their results as pointers there, and
   `takeNativeString` reads each one and frees it with the wrapper's
   `freeNativeString`. Each `cookies.get()` leaked a copy of the partition's
   whole jar, and every login capture and refresh reads one.
@@ -87,10 +88,15 @@ on macOS it releases the strings the patched wrapper hands over.
   through `webviewEventJSCallback`, which must not free them: core frees its
   own copy.
 
-Windows and Linux are unchanged: their wrappers have neither export, and the
-SDK declares both only on macOS (`bun:ffi` rejects a whole library over one
-missing symbol). They leak the same strings until their wrappers gain the
-same exports.
+Windows is unchanged: its wrapper has neither export, and the SDK declares
+both only where the wrapper does (`bun:ffi` rejects a whole library over one
+missing symbol). It leaks the same strings until its wrapper gains the same
+exports.
+
+A platform is enabled by widening `ownedStringReturn` and declaring both
+symbols in its block, which re-cuts this file. A devkit holding an older form
+then fails with "does not apply; re-cut it": delete `.hutch/devkit` and build
+again.
 
 ## `electrobun-2.0.7-win-cookie-api.patch`
 
@@ -337,16 +343,18 @@ Electrobun's `postBuild` hook, which runs for dev builds too, and fails the
 build rather than falling back, or when
 `desktop/native/linux-x64/ELECTROBUN_VERSION` is not the release being built.
 The committed copy is the `v2.0.7` build (SHA-256
-`2daf4d365969c0c99113337820a8fc8ff48dc280976546714814d6dc29e7b64e`, from
-`ecf2f0ca8d273c49f51907b26d86178669a0ecec`), built by workflow run 46620780177
-with the popup handler included.
+`b1e769c6718307bf4631b292cb9743b744b04a7c272483db9d13f16a8b882943`, from
+`ecf2f0ca8d273c49f51907b26d86178669a0ecec`), built by workflow run 49819337317
+with this patch and `electrobun-2.0.7-linux-native-strings.patch` (below).
 
 ### Rebuilding
 
 `.github/workflows/electrobun-native-linux.yml` checks out the pinned electrobun
-tag, applies this patch, builds with Hutch on `ubuntu-24.04`, and uploads
-`libNativeWrapper.so` as an artifact. Run it from the Actions tab, then commit
-the artifact to `desktop/native/linux-x64/` and set `ELECTROBUN_VERSION`.
+tag, applies this patch and then `electrobun-<version>-linux-native-strings.patch`,
+builds with Hutch on `ubuntu-24.04`, and uploads `libNativeWrapper.so` as an
+artifact. It runs by hand from the Actions tab, and by itself on a pull request
+that changes a Linux patch. Commit the artifact to `desktop/native/linux-x64/`
+and set `ELECTROBUN_VERSION`.
 
 The committed artefact should come from that workflow rather than a local build,
 so its glibc baseline (2.38) matches upstream's own 2.0.7 Linux libraries.
@@ -376,11 +384,15 @@ the CEF binary distribution). The CEF and dawn versions below are 2.0.7's
 
 Then compile and link (seconds per iteration):
 
-    g++ -c -std=c++20 -fPIC $(pkg-config --cflags webkit2gtk-4.1 gtk+-3.0 \
-        ayatana-appindicator3-0.1) -Ivendors/cef -Ivendors/wgpu/linux-x64/include \
-        -o src/native/linux/build/nativeWrapper.o src/native/linux/nativeWrapper.cpp
+    mkdir -p src/native/linux/build src/native/build
+    for f in nativeWrapper wayland_screen_capture wayland_pipewire_capture; do
+        g++ -c -std=c++20 -fPIC $(pkg-config --cflags webkit2gtk-4.1 gtk+-3.0 \
+            ayatana-appindicator3-0.1) -Ivendors/cef -Ivendors/wgpu/linux-x64/include \
+            -o src/native/linux/build/$f.o src/native/linux/$f.cpp
+    done
     g++ -shared -o src/native/build/libNativeWrapper.so \
-        src/native/linux/build/nativeWrapper.o vendors/libasar.so \
+        src/native/linux/build/{nativeWrapper,wayland_screen_capture,wayland_pipewire_capture}.o \
+        vendors/libasar.so \
         $(pkg-config --libs webkit2gtk-4.1 gtk+-3.0 ayatana-appindicator3-0.1) \
         -ldl -lpthread
 
@@ -389,6 +401,55 @@ warnings from electrobun's own GTK and appindicator calls; they are pre-existing
 
 When bumping electrobun, re-cut the patch against the new tag, rebuild, and set
 `ELECTROBUN_VERSION`.
+
+## `electrobun-2.0.7-linux-native-strings.patch`
+
+Same file as `electrobun-2.0.7-linux-cookie-api.patch` and cut on top of it, so
+it applies second. The Linux half of the macOS patch below, with the same two
+exports (`freeNativeString`, `setOwnedWebviewEventHandler`) and the same
+`sendWebviewEvent`; the reasons for that design are there.
+
+1. **Native webview events.** `will-navigate` and `new-window-open` passed a
+   `strdup`ed name and detail that nothing freed. They now go to the owned
+   handler, which frees them.
+2. **Load events.** `load-*`, `did-commit-navigation` and `did-navigate` passed
+   WebKitGTK's own URL pointer. That does not leak, but Bun reads it later, on
+   the JS thread, when WebKitGTK may have replaced the string. They now send a
+   copy through the same handler. A stale URL was never observed: over 8
+   requests both builds delivered the same events with the same URLs.
+
+`sessionGetCookies`, `getAllDisplays` and `getPrimaryDisplay` already return a
+fresh `strdup` on every path, so the SDK patch alone stops those. `initWebview`
+does not copy its arguments with `strdup` here. `clipboardReadText`,
+`clipboardAvailableFormats` and `getTrayBounds` return a `strdup` the SDK still
+does not free; the app calls none of them.
+
+### Measured
+
+On an x64 Ubuntu 26.04 machine (WebKitGTK 2.52) under Xvfb, with the idle close
+cut to 5 s so every browser-fetch request built a fresh hidden window. The dev
+build ran under `heaptrack`, with 60 requests about 7 s apart to a local page.
+Counted are the strings still allocated at the end that the wrapper had
+`strdup`ed. Every request answered 200.
+
+| | no requests | after 60 requests |
+| --- | --- | --- |
+| stock wrapper and SDK | 2 blocks, 67 B | 362 blocks, 10.5 KB |
+| patched wrapper and SDK | 0 | 0 |
+
+That is six small strings per request, all from `will-navigate`. The process
+itself grew about 11 MB over the run on both builds, so these strings are not
+what drives its memory.
+
+The returned strings, from a bare `bun` process that read a ten-cookie jar 501
+times, `getAllDisplays` 501 times and `getPrimaryDisplay` 500 times:
+
+| | leaked |
+| --- | --- |
+| stock wrapper | 1502 blocks, 1.24 MB (1.10 MB of it cookie jars) |
+| patched wrapper and `freeNativeString` | 0 |
+
+The built artefact and how to rebuild it are in the cookie-api section above.
 
 ## `electrobun-2.0.7-macos-native-strings.patch`
 
