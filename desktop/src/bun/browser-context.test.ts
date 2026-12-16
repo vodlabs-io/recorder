@@ -1,5 +1,39 @@
 import { describe, expect, test } from "bun:test";
-import { buildInjectedScript, fetchInit, fetchWindowOptions, pageURLFor } from "./browser-context";
+import {
+  buildInjectedScript,
+  fetchInit,
+  fetchWindowOptions,
+  pageURLFor,
+  resultFromMessage,
+} from "./browser-context";
+
+// runInPage runs an injected script against a stand-in page: fetch answers with
+// response, the event bridge records what is posted to it (when bridge is set),
+// and the jar refuses every write, since results must not go through it.
+async function runInPage(
+  js: string,
+  response: { status: number; text: string; redirected?: boolean; url?: string },
+  bridge = true,
+): Promise<{ posted: unknown[]; cookieWrites: number }> {
+  const posted: unknown[] = [];
+  let cookieWrites = 0;
+  const window: Record<string, unknown> = { __electrobunWebviewId: 7 };
+  if (bridge) window.__electrobunEventBridge = { postMessage: (m: string) => posted.push(JSON.parse(m)) };
+  const fetch = async () => ({
+    status: response.status,
+    redirected: response.redirected ?? false,
+    url: response.url ?? "",
+    text: async () => response.text,
+  });
+  window.fetch = fetch;
+  const document = {
+    set cookie(_v: string) {
+      cookieWrites++;
+    },
+  };
+  await new Function("window", "fetch", "document", "return " + js)(window, fetch, document);
+  return { posted, cookieWrites };
+}
 
 describe("pageURLFor", () => {
   test("defaults to the origin's front page", () => {
@@ -100,6 +134,83 @@ describe("buildInjectedScript", () => {
   test("is script a JavaScript engine can parse", () => {
     const js = buildInjectedScript("id", "https://a/x", "GET", "", "(a)(b)", true, { "X-A": "1" });
     expect(() => new Function(js)).not.toThrow();
+  });
+});
+
+describe("the injected script's result", () => {
+  test("is posted back over the event bridge as a host-message, never the jar", async () => {
+    const js = buildInjectedScript("req1", "https://a/x", "GET", "", "", true);
+    const { posted, cookieWrites } = await runInPage(js, { status: 200, text: "hello" });
+    expect(cookieWrites).toBe(0);
+    expect(posted).toHaveLength(1);
+    const msg = posted[0] as { id: string; type: string; payload: { id: number; eventName: string; detail: string } };
+    expect(msg.id).toBe("webviewEvent");
+    expect(msg.type).toBe("message");
+    expect(msg.payload.id).toBe(7);
+    expect(msg.payload.eventName).toBe("host-message");
+    // Electrobun hands a host-message's detail to listeners JSON-parsed.
+    expect(resultFromMessage(JSON.parse(msg.payload.detail), "req1")).toEqual({
+      status: 200,
+      body: "hello",
+    });
+  });
+
+  test("carries a large page whole, in one message", async () => {
+    const big = "x".repeat(200_000);
+    const js = buildInjectedScript("req2", "https://a/x", "GET", "", "", true);
+    const { posted } = await runInPage(js, { status: 200, text: big });
+    const detail = JSON.parse((posted[0] as { payload: { detail: string } }).payload.detail);
+    expect(resultFromMessage(detail, "req2")?.body).toBe(big);
+  });
+
+  test("reports a redirect and an extractor's match", async () => {
+    const js = buildInjectedScript("req3", "https://a/x", "GET", "", "id=(\\d+)", true);
+    const { posted } = await runInPage(js, {
+      status: 200,
+      text: "<p>id=42</p>",
+      redirected: true,
+      url: "https://a/login",
+    });
+    const detail = JSON.parse((posted[0] as { payload: { detail: string } }).payload.detail);
+    expect(resultFromMessage(detail, "req3")).toEqual({
+      status: 200,
+      body: "42",
+      redirected_to: "https://a/login",
+    });
+  });
+
+  test("with no event bridge, the page posts nothing and does not throw", async () => {
+    const js = buildInjectedScript("req4", "https://a/x", "GET", "", "", true);
+    const { posted, cookieWrites } = await runInPage(js, { status: 200, text: "x" }, false);
+    expect(posted).toHaveLength(0);
+    expect(cookieWrites).toBe(0);
+  });
+});
+
+describe("resultFromMessage", () => {
+  test("takes only the result of the request it waits for", () => {
+    const detail = { vlFetch: "a", res: { status: 404, body: "{}" } };
+    expect(resultFromMessage(detail, "a")).toEqual({ status: 404, body: "{}" });
+    expect(resultFromMessage(detail, "b")).toBeNull();
+  });
+
+  test("ignores anything else a page sends", () => {
+    for (const d of [undefined, null, "text", 3, { vlSniff: 1, hit: {} }, { res: { status: 200 } }]) {
+      expect(resultFromMessage(d, "a")).toBeNull();
+    }
+  });
+
+  test("keeps only a response's own fields, each of its own type", () => {
+    expect(
+      resultFromMessage(
+        { vlFetch: "a", res: { status: "200", body: 5, error: "boom", redirected_to: "", extra: "x" } },
+        "a",
+      ),
+    ).toEqual({ status: 0, error: "boom" });
+    expect(resultFromMessage({ vlFetch: "a", res: null }, "a")).toEqual({
+      status: 0,
+      error: "malformed result",
+    });
   });
 });
 
