@@ -58,7 +58,7 @@ RUN mkdir -p /rootfs/config /rootfs/recordings /rootfs/cache \
 # The embedded ffmpeg is dynamically linked against glibc 2.38 or later, and
 # on amd64 against libstdc++ too; distroless cc-debian13 has both, plus CA
 # certificates and tzdata, and no shell or package manager.
-FROM gcr.io/distroless/cc-debian13@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0
+FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a
 
 ARG VERSION=docker
 ARG COMMIT=unknown
