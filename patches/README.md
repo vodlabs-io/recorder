@@ -70,6 +70,28 @@ has its old form. `serializeMenuAction` stores an entry per menu item, data or
 not, and frees it only when that item is clicked, so every rebuild leaked one
 entry per item. The tray menu rebuilds every few seconds while recording.
 
+## `electrobun-2.0.7-sdk-native-strings.patch`
+
+Same SDK and same hook, its own file for the same reason as the menu-data
+patch. The SDK half of `electrobun-2.0.7-macos-native-strings.patch` (below):
+on macOS it releases the strings the patched wrapper hands over.
+
+- `Session.cookies.get()` and `Screen.getAllDisplays()` /
+  `getPrimaryDisplay()` declare their results as pointers on macOS, and
+  `takeNativeString` reads each one and frees it with the wrapper's
+  `freeNativeString`. Each `cookies.get()` leaked a copy of the partition's
+  whole jar, and every login capture and refresh reads one.
+- `ownedWebviewEventJSCallback`, registered with
+  `setOwnedWebviewEventHandler`, receives the wrapper's own webview events as
+  pointers and frees them once read. Events that core relays keep arriving
+  through `webviewEventJSCallback`, which must not free them: core frees its
+  own copy.
+
+Windows and Linux are unchanged: their wrappers have neither export, and the
+SDK declares both only on macOS (`bun:ffi` rejects a whole library over one
+missing symbol). They leak the same strings until their wrappers gain the
+same exports.
+
 ## `electrobun-2.0.7-win-cookie-api.patch`
 
 Against `blackboardsh/electrobun` at tag `v2.0.7`, file
@@ -367,3 +389,129 @@ warnings from electrobun's own GTK and appindicator calls; they are pre-existing
 
 When bumping electrobun, re-cut the patch against the new tag, rebuild, and set
 `ELECTROBUN_VERSION`.
+
+## `electrobun-2.0.7-macos-native-strings.patch`
+
+Against `blackboardsh/electrobun` at tag `v2.0.7`, file
+`package/src/native/macos/nativeWrapper.mm`. Stops the macOS wrapper leaking
+the strings it hands to the SDK, which grew the app a little with every hidden
+fetch, login or page-check window it built (issue 227). Those windows close
+after a minute idle and are rebuilt on the next request.
+
+1. **Webview init strings.** `initWebview` `strdup`ed the URL, partition, both
+   preload scripts (Electrobun's own is about 5 KB) and views root of every
+   webview, and nothing freed them: about 6.6 KB per webview. Each view now
+   keeps `std::string` copies for its deferred creation block, and
+   `initWebview` passes the caller's strings through.
+
+2. **Native webview events.** Every native event (`will-navigate`,
+   `did-navigate`, `did-commit-navigation`, `new-window-open`, downloads)
+   passed a `strdup`ed name and detail to the SDK's callback, and nothing freed
+   them: about 11 strings per browser-context request. The wrapper cannot free
+   them after the call returns, because Bun 1.4 reads a threadsafe callback's
+   `cstring` arguments later, on the JS thread (a pthread that frees right
+   after the call hands JS garbage). The SDK cannot free them from that
+   callback either, because core's `dispatchStoredWebviewEvent` calls the same
+   one with strings it frees itself. So the wrapper now sends its own events
+   through `sendWebviewEvent`, to a separate handler the SDK registers with
+   `setOwnedWebviewEventHandler`, which reads and frees them
+   (`freeNativeString`). With no handler registered, events go to the view's
+   handler as before. The CEF client's frees on a 1 s timer go too.
+
+3. **`sessionGetCookies` answering late.** When `getAllCookies` outlasted the
+   5 s wait, the caller got the `"[]"` placeholder, and the late answer then
+   freed that pointer and replaced it: a double free as soon as the SDK frees
+   what it is given. The answer is now kept under a lock and dropped once the
+   wait has given up, and the caller always gets its own copy.
+
+`getAllDisplays` and `getPrimaryDisplay` already return a fresh `strdup` on
+every path, so the SDK patch alone stops those. `getCursorScreenPoint` returns
+thread-local storage and must not be freed.
+
+### Measured
+
+On a macOS arm64 dev build (with the fixes for issue 227 in the app), with the
+idle close cut to 5 s so every browser-fetch request built a fresh hidden
+window, `leaks` was run before and after 60 requests about 7 s apart. The
+requests were sent on the browser-fetch subject to a local page.
+
+| | leaked before | leaked after 60 requests |
+| --- | --- | --- |
+| stock wrapper and SDK | 221 blocks, 164 KB | 1512 blocks, 595 KB |
+| patched wrapper and SDK | 0 | 0 |
+
+The stock build leaked about 7.2 KB per request: a 5 KB and a 1.5 KB block
+(the two preload scripts) and about 20 small ones (URL, partition, event
+strings). Its count before the run also held eight blocks of 1.8 to 48 KB (80
+KB in all), most likely the jars the login refresh read at startup (`leaks`
+cannot show this build's contents). The patched build's count was 0 both
+times, after the same startup refresh. Every request still answered 200, so the navigation events that
+browser-context waits on arrive through the new handler.
+
+`cookies.get()` alone, read from a bare `bun` process 500 times: one leaked
+block per read with the stock wrapper, none with the patched one and
+`freeNativeString`.
+
+The late-answer race in `sessionGetCookies` is fixed by inspection only: an
+empty store answers in-process, so pausing WebKit's network process could not
+force it outside the app.
+
+### The built artefact
+
+`desktop/native/macos-arm64/libNativeWrapper.dylib` and
+`desktop/native/macos-x64/libNativeWrapper.dylib` are the patched builds,
+committed deliberately (`.gitignore` has exceptions for them) because the
+patched SDK declares exports only they have: a macOS build with the stock
+library would not load its wrapper at all. `scripts/vendor-native.ts` copies
+the one for the build's architecture over the stock library in
+`Contents/MacOS` during the `postBuild` hook, before Hutch signs the bundle,
+and fails the build rather than falling back, or when `ELECTROBUN_VERSION`
+beside it is not the release being built.
+
+ARTEFACTS_TODO
+
+### Rebuilding
+
+`.github/workflows/electrobun-native-macos.yml` checks out the pinned electrobun
+tag, applies this patch and builds with Hutch on upstream's own macOS runners,
+one per architecture. It runs by hand from the Actions tab, and by itself on a
+pull request that changes this patch. Commit each artifact to
+`desktop/native/macos-<arch>/`.
+
+**Iterating locally** needs no Hutch: only CEF's headers and its C++ wrapper
+library, the dawn headers, and `libasar.dylib` from any macOS build of the app.
+Versions are 2.0.7's (`package/src/shared/cef-version.ts`,
+`package/src/shared/build-dependencies.ts`):
+
+    git clone --depth 1 --branch v2.0.7 \
+        https://github.com/blackboardsh/electrobun.git src
+    git -C src apply ../recorder/patches/electrobun-2.0.7-macos-native-strings.patch
+    mkdir cef wgpu
+    curl -sL "https://cef-builds.spotifycdn.com/cef_binary_156.0.7%2Bg47dbc1d%2Bchromium-156.0.8078.17_macosarm64_minimal.tar.bz2" \
+        | tar -xj --strip-components=1 -C cef
+    curl -sL "https://electrobun-artifacts.blackboard.sh/electrobun-dawn/releases/0.2.7/electrobun-dawn-darwin-arm64.tar.gz" \
+        | tar -xz -C wgpu
+    cp "<app>/Contents/MacOS/libasar.dylib" .
+
+Build CEF's `libcef_dll_wrapper` (its CMake project, or every `.cc` and `.mm`
+under `cef/libcef_dll` compiled with `-I cef -DWRAPPING_CEF_SHARED
+-std=c++20 -fno-exceptions -fno-rtti` and archived with `libtool -static`),
+then the wrapper itself, as upstream's `buildNative()` does:
+
+    FLAGS="-arch arm64 -mmacosx-version-min=14.0"
+    xcrun clang++ -c src/package/src/native/macos/nativeWrapper.mm -o nativeWrapper.o $FLAGS \
+        -fobjc-arc -fno-objc-msgsend-selector-stubs -Icef -Iwgpu/darwin-arm64/include -std=c++20
+    xcrun clang++ $FLAGS -shared -o libNativeWrapper.dylib nativeWrapper.o libasar.dylib \
+        -framework Cocoa -framework WebKit -framework QuartzCore -framework Metal \
+        -framework MetalKit -framework UserNotifications -Fcef/Release \
+        -weak_framework 'Chromium Embedded Framework' -L<dir of libcef_dll_wrapper.a> \
+        -lcef_dll_wrapper -stdlib=libc++ \
+        -install_name @executable_path/libNativeWrapper.dylib -Wl,-rpath,@executable_path
+
+Its exports should be the stock library's plus `freeNativeString` and
+`setOwnedWebviewEventHandler` (`nm -gU`). Put it in
+`desktop/native/macos-arm64/` and run a dev build to test it; ship the
+workflow's builds.
+
+When bumping electrobun, re-cut this patch and the SDK one against the new tag,
+rebuild, and update the checksums, commit hash and `ELECTROBUN_VERSION`.

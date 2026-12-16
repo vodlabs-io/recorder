@@ -1,0 +1,167 @@
+diff --git a/sdks/main/proc/native.ts b/sdks/main/proc/native.ts
+index c98a127..c25668f 100644
+--- a/sdks/main/proc/native.ts
++++ b/sdks/main/proc/native.ts
+@@ -82,6 +82,11 @@ import { rasterizeNativeText } from "./nativeTextBitmap";
+ import { initializeInsights } from "../core/Insights";
+ import { shutdownUpdater } from "./updaterNative";
+ 
++// The macOS wrapper hands over the strings some exports return, to be read
++// and then released with freeNativeString (see takeNativeString).
++const ownedStringReturn =
++	process.platform === "darwin" ? FFIType.ptr : FFIType.cstring;
++
+ function getElectrobunLibraryPathCandidates(fileName: string) {
+ 	const candidates = new Set<string>();
+ 	candidates.add(join(process.cwd(), fileName));
+@@ -642,11 +647,11 @@ const core = (() => {
+ 			},
+ 			getAllDisplays: {
+ 				args: [],
+-				returns: FFIType.cstring,
++				returns: ownedStringReturn,
+ 			},
+ 			getPrimaryDisplay: {
+ 				args: [],
+-				returns: FFIType.cstring,
++				returns: ownedStringReturn,
+ 			},
+ 			getCursorScreenPoint: {
+ 				args: [],
+@@ -862,6 +867,14 @@ export const native = (() => {
+ 						args: [FFIType.ptr],
+ 						returns: FFIType.void,
+ 					},
++					freeNativeString: {
++						args: [FFIType.ptr],
++						returns: FFIType.void,
++					},
++					setOwnedWebviewEventHandler: {
++						args: [FFIType.function],
++						returns: FFIType.void,
++					},
+ 				}
+ 				: {}),
+ 			...(process.platform === "win32"
+@@ -1090,7 +1103,7 @@ export const native = (() => {
+ 			// Session/Cookie API
+ 			sessionGetCookies: {
+ 				args: [FFIType.cstring, FFIType.cstring],
+-				returns: FFIType.cstring,
++				returns: ownedStringReturn,
+ 			},
+ 			sessionSetCookie: {
+ 				args: [FFIType.cstring, FFIType.cstring],
+@@ -1309,6 +1322,8 @@ type DarwinNativeWrapperSymbols = {
+ 		height: Pointer,
+ 	) => Pointer | null;
+ 	uiFreeTextBitmap: (pixels: Pointer) => void;
++	freeNativeString: (str: Pointer) => void;
++	setOwnedWebviewEventHandler: (handler: JSCallback) => void;
+ };
+ 
+ type WindowsNativeWrapperSymbols = {
+@@ -1327,6 +1342,23 @@ function getDarwinNativeWrapperSymbols(): Partial<DarwinNativeWrapperSymbols> {
+ 	return native_.symbols as unknown as Partial<DarwinNativeWrapperSymbols>;
+ }
+ 
++// Reads a string from an export declared with ownedStringReturn, releasing it
++// when the wrapper handed it over.
++function takeNativeString(
++	value: string | CString | Pointer | bigint | null | undefined,
++): string | null {
++	if (typeof value !== "number" && typeof value !== "bigint") {
++		return value ? value.toString() : null;
++	}
++	const pointer = normalizeFFIPointer(value);
++	if (!pointer) return null;
++	try {
++		return new CString(pointer).toString();
++	} finally {
++		getDarwinNativeWrapperSymbols().freeNativeString?.(pointer);
++	}
++}
++
+ function getWindowsNativeWrapperSymbols(): Partial<WindowsNativeWrapperSymbols> {
+ 	return native_.symbols as unknown as Partial<WindowsNativeWrapperSymbols>;
+ }
+@@ -3150,7 +3182,9 @@ export const Screen = {
+ 	 * @returns Display object for the primary monitor
+ 	 */
+ 	getPrimaryDisplay: (): Display => {
+-		const jsonStr = hasFFI ? core_.symbols.getPrimaryDisplay() : null;
++		const jsonStr = hasFFI
++			? takeNativeString(core_.symbols.getPrimaryDisplay())
++			: null;
+ 		if (!jsonStr) {
+ 			return {
+ 				id: 0,
+@@ -3178,7 +3212,9 @@ export const Screen = {
+ 	 * @returns Array of Display objects
+ 	 */
+ 	getAllDisplays: (): Display[] => {
+-		const jsonStr = hasFFI ? core_.symbols.getAllDisplays() : null;
++		const jsonStr = hasFFI
++			? takeNativeString(core_.symbols.getAllDisplays())
++			: null;
+ 		if (!jsonStr) {
+ 			return [];
+ 		}
+@@ -3307,13 +3343,15 @@ class SessionCookies {
+ 	 */
+ 	get(filter?: CookieFilter): Cookie[] {
+ 		const filterJson = JSON.stringify(filter || {});
+-		const result = native_.symbols.sessionGetCookies(
+-			toCString(this.partitionId),
+-			toCString(filterJson),
++		const result = takeNativeString(
++			native_.symbols.sessionGetCookies(
++				toCString(this.partitionId),
++				toCString(filterJson),
++			),
+ 		);
+ 		if (!result) return [];
+ 		try {
+-			return JSON.parse(result.toString());
++			return JSON.parse(result);
+ 		} catch {
+ 			return [];
+ 		}
+@@ -3519,6 +3557,37 @@ const webviewEventJSCallback = new JSCallback(
+ 	},
+ );
+ 
++// Receives the macOS wrapper's own webview events, whose strings it hands over
++// to be released here. Webview events that core relays still arrive through
++// webviewEventJSCallback.
++const ownedWebviewEventJSCallback = new JSCallback(
++	(id: number, eventNamePtr: Pointer | null, detailPtr: Pointer | null) => {
++		let eventName = "";
++		let detail = "";
++		try {
++			if (eventNamePtr) eventName = new CString(eventNamePtr).toString();
++			if (detailPtr) detail = new CString(detailPtr).toString();
++		} finally {
++			const { freeNativeString } = getDarwinNativeWrapperSymbols();
++			if (eventNamePtr) freeNativeString?.(eventNamePtr);
++			if (detailPtr) freeNativeString?.(detailPtr);
++		}
++
++		webviewEventHandler(id, eventName, detail);
++	},
++	{
++		args: [FFIType.u32, FFIType.ptr, FFIType.ptr],
++		returns: FFIType.void,
++		threadsafe: true,
++	},
++);
++
++if (native) {
++	getDarwinNativeWrapperSymbols().setOwnedWebviewEventHandler?.(
++		ownedWebviewEventJSCallback,
++	);
++}
++
+ const hostBridgePostmessageHandler = new JSCallback(
+ 	(id, msg) => {
+ 		try {
