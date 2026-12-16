@@ -355,7 +355,8 @@ func (r *Registry) runWorker(ctx context.Context, worker *worker) {
 			r.store.SetSessionState(bgCtx, worker.strKey, worker.SessionID, recording.SessionCancelled)
 		}
 	case err != nil:
-		log.Log(bgCtx, sessionFailureLevel(err, strStatus), "Session failed", "error", err)
+		log.Log(bgCtx, sessionFailureLevel(err, strStatus), "Session failed",
+			"error", err, "cause", failureCause(err, strStatus))
 		if errors.Is(err, vlerror.ErrWriteFailed) {
 			// Likely disk full or permission error. Signal the daemon to shut down.
 			select {

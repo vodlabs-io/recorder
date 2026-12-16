@@ -134,7 +134,7 @@ func (w *worker) Run(ctx context.Context) error {
 			}
 			if str.Status == streamer.StatusLive || w.selectedStream == nil {
 				if err := w.initStream(*str); err != nil {
-					return fmt.Errorf("failed to initialize stream: %w", err)
+					return fmt.Errorf("%w: %w", errStreamInit, err)
 				}
 			}
 		case sessionCancelled:
@@ -150,7 +150,7 @@ func (w *worker) Run(ctx context.Context) error {
 				w.logFinalStats()
 				return nil
 			} else {
-				return fmt.Errorf("streamer is offline")
+				return w.nothingRecorded()
 			}
 		case streamLagging, streamPaused:
 			if state == streamPaused {
@@ -215,7 +215,7 @@ func (w *worker) Run(ctx context.Context) error {
 							continue
 						}
 						if err := w.initStream(*str); err != nil {
-							return fmt.Errorf("failed to initialize stream: %w", err)
+							return fmt.Errorf("%w: %w", errStreamInit, err)
 						}
 						w.logger.Info("Applied fresh stream URLs", "host", streamHost(w.selectedStream.URL))
 					case <-time.After(streamRefreshWait):
@@ -225,7 +225,7 @@ func (w *worker) Run(ctx context.Context) error {
 			state = streamRecording
 		case streamRecording:
 			if err := w.initPart(); err != nil {
-				return fmt.Errorf("failed to initialize part: %w", err)
+				return fmt.Errorf("%w: %w", errPartInit, err)
 			}
 			wLogger := w.logger.With("writer", w.writer.Name())
 			recordCtx, cancelRecord := context.WithCancel(ctx)
@@ -254,6 +254,7 @@ func (w *worker) Run(ctx context.Context) error {
 				progressCh)
 			w.output.CurrentPart.EndTime = time.Now()
 			w.recAttempts++
+			w.lastPartErr = err
 			cancelRecord() // Ensure recording context is cancelled
 			// Record has returned, so no sender remains: closing ends the
 			// listener, and waiting for it settles this part's byte total
@@ -342,7 +343,7 @@ func (w *worker) Run(ctx context.Context) error {
 				if w.skipVariant(unsupported.Codec) {
 					continue
 				}
-				return fmt.Errorf("no variant to record in a codec the recorder can convert: %w", err)
+				return fmt.Errorf("%w: %w", errNoVariant, err)
 			}
 			state = streamLagging
 		}
