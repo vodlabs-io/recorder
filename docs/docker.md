@@ -291,6 +291,35 @@ logins fresh. Without it:
 - **Recordings play in the browser.** The Web UI plays and downloads them;
   there is no OS player or file manager to open them in.
 
+## Intel Quick Sync
+
+Merges that re-encode video can use an Intel GPU instead of the CPU. The
+amd64 image carries Intel's runtime and driver for it; what the container
+needs from you is the GPU itself and permission to use it. Add to the
+`recorder` service in `compose.yaml`:
+
+```yaml
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    group_add:
+      - "${RENDER_GID}"
+```
+
+and the GPU's group to `.env`:
+
+```sh
+echo "RENDER_GID=$(stat -c %g /dev/dri/renderD128)" >> .env
+```
+
+Then `docker compose up -d`. In Settings, **Video encoder** then shows Intel
+Quick Sync as working, and `auto` uses it.
+
+It works on 11th-generation Intel Core processors and newer, and on Intel Arc
+cards. Older Intel GPUs need Intel's previous runtime, which the image doesn't
+include, so they encode with x264. If the machine has more than one GPU, the
+Intel one may be `renderD129`: `ls -l /dev/dri/by-path` shows which is which.
+The arm64 image has no Intel runtime.
+
 ## Updating
 
 ```sh
