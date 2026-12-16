@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from
 import { Session } from "electrobun/main";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import { Subjects } from "../../../shared/daemon/subjects";
+import { COOKIE_PREFIX } from "./browser-context";
 import {
   hostAllowed,
+  keepSessionCookies,
   refreshPlatformLogin,
   runPlatformLogin,
   storageCookieScript,
@@ -151,7 +153,7 @@ describe("refreshPlatformLogin without a login descriptor", () => {
 
 // The sign-in window, faked: a test plays the platform's page by filling the
 // login partition's cookie jar and firing navigations.
-type FakeCookie = { name: string; value: string; domain: string };
+type FakeCookie = { name: string; value: string; domain: string; expirationDate?: number };
 type FakeWindow = { closed: boolean; navigate(url: string): void };
 
 const jars = new Map<string, FakeCookie[]>();
@@ -170,6 +172,13 @@ Object.assign(Session, {
       clear: () => jars.set(partition, []),
       remove: (_url: string, name: string) =>
         jars.set(partition, (jars.get(partition) ?? []).filter((c) => c.name !== name)),
+      set: (cookie: FakeCookie) => {
+        const rest = (jars.get(partition) ?? []).filter(
+          (c) => !(c.name === cookie.name && c.domain === cookie.domain),
+        );
+        jars.set(partition, [...rest, cookie]);
+        return true;
+      },
     },
     clearStorageData: () => {},
   }),
@@ -293,5 +302,98 @@ describe("runPlatformLogin", () => {
         sign_in: true,
       }),
     ]);
+  });
+});
+
+// keepSessionCookies dates a login's session-only cookies in its webview, so
+// the webview still holds them after the app restarts. Without it a SOOP or
+// CHZZK login, whose session cookie has no expiry, turned Expired at the first
+// refresh after every launch.
+describe("keepSessionCookies", () => {
+  const soop = {
+    url: "https://login.sooplive.com/",
+    cookie_domains: ["sooplive.com"],
+    session_cookie: "AuthTicket",
+  };
+  const now = Date.UTC(2026, 11, 16);
+  const nowS = Math.floor(now / 1000);
+  const soopJar = (): FakeCookie[] => jars.get("persist:soop") ?? [];
+  const byName = (name: string) => soopJar().find((c) => c.name === name);
+
+  beforeEach(() => jars.clear());
+
+  test("dates the session-only cookies of a login whose session cookie has no expiry", () => {
+    jars.set("persist:soop", [
+      { name: "AuthTicket", value: "t", domain: ".sooplive.com" },
+      { name: "UserTicket", value: "u", domain: ".sooplive.com" },
+      { name: "_ga", value: "g", domain: ".sooplive.com", expirationDate: nowS + 100 },
+      { name: "other", value: "o", domain: ".example.com" },
+      { name: `${COOKIE_PREFIX}result`, value: "r", domain: ".sooplive.com" },
+    ]);
+
+    expect(keepSessionCookies(soop, "persist:soop", now)).toBe(2);
+
+    expect(byName("AuthTicket")?.expirationDate).toBe(nowS + 30 * 24 * 60 * 60);
+    expect(byName("UserTicket")?.expirationDate).toBe(nowS + 30 * 24 * 60 * 60);
+    expect(byName("AuthTicket")?.value).toBe("t");
+    // The platform's own expiry, other sites' cookies and the signed-fetch
+    // relay's cookies stay as they are.
+    expect(byName("_ga")?.expirationDate).toBe(nowS + 100);
+    expect(byName("other")?.expirationDate).toBeUndefined();
+    expect(byName(`${COOKIE_PREFIX}result`)?.expirationDate).toBeUndefined();
+  });
+
+  test("leaves a login whose session cookie the platform dated alone", () => {
+    jars.set("persist:soop", [
+      { name: "AuthTicket", value: "t", domain: ".sooplive.com", expirationDate: nowS + 100 },
+      { name: "UserTicket", value: "u", domain: ".sooplive.com" },
+    ]);
+
+    expect(keepSessionCookies(soop, "persist:soop", now)).toBe(0);
+    expect(byName("UserTicket")?.expirationDate).toBeUndefined();
+  });
+
+  test("does nothing when the partition is signed out, or the login names no session cookie", () => {
+    jars.set("persist:soop", [{ name: "UserTicket", value: "u", domain: ".sooplive.com" }]);
+    expect(keepSessionCookies(soop, "persist:soop", now)).toBe(0);
+    expect(keepSessionCookies({ ...soop, session_cookie: "" }, "persist:soop", now)).toBe(0);
+    expect(byName("UserTicket")?.expirationDate).toBeUndefined();
+  });
+
+  test("a sign-in stores the jar undated, then dates it in the window", async () => {
+    jest.useFakeTimers();
+    try {
+      windows.length = 0;
+      const sets: unknown[] = [];
+      const session = {
+        request: async (subject: string, payload?: unknown) => {
+          if (subject === Subjects.platforms) return [{ name: "soop", login: soop }];
+          if (subject === Subjects.platformLoginList) return [];
+          if (subject === Subjects.platformLoginSet) {
+            sets.push(payload);
+            return {};
+          }
+          throw new Error(`unexpected request ${subject}`);
+        },
+      } as unknown as DaemonSession;
+
+      const done = runPlatformLogin(session, "soop");
+      await advance(0);
+      jars.set("persist:soop", [{ name: "AuthTicket", value: "t", domain: ".sooplive.com" }]);
+      windows[0].navigate("https://www.sooplive.com/");
+      await advance(3000);
+
+      expect(await done).toBe(true);
+      // What the daemon stores is the platform's cookie, undated.
+      expect(sets).toEqual([
+        expect.objectContaining({
+          cookies: [expect.objectContaining({ name: "AuthTicket", expires: undefined })],
+        }),
+      ]);
+      // What the webview keeps is dated, so it outlives the app.
+      expect(typeof byName("AuthTicket")?.expirationDate).toBe("number");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

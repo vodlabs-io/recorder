@@ -100,8 +100,11 @@ func (s *Service) handlePlatformLoginSet(req micro.Request) {
 		CapturedAt: time.Now().Unix(),
 		Healthy:    true, // fresh login is assumed valid until a check says otherwise
 	}
-	if prev, ok := s.cookies.Get(payload.Platform); ok && !payload.SignIn {
-		keepHealth(&sess, prev, login.SessionCookie)
+	if prev, ok := s.cookies.Get(payload.Platform); ok {
+		keepSessionOnly(&sess, prev)
+		if !payload.SignIn {
+			keepHealth(&sess, prev, login.SessionCookie)
+		}
 	}
 	if err := s.cookies.Set(sess); err != nil {
 		respond(req, fail(errInternal, fmt.Sprintf("failed to store login: %v", err)))
@@ -140,6 +143,28 @@ func keepHealth(sess *platformauth.Session, prev platformauth.Session, sessionCo
 		return
 	}
 	sess.Healthy, sess.Refused, sess.LastCheckedAt = prev.Healthy, prev.Refused, prev.LastCheckedAt
+}
+
+// keepSessionOnly keeps undated each cookie prev stored without an expiry that
+// comes back unchanged with one. The desktop dates a login's session-only
+// cookies in its webview so they survive an app restart (keepSessionCookies in
+// desktop/src/bun/platform-login.ts); that date is the app's, not the
+// platform's, and stored here it would show as the login's expiry and turn the
+// login Expired when it passed. A cookie the platform sets again with a new
+// value keeps whatever expiry the platform gave it.
+func keepSessionOnly(sess *platformauth.Session, prev platformauth.Session) {
+	for i, c := range sess.Cookies {
+		if c.Expires <= 0 {
+			continue
+		}
+		for _, p := range prev.Cookies {
+			if p.Expires <= 0 && p.Name == c.Name && p.Domain == c.Domain &&
+				p.Path == c.Path && p.Value == c.Value {
+				sess.Cookies[i].Expires = 0
+				break
+			}
+		}
+	}
 }
 
 // hasCookie reports whether the jar contains a non-empty cookie by name.

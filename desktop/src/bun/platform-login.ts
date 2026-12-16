@@ -156,6 +156,61 @@ function captureCookies(login: LoginFlow, partition: string): DaemonCookie[] | n
     }));
 }
 
+// How long a session-only login cookie is kept in the login webview once
+// keepSessionCookies has dated it. Every capture dates it again, so it runs out
+// only when the app stays closed this long.
+const SESSION_COOKIE_KEEP_S = 30 * 24 * 60 * 60;
+
+// keepSessionCookies dates the login partition's session-only cookies, so the
+// webview keeps them when the app quits. Some platforms (SOOP, CHZZK, FC2 Live)
+// sign in with a session cookie that has no expiry: the webview drops it when
+// the app closes, the refresh at the next launch finds it gone, and a login the
+// platform still accepts turned Expired seconds after every launch. Only a
+// login whose session cookie is session-only is touched, and only the cookies
+// the stored jar keeps (see captureCookies); the platform still ends the
+// session when it wants to, which the next refresh sees as before. The daemon
+// keeps such a cookie undated in the stored jar (see keepSessionOnly in
+// internal/vlapi), so this date never shows as the login's expiry.
+//
+// Called only while a webview of the partition is open: on Windows the cookie
+// API reaches a partition through one of its views. Returns how many cookies
+// it dated.
+//
+// PRIVACY: the cookies are written back into the same platform's own partition
+// they were read from; nothing leaves the webview.
+export function keepSessionCookies(
+  login: LoginFlow,
+  partition: string,
+  nowMs: number = Date.now(),
+): number {
+  if (!login.session_cookie) return 0;
+  try {
+    const s = Session.fromPartition(partition);
+    const keep = s.cookies
+      .get({})
+      .filter((c) => hostAllowed(login.cookie_domains, c.domain))
+      .filter((c) => !c.name.startsWith(COOKIE_PREFIX));
+    const sessionCookie = keep.find((c) => c.name === login.session_cookie && !!c.value);
+    if (!sessionCookie || sessionCookie.expirationDate) return 0;
+    const expirationDate = Math.floor(nowMs / 1000) + SESSION_COOKIE_KEEP_S;
+    let dated = 0;
+    let failed = 0;
+    for (const c of keep) {
+      if (c.expirationDate) continue;
+      if (s.cookies.set({ ...c, expirationDate }) === false) failed++;
+      else dated++;
+    }
+    if (failed > 0) {
+      // PRIVACY: counts only, never cookie names or values.
+      console.warn(`platform login: ${failed} session cookie(s) could not be kept (${partition})`);
+    }
+    return dated;
+  } catch (err) {
+    console.warn(`platform login: keeping session cookies failed (${partition})`, err);
+    return 0;
+  }
+}
+
 // How long a background refresh waits after copying storage values into
 // cookies (see storageCookieScript) before it captures the jar.
 const STORAGE_COPY_SETTLE_MS = 500;
@@ -383,6 +438,7 @@ export async function runPlatformLogin(
               cookies: fresh,
               sign_in: true,
             });
+            keepSessionCookies(login, partition);
             finish(true);
           } catch (err) {
             console.error("platform login: failed to store cookies", err);
@@ -515,6 +571,7 @@ export async function refreshPlatformLogin(
           if (cookies && cookies.length > 0) {
             // PRIVACY: cookies go ONLY to the local daemon over local NATS.
             await session.request(Subjects.platformLoginSet, { platform, cookies });
+            keepSessionCookies(login, partition);
             return "refreshed";
           }
           // The page loaded but the session cookie is gone from the jar the
