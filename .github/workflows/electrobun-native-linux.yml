@@ -4,12 +4,14 @@
 # own rather than the one the partition's webviews use, so cookie reads answer
 # from a snapshot frozen at first use and desktop platform login can never
 # finish; patches/electrobun-<version>-linux-cookie-api.patch fixes it, and also
-# lets sign-in views open popup windows. This mirrors
+# lets sign-in views open popup windows. electrobun-<version>-linux-native-strings.patch
+# lets the patched SDK release the strings the wrapper hands it. This mirrors
 # the Linux leg of electrobun's own release workflow closely enough to produce
 # the one artefact we need: libNativeWrapper.so.
 #
-# Manual only — it only needs re-running when the patch or the pinned electrobun
-# version changes. See patches/README.md.
+# Runs by hand, and on pull requests that change a Linux patch or this
+# workflow, so a patch change is built before it merges. Commit the artifact to
+# desktop/native/linux-x64/. See patches/README.md.
 name: Build patched electrobun native (Linux)
 
 on:
@@ -19,35 +21,48 @@ on:
         description: "electrobun tag to patch and build"
         required: true
         default: "v2.0.7"
+  pull_request:
+    paths:
+      - "patches/electrobun-*-linux-*.patch"
+      - ".github/workflows/electrobun-native-linux.yml"
+
+permissions:
+  contents: read
 
 jobs:
   build:
     # Upstream's own Linux runner: Hutch's toolchain needs glibc 2.38+.
     runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event.inputs.electrobun_tag || 'v2.0.7' }}
+    # A hung runner otherwise burns hours silently (GitHub's own default is 6h)
+    # before anyone notices.
+    timeout-minutes: 45
     steps:
       - name: Checkout recorder (for the patch)
         uses: actions/checkout@v7
         with:
           path: recorder
+          persist-credentials: false
 
       - name: Checkout electrobun
         uses: actions/checkout@v7
         with:
           repository: blackboardsh/electrobun
-          ref: ${{ github.event.inputs.electrobun_tag }}
+          ref: ${{ env.TAG }}
           submodules: recursive
           path: electrobun
+          persist-credentials: false
 
-      - name: Apply patch
+      - name: Apply patches
         shell: bash
         working-directory: electrobun
-        env:
-          TAG: ${{ github.event.inputs.electrobun_tag }}
         run: |
           set -euo pipefail
-          patch_file="../recorder/patches/electrobun-${TAG#v}-linux-cookie-api.patch"
-          git apply --check "$patch_file"
-          git apply "$patch_file"
+          # In this order: native-strings is cut on top of cookie-api.
+          for name in linux-cookie-api linux-native-strings; do
+            git apply "../recorder/patches/electrobun-${TAG#v}-$name.patch"
+          done
           git --no-pager diff --stat
 
       # electrobun's own vendorLinuxDeps() list (package/build.ts), which is what
@@ -90,6 +105,17 @@ jobs:
       - name: Build
         run: hutch build.ts --release --core-only
         working-directory: electrobun/package
+
+      - name: Check the wrapper's exports
+        shell: bash
+        working-directory: electrobun/package
+        run: |
+          set -euo pipefail
+          exports="$(nm -D --defined-only dist/libNativeWrapper.so)"
+          for sym in freeNativeString setOwnedWebviewEventHandler initWebview sessionGetCookies; do
+            grep -qE " T $sym$" <<<"$exports" || { echo "missing $sym"; exit 1; }
+          done
+          sha256sum dist/libNativeWrapper.so
 
       - name: Upload libNativeWrapper.so
         uses: actions/upload-artifact@v7
