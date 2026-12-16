@@ -468,7 +468,12 @@ the one for the build's architecture over the stock library in
 and fails the build rather than falling back, or when `ELECTROBUN_VERSION`
 beside it is not the release being built.
 
-ARTEFACTS_TODO
+The committed copies are `v2.0.7` builds, from
+`ecf2f0ca8d273c49f51907b26d86178669a0ecec` with this patch applied, built by
+workflow run 49791180099:
+
+- x64: SHA-256 `11a55b748f51eb30d12ef5f3fba8c2f3ea1c786017baa4e1df29cdd04d8e68db`.
+- arm64: SHA-256 `29012c1e1005b56e6dfc48908e212d52c02ccd2a3dd78789e104206bf3982401`.
 
 ### Rebuilding
 
