@@ -28,8 +28,9 @@ import (
 // while the inputs are still present, and a group whose inputs are already gone
 // but whose output exists (a crash between concat and cleanup) is treated as
 // produced. The per-file move row is enqueued idempotently, so a re-run never
-// queues a duplicate move. A group that lost some of its inputs, with no output
-// yet, is joined from the ones left and reported.
+// queues a duplicate move. An FLV part whose own convert job never ran is
+// converted here. A group that lost some of its inputs, with no output yet, is
+// joined from the ones left and reported.
 func (j *job) processGroupJob(ctx context.Context, logger *slog.Logger, s *Service) error {
 	if j.groupOutput == "" || len(j.groupInputs) == 0 {
 		return fmt.Errorf("group job missing inputs or output")
@@ -40,6 +41,19 @@ func (j *job) processGroupJob(ctx context.Context, logger *slog.Logger, s *Servi
 	present, missing := j.presentInputs(inputs)
 	_, statErr := os.Stat(outPath)
 	outExists := statErr == nil
+
+	if len(missing) > 0 && !outExists {
+		produced, err := s.fileMoveQueued(ctx, j.vod.SessionID, j.groupOutput)
+		if err != nil {
+			return err
+		}
+		if !produced && j.convertMissing(ctx, logger, missing) {
+			present, missing = j.presentInputs(inputs)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 
 	switch {
 	case len(missing) == 0:
@@ -559,6 +573,33 @@ func (j *job) deleteGroupInputs(logger *slog.Logger, deletePartFiles bool, leftO
 			logger.Warn("Failed to remove raw part dir", "path", dir, "error", err)
 		}
 	}
+}
+
+// convertMissing converts the FLV parts among stems whose raw file is on disk
+// but whose intermediate is not, as when the recorder stopped as the part
+// ended and its convert job was never queued. It reports whether any was
+// converted.
+func (j *job) convertMissing(ctx context.Context, logger *slog.Logger, stems []string) bool {
+	if j.vod.WriterName != "flvwriter" {
+		return false
+	}
+	converted := false
+	for _, stem := range stems {
+		raw := filepath.Join(j.vod.BaseOutDir, stem+".ts")
+		if _, err := os.Stat(raw); err != nil {
+			continue
+		}
+		logger.Warn("Converting a part whose conversion never ran", "part", stem)
+		if err := j.convertFLVPart(ctx, logger, raw); err != nil {
+			if ctx.Err() != nil {
+				return converted
+			}
+			logger.Warn("Failed to convert the part", "part", stem, "error", err)
+			continue
+		}
+		converted = true
+	}
+	return converted
 }
 
 // presentInputs splits the group's input paths into those on disk and the

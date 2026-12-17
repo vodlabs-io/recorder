@@ -62,6 +62,12 @@ type Service struct {
 	processCtx context.Context
 	startOnce  sync.Once
 	started    atomic.Bool
+
+	// queueDone closes once every recording sent to PendingRecordings is
+	// written to the queue; queueClosed marks FinishQueue as called.
+	queueDone   chan struct{}
+	queueOnce   sync.Once
+	queueClosed atomic.Bool
 }
 
 func Init(
@@ -102,6 +108,7 @@ func Init(
 	s := &Service{
 		PendingRecordings:    pendingRecordings,
 		WorkerDone:           workerDone,
+		queueDone:            make(chan struct{}),
 		moverDone:            moverDone,
 		jobAvailable:         jobAvailable,
 		spaceAvailable:       spaceAvailable,
@@ -142,9 +149,19 @@ func (s *Service) Start() {
 }
 
 // CancelProcessing aborts any in-flight job and prevents new jobs from being
-// processed. Safe to call multiple times.
+// processed. Recordings sent afterwards are still queued for the next start.
+// Safe to call multiple times.
 func (s *Service) CancelProcessing() {
 	s.processCancel()
+}
+
+// FinishQueue closes PendingRecordings, once nothing will send to it again.
+// Close then waits for what it holds to be queued. Safe to call multiple times.
+func (s *Service) FinishQueue() {
+	s.queueOnce.Do(func() {
+		s.queueClosed.Store(true)
+		close(s.PendingRecordings)
+	})
 }
 
 func (s *Service) Close() {
@@ -153,6 +170,9 @@ func (s *Service) Close() {
 	s.processCancel()
 	if s.started.Load() {
 		<-s.moverDone
+		if s.queueClosed.Load() {
+			<-s.queueDone
+		}
 	}
 	if s.db != nil {
 		s.db.Close()

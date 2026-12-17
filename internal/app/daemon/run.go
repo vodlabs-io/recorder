@@ -32,8 +32,8 @@ func (a *App) Run(ctx context.Context) error {
 		serviceCancel() // Stop recording sessions; processing keeps draining.
 	}
 
-	a.sessionReg.Wait()                // Wait for all session workers to finish
-	close(a.procSvc.PendingRecordings) // Signal processing worker to finish
+	a.sessionReg.Wait()     // Wait for all session workers to finish
+	a.procSvc.FinishQueue() // Signal processing worker to finish
 
 	select {
 	case <-a.procSvc.WorkerDone: // Processing worker already finished

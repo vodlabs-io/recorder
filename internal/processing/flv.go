@@ -21,18 +21,23 @@ func (j *job) processFLVConvert(ctx context.Context, logger *slog.Logger) error 
 	if err := folderGone(j.vod.BaseOutDir); err != nil {
 		return err
 	}
+	return j.convertFLVPart(ctx, logger, j.inputPath)
+}
 
-	outputPath := j.inputPath
+// convertFLVPart converts the flvwriter part at inputPath into the .mp4
+// intermediate beside it.
+func (j *job) convertFLVPart(ctx context.Context, logger *slog.Logger, inputPath string) error {
+	outputPath := inputPath
 	if before, ok := strings.CutSuffix(outputPath, ".ts"); ok {
 		outputPath = before + ".mp4"
 	} else if !strings.HasSuffix(outputPath, ".mp4") {
 		outputPath = outputPath + ".mp4"
 	}
 
-	args := flvConvertArgs(j.inputPath, outputPath, j.provenanceRecord(filepath.Base(outputPath)),
-		hevcVideo(ctx, logger, j.inputPath))
+	args := flvConvertArgs(inputPath, outputPath, j.provenanceRecord(filepath.Base(outputPath)),
+		hevcVideo(ctx, logger, inputPath))
 
-	logger.Info("Converting flvwriter part", "input", j.inputPath, "output", outputPath)
+	logger.Info("Converting flvwriter part", "input", inputPath, "output", outputPath)
 	j.writeLogFile(fmt.Sprintf("Converting .ts to .mp4 with args: %s\n", strings.Join(args, " ")))
 
 	return j.runFFmpeg(ctx, args, outputPath, logger)

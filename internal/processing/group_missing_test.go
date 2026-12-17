@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/vodlabs-io/recorder/internal/ffmpeg"
+	"github.com/vodlabs-io/recorder/internal/recording"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 	"github.com/vodlabs-io/recorder/internal/vlstate"
 )
@@ -93,5 +95,47 @@ func TestGroupWithNoPartLeftFails(t *testing.T) {
 	err := j.processGroupJob(context.Background(), discardLogger(), s)
 	if err == nil || errors.Is(err, errFolderGone) {
 		t.Fatalf("processGroupJob = %v, want the inputs-missing error", err)
+	}
+}
+
+// An FLV part whose convert job never ran is converted by its group and
+// joined, not left out.
+func TestGroupConvertsAPartNeverConverted(t *testing.T) {
+	ffPath, err := ffmpeg.Path()
+	if err != nil {
+		t.Skipf("no bundled ffmpeg: %v", err)
+	}
+	if _, err := ffmpeg.ProbePath(); err != nil {
+		t.Skipf("no bundled ffprobe: %v", err)
+	}
+	s := newTestService(t)
+	s.store = vlstate.NewStore(nil)
+	s.resolveDelete = func(context.Context, streamer.StreamerKey) bool { return true }
+	dir := t.TempDir()
+	for _, stem := range []string{"pt1_best", "pt2_best"} {
+		cmd := exec.CommandContext(t.Context(), ffPath, "-hide_banner", "-v", "error",
+			"-f", "lavfi", "-i", "testsrc=size=320x240:rate=10",
+			"-t", "3", "-c:v", "libx264", "-g", "10", "-pix_fmt", "yuv420p",
+			"-f", "mpegts", "-y", filepath.Join(dir, stem+".ts"))
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Skipf("bundled ffmpeg cannot synthesise test media: %v: %s", err, b)
+		}
+	}
+	j := &job{id: 1, groupInputs: []string{"pt1_best", "pt2_best"}, groupOutput: "vod1.mp4"}
+	j.vod = recording.Output{WriterName: "flvwriter", BaseOutDir: dir, Platform: "tiktok", Username: "alice", SessionID: "sess"}
+	// Only the second part's convert job ran.
+	if err := j.convertFLVPart(context.Background(), discardLogger(), filepath.Join(dir, "pt2_best.ts")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := j.processGroupJob(context.Background(), discardLogger(), s); err != nil {
+		t.Fatalf("processGroupJob: %v", err)
+	}
+	probe, err := ffmpeg.Probe(context.Background(), discardLogger(), filepath.Join(dir, "vod1.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probe.Duration < 5.5 || probe.Duration > 6.5 {
+		t.Errorf("output lasts %.1fs, want ~6s from both parts", probe.Duration)
 	}
 }
