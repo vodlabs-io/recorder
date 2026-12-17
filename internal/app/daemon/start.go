@@ -248,6 +248,9 @@ func (a *App) start(ctx context.Context) (err error) {
 	if err != nil {
 		return fmt.Errorf("failed to initialize API service: %w", err)
 	}
+	if err := a.apiSvc.RefreshTags(ctx); err != nil {
+		a.log.Warn("Failed to publish tags", "error", err)
+	}
 
 	// Before the first checks run, so one refused for want of a browser context
 	// is already parked against a desktop app that may connect later.

@@ -21,3 +21,14 @@ urls = [
 # [[rules]]
 # tiktok = ["example1", "example2"]
 # record = false
+
+# Tags group streamers under names of your own, such as a game or a community.
+# Listing a streamer under a tag never adds it to the list above. Supported keys:
+#   name  = "..."   → the tag's name: up to 40 characters, no commas
+#   color = "..."   → optional: blue, cyan, teal, green, indigo, violet or pink (gray if unset)
+#
+# [[tags]]
+# name = "Valorant"
+# color = "blue"
+# twitch = ["example1"]
+# kick = ["example2"]

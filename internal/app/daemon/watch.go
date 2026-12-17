@@ -85,6 +85,9 @@ func (a *App) watchStreamerConfigFile(ctx context.Context) {
 		case a.cloudClient.ResubscribeCh <- struct{}{}:
 		default: // a resubscribe is already queued; it will pick up the latest file
 		}
+		if err := a.apiSvc.RefreshTags(ctx); err != nil {
+			a.log.Warn("Failed to publish tags", "error", err)
+		}
 	}
 
 	ticker := time.NewTicker(streamersPollInterval)

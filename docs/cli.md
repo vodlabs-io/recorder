@@ -35,21 +35,39 @@ stdout is not a terminal they print the current state once and exit, and
 | Command | What it does |
 | --- | --- |
 | `vod streamer add <url>`<br>`vod streamer add <platform> <username>` | Track a streamer without following its status. Takes `--variant`. Alias: `str`. |
-| `vod streamer list` | List tracked streamers, their status and settings. `-p <platform>` filters. |
+| `vod streamer list` | List tracked streamers, their status, settings and tags. `-p <platform>`, `--tag` and `--untagged` filter. |
 | `vod streamer remove <url>` | Stop tracking a streamer. Alias: `rm`. |
 | `vod streamer disable <url>` | Stop recording a streamer, but keep watching whether they are live. |
 | `vod streamer enable <url>` | Record a disabled streamer again. |
 | `vod streamer check <url>` | Check a streamer's status now and print it, or why the check failed. With a platform login stored, the check runs in the background instead. |
 | `vod streamer variant <url> [variant]` | Set a streamer's quality, or clear it when no variant is given. |
+| `vod streamer tag <url> <tag>…`<br>`vod streamer untag <url> <tag>…` | Add tags to a streamer, creating any that don't exist yet, or take tags off. |
 | `vod streamer config path`<br>`vod streamer config edit` | Print or edit the streamers file. |
 
 Every command that takes `<url>` also accepts `<platform> <username>`.
+
+## Tags
+
+Tags group streamers under names of your own, such as a game or a community.
+A recording has the tags of its streamer.
+
+| Command | What it does |
+| --- | --- |
+| `vod tags` | List tags and how many streamers have each. Takes `--json`. |
+| `vod tags rename <tag> <new name>` | Rename a tag. Renaming it to another tag's name merges the two, after asking; `--yes` merges without asking. |
+| `vod tags color <tag> <color>` | Set a tag's color: `gray`, `blue`, `cyan`, `teal`, `green`, `indigo`, `violet` or `pink`. |
+| `vod tags delete <tag>` | Delete a tag, after asking; `--yes` doesn't ask. Its streamers and their recordings stay. Alias: `rm`. |
+
+`vod streamer list` and `vod vods list` take `--tag <tag>`, or `-t`, to show
+only streamers or recordings with that tag. Repeat it to show those with any
+of several tags. `--untagged` shows the ones without tags, and with `--tag` it
+adds them to what `--tag` shows. Tag names match whole, ignoring case.
 
 ## Recordings
 
 | Command | What it does |
 | --- | --- |
-| `vod vods list` | List recordings, newest first. Filter with `-p <platform>` and `-u <username>`; `-n` sets how many (50 by default); `--rescan` re-reads the folders first; `--paths` prints only folder paths; `--favorites`, `--protected` and `--deleting-soon` narrow it further. Alias: `recordings`. |
+| `vod vods list` | List recordings, newest first. Filter with `-p <platform>` and `-u <username>`; `-n` sets how many (50 by default); `--rescan` re-reads the folders first; `--paths` prints only folder paths; `--favorites`, `--protected`, `--deleting-soon`, `--tag` and `--untagged` narrow it further. Alias: `recordings`. |
 | `vod vods favorite <folder>…`<br>`vod vods unfavorite <folder>…` | Add recordings to your favorites, or remove them. |
 | `vod vods protect <folder>…`<br>`vod vods protect --streamer <platform> <username>`<br>`vod vods protect --platform <platform>` | Protect recordings from cleanup: one by one, every recording of a streamer, or every recording on a platform, including future ones. `vod vods unprotect` takes the same arguments and removes only that protection. |
 | `vod merge <folder>` | Join a recording's files into one `vod.mp4`, or `vod.webm` when WebM parts can be joined without re-encoding. It is queued; `--keep-parts` keeps the originals as `.bak` files. |
