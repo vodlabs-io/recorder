@@ -234,11 +234,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15 # Apple Silicon
+          - runner: macos-26 # Apple Silicon
             name: macos-arm64
             installer: '*macos-arm64*.dmg'
             friendly: VodLabs-Recorder-macOS-arm64.dmg
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             name: macos-x64
             installer: '*macos-x64*.dmg'
             friendly: VodLabs-Recorder-macOS-x64.dmg
@@ -508,9 +508,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15 # Apple Silicon
+          - runner: macos-26 # Apple Silicon
             arch: arm64
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             arch: amd64
     runs-on: ${{ matrix.runner }}
     permissions:
