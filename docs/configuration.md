@@ -97,6 +97,24 @@ A rule can set `variant`, `output_template`, `split_size`, `split_duration`,
 Use `"off"` for `split_size`, `split_duration` or `archive_dir` to turn that
 setting off for those streamers only.
 
+Tags group streamers under names of your own, such as a game or a community:
+
+```toml
+[[tags]]
+name = "Valorant"
+color = "blue"
+twitch = ["example"]
+kick = ["example2"]
+```
+
+A tag's name can be up to 40 characters, without commas, and two names that
+differ only in case are the same tag. `color` is optional: `blue`, `cyan`,
+`teal`, `green`, `indigo`, `violet` or `pink`, or gray when it's left out.
+Listing a streamer under a tag doesn't add it to `[streamers]`, and a streamer
+you remove keeps its tags, so they come back if you add it again. A recording
+has the tags of its streamer. `vod streamer tag` and `vod tags` edit tags for
+you; see the [command-line reference](cli.md#tags).
+
 ## Automatic cleanup
 
 Cleanup deletes old recordings so the disk doesn't fill. It is off until you

@@ -29,6 +29,7 @@ func (a *App) Commands() []*cli.Command {
 	return []*cli.Command{
 		a.statusCommand(),
 		a.streamerCommand(),
+		a.tagsCommand(),
 		a.vodsCommand(),
 		a.cleanupCommand(),
 		a.platformsCommand(),

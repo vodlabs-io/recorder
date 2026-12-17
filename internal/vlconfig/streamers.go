@@ -26,6 +26,8 @@ type StreamersFile struct {
 	listed streamer.StreamerRefs
 	// rules preserved verbatim from the [[rules]] section.
 	rules []streamerRule
+	// tags from the [[tags]] section, sorted by name.
+	tags []tag
 }
 
 func NewStreamersFile(path string) (*StreamersFile, error) {
@@ -125,6 +127,7 @@ func (sf *StreamersFile) Load() error {
 		return err
 	}
 	sf.rules = rules
+	sf.tags = loadTags(k)
 	return nil
 }
 
@@ -272,10 +275,11 @@ type tomlKV struct {
 	val any
 }
 
-// Write serializes a StreamersFile to disk. Within [streamers] and each
-// [[rules]] entry the keys are emitted in a deliberate order: options before
-// username lists, and urls before username lists, rather than the
-// alphabetical order a map would impose, keeping the file easy to read.
+// Write serializes a StreamersFile to disk: [streamers], then [[rules]], then
+// [[tags]]. Within [streamers] and each [[rules]] entry the keys are emitted in
+// a deliberate order: options before username lists, and urls before username
+// lists, rather than the alphabetical order a map would impose, keeping the
+// file easy to read.
 func (sf *StreamersFile) Write() error {
 	sf.mu.Lock()
 	defer sf.mu.Unlock()
@@ -293,6 +297,12 @@ func (sf *StreamersFile) Write() error {
 		buf.WriteString("\n[[rules]]\n")
 		if err := writeKVs(&buf, r.toKVs()); err != nil {
 			return fmt.Errorf("failed to encode rule: %w", err)
+		}
+	}
+	for _, t := range sf.tags {
+		buf.WriteString("\n[[tags]]\n")
+		if err := writeKVs(&buf, t.toKVs()); err != nil {
+			return fmt.Errorf("failed to encode tag: %w", err)
 		}
 	}
 
