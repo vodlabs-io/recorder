@@ -49,6 +49,7 @@ type worker struct {
 	selectedStream      *stream.Stream
 	curPart             writer.PartSpec // Layout of the part currently recording, as the writer laid it out
 	recAttempts         int             // Total recording attempts across all parts
+	lastPartErr         error           // What the last recording attempt ended with
 	notifyCh            chan struct{}   // Channel to receive notifications of streamer changes
 	metaCh              chan struct{}   // Channel to receive notifications for the metadata log
 	LagReportCh         chan<- streamer.StreamerKey

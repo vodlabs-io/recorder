@@ -98,6 +98,24 @@ func TestHandlerLimitsEachCallSite(t *testing.T) {
 	}
 }
 
+func TestHandlerGroupsByCause(t *testing.T) {
+	ft := setup(t, true)
+	log := slog.New(Handler(slog.DiscardHandler))
+	for _, cause := range []string{"nothing-recorded", "part-init", "nothing-recorded"} {
+		log.Error("Session failed", "error", errors.New("x"), CauseKey, cause)
+	}
+	got := ft.taken()
+	if len(got) != 2 {
+		t.Fatalf("sent %d events, want one per cause", len(got))
+	}
+	for i, cause := range []string{"nothing-recorded", "part-init"} {
+		ev := got[i]
+		if ev.Tags[CauseKey] != cause || !slices.Equal(ev.Fingerprint, []string{"{{ default }}", cause}) {
+			t.Errorf("event %d: tag %q, fingerprint %v, want cause %q", i, ev.Tags[CauseKey], ev.Fingerprint, cause)
+		}
+	}
+}
+
 func TestBugReportSentWhileErrorReportsOff(t *testing.T) {
 	ft := setup(t, false)
 	id, err := SendBugReport(BugReport{
