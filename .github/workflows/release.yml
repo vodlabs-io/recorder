@@ -37,7 +37,9 @@ jobs:
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
-      WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+      # Empty on a manual run, which builds unsigned: Azure takes the signing
+      # login only from the release environment.
+      WINDOWS_SIGN_ACCOUNT: ${{ github.event_name == 'push' && vars.WINDOWS_SIGN_ACCOUNT || '' }}
       WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
       # Creates the Sentry release; those steps are skipped while unset.
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -260,7 +262,9 @@ jobs:
     env:
       # Read by scripts/sign-win-bundle.ts during the Windows build.
       WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
-      WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+      # Empty on a manual run, which builds unsigned: Azure takes the signing
+      # login only from the release environment.
+      WINDOWS_SIGN_ACCOUNT: ${{ github.event_name == 'push' && vars.WINDOWS_SIGN_ACCOUNT || '' }}
       WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
