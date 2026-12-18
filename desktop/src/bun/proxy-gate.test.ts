@@ -256,7 +256,7 @@ describe("ProxyGate's windows", () => {
   let files: Map<string, string>;
   let gate: ProxyGate;
   let given: number[];
-  const CONFIG = "/cfg/config.toml";
+  const CONFIG = "C:\\cfg\\config.toml";
   // A native wrapper that takes any port.
   const give = (port: number) => {
     given.push(port);
@@ -264,12 +264,12 @@ describe("ProxyGate's windows", () => {
   };
 
   beforeEach(() => {
-    files = new Map([["/cfg/proxy-relay.key", KEY]]);
+    files = new Map([["C:\\cfg\\proxy-relay.key", KEY]]);
     given = [];
     gate = new ProxyGate({
-      env: { VLREC_CONFIG_DIR: "/cfg" },
+      env: { VLREC_CONFIG_DIR: "C:\\cfg" },
       platform: "win32",
-      home: "/home/a",
+      home: "C:\\Users\\a",
       readFile: (p) => files.get(p) ?? null,
     });
   });
