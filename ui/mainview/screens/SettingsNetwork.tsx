@@ -14,6 +14,7 @@ import {
   type ProxyState,
   type ProxyStatus,
   type ProxyTestResult,
+  type ProxyWindows,
 } from "@/lib/daemon"
 import { formEdited, formFrom, nextForm, type ProxyForm } from "@/lib/proxy-form"
 import { looksLikeProxyLink, parseProxyLink } from "@/lib/proxy-link"
@@ -89,6 +90,7 @@ export default function SettingsNetwork() {
   }
 
   const status: ProxyStatus | null = liveStatus ?? saved?.status ?? null
+  const proxyWindows = appStore((s) => s.proxyWindows)
   const dirty = !!saved && !!form && formEdited(form, saved)
 
   const settings = (enabled: boolean): ProxySettings => ({
@@ -312,7 +314,7 @@ export default function SettingsNetwork() {
               {error && !error.field && <p className="text-sm text-destructive">{error.message}</p>}
             </SettingsRow>
 
-            <SettingsRow label="While it's on" align="start" control={<Limits status={status} />}>
+            <SettingsRow label="While it's on" align="start" control={<Limits status={status} windows={proxyWindows} />}>
               <SettingsHint>
                 <button
                   className="underline underline-offset-2"
@@ -360,18 +362,28 @@ function TestLine({ result }: { result: ProxyTestResult }) {
   )
 }
 
-function Limits({ status }: { status: ProxyStatus | null }) {
+function Limits({ status, windows }: { status: ProxyStatus | null; windows: ProxyWindows | null }) {
   return (
     <ul className="list-disc space-y-1 pl-4 text-sm text-muted-foreground">
-      <li>
-        Platform sign-in windows and page checks stay closed, because they can't use the proxy yet. Turn it off
-        to sign in to a platform.
-      </li>
+      {windows?.supported ? (
+        <li>
+          Platform sign-in windows, page checks and streamer pictures go through the proxy once Recorder has
+          been restarted with it on. Until Recorder is restarted after turning it on or off, they stay closed
+          and pictures show initials.
+        </li>
+      ) : (
+        <>
+          <li>
+            Platform sign-in windows and page checks stay closed, because they can't use the proxy yet. Turn it
+            off to sign in to a platform.
+          </li>
+          <li>Streamer pictures show initials.</li>
+        </>
+      )}
       <li>
         Updates to the app pause; download new versions from vodlabs.io. The Recorder service still updates,
         through the proxy.
       </li>
-      <li>Streamer pictures show initials.</li>
       <li>
         Platforms that stream over WebRTC can't be recorded through a SOCKS5 proxy.
         {status?.webrtc_refused_at ? ` One was refused at ${clock(status.webrtc_refused_at)}.` : ""}
@@ -384,6 +396,9 @@ function Limits({ status }: { status: ProxyStatus | null }) {
         <li className="text-amber-600 dark:text-amber-500">
           This app's own downloads can't reach the proxy: {status.relay_error}
         </li>
+      )}
+      {windows?.supported && windows.refused && !(status?.enabled && status.relay_error) && (
+        <li className="text-amber-600 dark:text-amber-500">{windows.refused}</li>
       )}
     </ul>
   )

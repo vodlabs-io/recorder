@@ -4,9 +4,14 @@ import {
   configFilePath,
   isLoopbackHost,
   parseProxyConfig,
+  PROXY_RELAY_MOVED_MESSAGE,
+  PROXY_TURNED_OFF_MESSAGE,
+  PROXY_TURNED_ON_MESSAGE,
+  PROXY_WINDOWS_MESSAGE,
   ProxyError,
   ProxyGate,
   recorderConfigDir,
+  type WindowsRoute,
 } from "./proxy-gate";
 import type { ProxyStatus } from "../../../shared/types";
 
@@ -244,5 +249,99 @@ describe("ProxyGate", () => {
     } finally {
       holding.close();
     }
+  });
+});
+
+describe("ProxyGate's windows", () => {
+  let files: Map<string, string>;
+  let gate: ProxyGate;
+  let given: number[];
+  const CONFIG = "/cfg/config.toml";
+  // A native wrapper that takes any port.
+  const give = (port: number) => {
+    given.push(port);
+    return true;
+  };
+
+  beforeEach(() => {
+    files = new Map([["/cfg/proxy-relay.key", KEY]]);
+    given = [];
+    gate = new ProxyGate({
+      env: { VLREC_CONFIG_DIR: "/cfg" },
+      platform: "win32",
+      home: "/home/a",
+      readFile: (p) => files.get(p) ?? null,
+    });
+  });
+
+  const open: WindowsRoute = { refused: null, stale: false, supported: true };
+
+  test("can't use the proxy where the wrapper can't give it, and close when it turns on", () => {
+    gate.startWindows(null);
+    expect(gate.windows()).toEqual({ refused: null, stale: false, supported: false });
+    gate.setStatus({ ...ON, relay: "127.0.0.1:4200" });
+    expect(gate.windows()).toEqual({ refused: PROXY_WINDOWS_MESSAGE, stale: true, supported: false });
+  });
+
+  test("take the relay when the proxy is on at launch, and stay open while it stays there", () => {
+    files.set(CONFIG, "[proxy]\nenabled = true\nrelay_port = 4200\n");
+    gate.startWindows(give);
+    expect(given).toEqual([4200]);
+    expect(gate.windows()).toEqual(open);
+    gate.setStatus({ ...ON, relay: "127.0.0.1:4200" });
+    expect(gate.windows()).toEqual(open);
+    // Down for a moment: new windows wait, open ones fail by themselves.
+    gate.setStatus({ ...ON, relay_error: "address in use" });
+    expect(gate.windows()).toEqual({
+      refused: "Recorder's proxy relay isn't running: address in use",
+      stale: false,
+      supported: true,
+    });
+    gate.setStatus({ ...ON, relay: "127.0.0.1:4300" });
+    expect(gate.windows()).toEqual({ refused: PROXY_RELAY_MOVED_MESSAGE, stale: true, supported: true });
+    files.set(CONFIG, "[proxy]\nenabled = false\nrelay_port = 4200\n");
+    gate.setStatus({ enabled: false, state: "off" });
+    expect(gate.windows()).toEqual({ refused: PROXY_TURNED_OFF_MESSAGE, stale: true, supported: true });
+  });
+
+  test("connect directly when the proxy is off at launch, and close when it turns on", () => {
+    files.set(CONFIG, "[proxy]\nenabled = false\nrelay_port = 4200\n");
+    gate.startWindows(give);
+    expect(given).toEqual([0]);
+    expect(gate.windows()).toEqual(open);
+    gate.setStatus({ ...ON, relay: "127.0.0.1:4200" });
+    expect(gate.windows()).toEqual({ refused: PROXY_TURNED_ON_MESSAGE, stale: true, supported: true });
+  });
+
+  test("connect directly when the proxy is on at launch but its relay never had a port", () => {
+    files.set(CONFIG, "[proxy]\nenabled = true\n");
+    gate.startWindows(give);
+    expect(given).toEqual([0]);
+    expect(gate.windows()).toEqual({ refused: PROXY_TURNED_ON_MESSAGE, stale: true, supported: true });
+  });
+
+  test("count as unable to use the proxy when the wrapper refuses it", () => {
+    files.set(CONFIG, "[proxy]\nenabled = true\nrelay_port = 4200\n");
+    gate.startWindows((port) => {
+      given.push(port);
+      return port === 0;
+    });
+    expect(given).toEqual([4200, 0]);
+    expect(gate.windows()).toEqual({ refused: PROXY_WINDOWS_MESSAGE, stale: true, supported: false });
+    gate.startWindows(() => {
+      throw new Error("no such symbol");
+    });
+    expect(gate.windows().supported).toBe(false);
+  });
+
+  test("tell listeners when they change", async () => {
+    files.set(CONFIG, "[proxy]\nenabled = true\nrelay_port = 4200\n");
+    gate.startWindows(give);
+    const seen: WindowsRoute[] = [];
+    gate.onWindowsChange((w) => seen.push(w));
+    gate.setStatus({ ...ON, relay: "127.0.0.1:4200" });
+    gate.setStatus({ ...ON, relay: "127.0.0.1:4300" });
+    await Promise.resolve();
+    expect(seen).toEqual([{ refused: PROXY_RELAY_MOVED_MESSAGE, stale: true, supported: true }]);
   });
 });

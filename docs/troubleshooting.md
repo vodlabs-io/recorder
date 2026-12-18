@@ -130,9 +130,11 @@ Turn the proxy off (in the app, or `vod proxy off`) to go back to a direct
 connection at once. The username and password stay saved.
 
 **Sign-in windows don't open, or the app doesn't update itself, while the
-proxy is on.** Those can't use the proxy yet, so they wait rather than connect
-directly. Turn the proxy off to sign in to a platform; download app updates
-from [vodlabs.io](https://vodlabs.io).
+proxy is on.** Those wait rather than connect directly. On Windows, sign-in
+windows use the proxy once Recorder has been started with it on: if you
+turned it on or off since, quit Recorder and open it again. On macOS and
+Linux they can't use it yet; turn the proxy off to sign in to a platform.
+Download app updates from [vodlabs.io](https://vodlabs.io).
 
 **A recording fails with "streams over WebRTC".** That platform sends video
 over UDP, which a SOCKS5 proxy can't carry. Turn the proxy off to record it.

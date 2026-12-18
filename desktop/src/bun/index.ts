@@ -93,7 +93,14 @@ import { closeBrowserContexts, subscribeBrowserFetch } from "./browser-context";
 import { dropListenersOnClose } from "./window-listeners";
 import { CleanupNotifier } from "./cleanup-notify";
 import { closeStreamSniff, subscribeStreamSniff } from "./stream-sniff";
-import { onProxyChange, proxyOn, setProxyStatus } from "./proxy-gate";
+import {
+  onProxyChange,
+  onProxyWindowsChange,
+  proxyWindows,
+  setProxyStatus,
+  startProxyWindows,
+} from "./proxy-gate";
+import { loadWindowsProxy } from "./webview-proxy";
 import {
   DEFAULT_BIN_REPO,
   discardCachedDaemon,
@@ -202,32 +209,39 @@ const daemonUpdater = new DaemonUpdater(daemonHost());
 
 // MARK: Proxy
 // While Recorder's proxy is on, nothing here may connect directly: requests go
-// through the daemon's relay (proxy-gate.ts), and the windows, which can't use
-// it yet, stay closed. Avatars are left out of the window's snapshot, since it
-// would load them directly.
+// through the daemon's relay (proxy-gate.ts). The windows take the proxy the
+// setting had at launch, where the platform allows; while it says otherwise
+// they stay closed, and avatars are left out of the window's snapshot.
 const PROXY_STATUS_KEY = "daemon.proxy";
 
 function forWindow(snap: StreamersSnapshot): StreamersSnapshot {
-  if (!snap.streamers.some((s) => s.avatarUrl) || !proxyOn()) return snap;
-  return { ...snap, streamers: snap.streamers.map((s) => ({ ...s, avatarUrl: undefined })) };
+  const w = proxyWindows();
+  const out = { ...snap, proxyWindows: { supported: w.supported, refused: w.refused } };
+  if (w.refused !== null && snap.streamers.some((s) => s.avatarUrl)) {
+    out.streamers = snap.streamers.map((s) => ({ ...s, avatarUrl: undefined }));
+  }
+  return out;
 }
 
 onProxyChange((on) => {
   console.log(`[proxy] Recorder's proxy is ${on ? "on" : "off"}`);
-  if (on) {
+  void appUpdater.check();
+});
+onProxyWindowsChange((w) => {
+  if (w.stale) {
     closeLoginWindows();
     closeBrowserContexts();
     closeStreamSniff();
   }
-  void appUpdater.check();
   try {
     rpc.send.streamersChanged(forWindow(session.snapshot()));
   } catch {
     /* transport not ready; the webview pulls the snapshot on mount */
   }
 });
-// Reads config.toml now, so a change from here on is noticed.
-proxyOn();
+// Before the first window, and reads config.toml, so a change from here on is
+// noticed.
+startProxyWindows(loadWindowsProxy());
 
 let connection: ConnectionInfo = { state: "connecting" };
 // Whether the connected daemon runs in a container (Docker owns its lifecycle).

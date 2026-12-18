@@ -153,7 +153,8 @@ export function Accounts() {
 
   const client = getDaemonClient()
   const canWebviewLogin = client.capabilities.webviewLogin
-  const proxyOn = appStore((s) => s.daemon.proxy?.enabled === true)
+  // Why Recorder's proxy keeps sign-in windows closed, if it does.
+  const proxyRefused = appStore((s) => s.proxyWindows?.refused ?? null)
 
   // One row per login-capable platform, merged with its signed-in status.
   const rows = useMemo<Row[]>(() => {
@@ -229,13 +230,12 @@ export function Accounts() {
           </div>
         )}
 
-        {canWebviewLogin && proxyOn && (
+        {canWebviewLogin && proxyRefused && (
           <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-3">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">
-              Sign-in windows stay closed while Recorder's proxy is on, because they can't use it
-              yet, and saved logins aren't renewed. Turn the proxy off in Settings › Network to sign
-              in.
+              {proxyRefused}
+              {/[.!?]$/.test(proxyRefused) ? "" : "."} Saved logins aren't renewed meanwhile.
             </p>
           </div>
         )}

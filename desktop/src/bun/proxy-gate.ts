@@ -4,6 +4,11 @@
 // on when either says so. While it is on, the app's requests go through the
 // daemon's relay on 127.0.0.1 or fail; they never go direct. This computer is
 // always reached directly.
+//
+// The app's windows take the proxy only when they are created, and where the
+// platform allows: the setting at launch decides it for the app's life (see
+// startWindows). A window that would connect another way than the setting now
+// says stays closed.
 
 import { readFileSync } from "fs";
 import { homedir } from "os";
@@ -21,6 +26,15 @@ const MAX_TRACKED = 32;
 export const PROXY_WINDOWS_MESSAGE =
   "Recorder's proxy is on, and this app's sign-in and page windows can't use it yet, so they stay closed. " +
   "Turn the proxy off in Settings › Network to use them.";
+export const PROXY_TURNED_ON_MESSAGE =
+  "Recorder's proxy was turned on after Recorder started, so its sign-in and page windows stay closed. " +
+  "Quit Recorder and open it again to use them through the proxy.";
+export const PROXY_TURNED_OFF_MESSAGE =
+  "Recorder's proxy was turned off after Recorder started, so its sign-in and page windows stay closed. " +
+  "Quit Recorder and open it again to use them.";
+export const PROXY_RELAY_MOVED_MESSAGE =
+  "Recorder's proxy relay moved to another port after Recorder started, so its sign-in and page windows stay closed. " +
+  "Quit Recorder and open it again to use them.";
 
 export class ProxyError extends Error {
   constructor(message: string) {
@@ -35,6 +49,15 @@ export type ProxyRoute =
   | { kind: "blocked"; reason: string };
 
 export type ProxyConfig = { enabled: boolean; relayPort: number };
+
+// Whether the app's windows may open now (refused is null), whether the open
+// ones must close because they connect another way than the setting says, and
+// whether this platform's windows can use the proxy at all.
+export type WindowsRoute = { refused: string | null; stale: boolean; supported: boolean };
+
+// Gives the windows created from now on the relay on this port as their proxy,
+// or none for 0, and reports whether it was taken.
+export type GiveWindowsProxy = (port: number) => boolean;
 
 type Env = Record<string, string | undefined>;
 
@@ -133,7 +156,13 @@ export class ProxyGate {
   // The last config.toml that could be read, for when a read fails.
   private config: ProxyConfig | null = null;
   private wasOn: boolean | null = null;
+  // The relay port this launch's windows were given, 0 for none, and whether
+  // this platform's windows can be given one at all.
+  private windowsPort = 0;
+  private windowsSupported = false;
+  private lastWindows: WindowsRoute | null = null;
   private readonly listeners = new Set<(on: boolean) => void>();
+  private readonly windowsListeners = new Set<(w: WindowsRoute) => void>();
   private readonly inflight = new Set<AbortController>();
   private readonly deps: ProxyGateDeps;
 
@@ -177,28 +206,94 @@ export class ProxyGate {
     const on = "error" in cfg || cfg.enabled || this.status?.enabled === true;
     if (this.wasOn !== null && on !== this.wasOn) this.changed(on);
     this.wasOn = on;
+
+    const w = this.windowsFor(on, cfg);
+    const last = this.lastWindows;
+    this.lastWindows = w;
+    if (last && (last.refused !== w.refused || last.stale !== w.stale || last.supported !== w.supported)) {
+      for (const cb of this.windowsListeners) {
+        queueMicrotask(() => {
+          try {
+            cb(w);
+          } catch (err) {
+            console.error("[proxy] listener failed:", err);
+          }
+        });
+      }
+    }
     return on;
+  }
+
+  // startWindows settles the proxy of the windows this launch creates: the
+  // relay when the proxy is on, none when off. Call it once, before the first
+  // window: WebView2 fixes a window's proxy when it creates its browser, and
+  // one created for a profile already in use must match the first. give is
+  // null where windows can't be given a proxy.
+  startWindows(give: GiveWindowsProxy | null): void {
+    this.windowsSupported = false;
+    this.windowsPort = 0;
+    if (give) {
+      try {
+        const cfg = this.readConfig();
+        const port = !("error" in cfg) && cfg.enabled ? cfg.relayPort : 0;
+        if (give(port)) {
+          this.windowsSupported = true;
+          this.windowsPort = port;
+          if (port) console.log(`[proxy] the app's windows go through Recorder's proxy relay on port ${port}`);
+        } else if (port) {
+          give(0);
+        }
+      } catch (err) {
+        console.error("[proxy] can't give windows the proxy:", err);
+      }
+    }
+    this.lastWindows = null;
+    this.on();
+  }
+
+  // windows reports whether the app's windows may open now.
+  windows(): WindowsRoute {
+    this.on();
+    return this.lastWindows!;
+  }
+
+  private windowsFor(on: boolean, cfg: ProxyConfig | { error: string }): WindowsRoute {
+    const port = this.windowsPort;
+    const supported = this.windowsSupported;
+    const refuse = (refused: string, stale: boolean): WindowsRoute => ({ refused, stale, supported });
+    if (!on) return port ? refuse(PROXY_TURNED_OFF_MESSAGE, true) : { refused: null, stale: false, supported };
+    if (!port) return refuse(supported ? PROXY_TURNED_ON_MESSAGE : PROXY_WINDOWS_MESSAGE, true);
+    const relay = this.relayAddr(cfg);
+    if ("blocked" in relay) return refuse(relay.blocked, false);
+    if (!relay.addr.endsWith(`:${port}`)) return refuse(PROXY_RELAY_MOVED_MESSAGE, true);
+    return { refused: null, stale: false, supported };
+  }
+
+  // relayAddr is where the relay listens, by the daemon's status or else
+  // config.toml.
+  private relayAddr(cfg: ProxyConfig | { error: string }): { addr: string } | { blocked: string } {
+    const st = this.status;
+    if (st?.enabled) {
+      if (!st.relay) {
+        return { blocked: `Recorder's proxy relay isn't running${st.relay_error ? `: ${st.relay_error}` : ""}` };
+      }
+      const addr = relayAddress(st.relay);
+      if (addr) return { addr };
+    } else if ("error" in cfg) {
+      return { blocked: cfg.error };
+    } else if (cfg.relayPort) {
+      return { addr: `127.0.0.1:${cfg.relayPort}` };
+    }
+    return { blocked: "Recorder's proxy relay isn't running" };
   }
 
   route(): ProxyRoute {
     if (!this.on()) return { kind: "off" };
     const cfg = this.readConfig();
     if ("error" in cfg) return { kind: "blocked", reason: cfg.error };
-
-    let addr: string | null = null;
-    const st = this.status;
-    if (st?.enabled) {
-      if (!st.relay) {
-        return {
-          kind: "blocked",
-          reason: `Recorder's proxy relay isn't running${st.relay_error ? `: ${st.relay_error}` : ""}`,
-        };
-      }
-      addr = relayAddress(st.relay);
-    } else if (cfg.relayPort) {
-      addr = `127.0.0.1:${cfg.relayPort}`;
-    }
-    if (!addr) return { kind: "blocked", reason: "Recorder's proxy relay isn't running" };
+    const relay = this.relayAddr(cfg);
+    if ("blocked" in relay) return { kind: "blocked", reason: relay.blocked };
+    const addr = relay.addr;
 
     let key: string | null;
     try {
@@ -214,6 +309,12 @@ export class ProxyGate {
   onChange(cb: (on: boolean) => void): () => void {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
+  }
+
+  // onWindowsChange calls cb whenever windows() changes.
+  onWindowsChange(cb: (w: WindowsRoute) => void): () => void {
+    this.windowsListeners.add(cb);
+    return () => this.windowsListeners.delete(cb);
   }
 
   private changed(on: boolean): void {
@@ -290,10 +391,13 @@ const gate = new ProxyGate();
 export const proxyOn = (): boolean => gate.on();
 export const setProxyStatus = (s: ProxyStatus | null): void => gate.setStatus(s);
 export const onProxyChange = (cb: (on: boolean) => void): (() => void) => gate.onChange(cb);
+export const onProxyWindowsChange = (cb: (w: WindowsRoute) => void): (() => void) => gate.onWindowsChange(cb);
+export const startProxyWindows = (give: GiveWindowsProxy | null): void => gate.startWindows(give);
+export const proxyWindows = (): WindowsRoute => gate.windows();
 export const proxiedFetch = (input: string | URL, init?: RequestInit): Promise<Response> =>
   gate.fetch(input, init);
 
 // refusedByProxy is why a window can't open now, or null when it can.
 export function refusedByProxy(): string | null {
-  return gate.on() ? PROXY_WINDOWS_MESSAGE : null;
+  return gate.windows().refused;
 }

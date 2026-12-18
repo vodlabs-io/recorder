@@ -55,9 +55,11 @@ change that: click **Use another account** and sign in with a different one.
 platform.
 
 While a [proxy](configuration.md#proxy) is on in Recorder, the sign-in window
-doesn't open and logins aren't renewed in the background, because the window
-can't use the proxy yet. Turn the proxy off to sign in, or paste cookies
-(below), which needs no window.
+and the background renewal of logins go through it on Windows, once Recorder
+has been started with the proxy on. Right after you turn the proxy on or off,
+they wait until you quit Recorder and open it again. On macOS and Linux the
+window can't use the proxy yet: turn the proxy off to sign in, or paste
+cookies (below), which needs no window.
 
 ## From the command line, or with cookies
 

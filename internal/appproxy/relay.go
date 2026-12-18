@@ -21,12 +21,14 @@ import (
 	"time"
 )
 
-// The relay carries the desktop app's own connections (its downloads and
-// error reports) through the proxy, so the app never holds the password. It
-// listens on loopback while the proxy is on and answers HTTP CONNECT only,
-// from a client that presents the key in the relay key file, which only this
-// user can read. It forwards host names unresolved and never connects
-// directly: a destination the proxy can't reach gets 502.
+// The relay carries the desktop app's own connections (its downloads, error
+// reports and web views) through the proxy, so the app never holds the
+// password. It listens on loopback while the proxy is on and tunnels, over
+// HTTP CONNECT or SOCKS5, for a client that presents the key in the relay key
+// file, which only this user can read, or, over SOCKS5 without a key, for a
+// program the OS says runs as this user (web views can't send a key). It
+// forwards host names unresolved and never connects directly: a destination
+// the proxy can't reach gets an error.
 
 const (
 	relayHeaderTimeout = 10 * time.Second
@@ -188,11 +190,20 @@ func serveRelay(ln net.Listener, key string, log *slog.Logger) {
 	}
 }
 
-// relayConn serves one CONNECT request on c.
+// relayConn serves one connection on c: SOCKS5 when its first byte says so,
+// an HTTP CONNECT request otherwise.
 func relayConn(c net.Conn, key string, log *slog.Logger) {
 	defer c.Close()
 	_ = c.SetReadDeadline(time.Now().Add(relayHeaderTimeout))
 	br := bufio.NewReader(c)
+	first, err := br.Peek(1)
+	if err != nil {
+		return
+	}
+	if first[0] == socksVersion {
+		relaySOCKS(c, br, key, log)
+		return
+	}
 	req, err := http.ReadRequest(br)
 	if err != nil {
 		return

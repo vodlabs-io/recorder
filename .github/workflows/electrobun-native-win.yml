@@ -2,10 +2,12 @@
 #
 # Upstream's Session cookie API is a no-op on Windows, which blocks desktop
 # platform login there; patches/electrobun-<version>-win-cookie-api.patch fixes
-# it, and electrobun-<version>-win-native-strings.patch lets the patched SDK
-# release the strings the wrapper hands it. This mirrors the Windows leg of
-# electrobun's own release workflow closely enough to produce the one artefact
-# we need: libNativeWrapper.dll, for x64 and ARM64.
+# it, electrobun-<version>-win-native-strings.patch lets the patched SDK
+# release the strings the wrapper hands it, and
+# electrobun-<version>-win-proxy.patch lets the app give webviews a proxy.
+# This mirrors the Windows leg of electrobun's own release workflow closely
+# enough to produce the one artefact we need: libNativeWrapper.dll, for x64
+# and ARM64.
 #
 # Runs by hand, and on pull requests that change a Windows patch or this
 # workflow, so a patch change is built before it merges. Commit each artifact
@@ -68,8 +70,8 @@ jobs:
         working-directory: electrobun
         run: |
           set -euo pipefail
-          # In this order: native-strings is cut on top of cookie-api.
-          for name in win-cookie-api win-native-strings; do
+          # In this order: each is cut on top of the one before.
+          for name in win-cookie-api win-native-strings win-proxy; do
             git apply "../recorder/patches/electrobun-${TAG#v}-$name.patch"
           done
           git --no-pager diff --stat
@@ -114,7 +116,7 @@ jobs:
         run: |
           set -euo pipefail
           exports="$(dumpbin -nologo -exports dist/libNativeWrapper.dll)"
-          for sym in freeNativeString setOwnedWebviewEventHandler initWebview sessionGetCookies; do
+          for sym in freeNativeString setOwnedWebviewEventHandler setWebviewProxyServer initWebview sessionGetCookies; do
             grep -qE " $sym( |$)" <<<"$exports" || { echo "missing $sym"; exit 1; }
           done
           sha256sum dist/libNativeWrapper.dll

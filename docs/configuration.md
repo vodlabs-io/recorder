@@ -98,12 +98,15 @@ While the proxy is on:
   Turning it on or off takes effect at once: connections already open are
   closed and reopened through the new route, so a recording keeps going in
   the same VOD after a short gap.
-- **Some things wait until it is off**, because they can't use it yet:
+- **The app's windows take the proxy when Recorder starts.** On Windows,
   platform sign-in windows, the page checks some platforms need, the
-  automatic renewal of platform logins, and updates to the app itself (the
-  Update page says so; download new versions from
-  [vodlabs.io](https://vodlabs.io) meanwhile). Streamers' pictures show
-  initials.
+  automatic renewal of platform logins and streamers' pictures go through it
+  once Recorder has been started with the proxy on. Turning the proxy on or
+  off, or a move of the relay to another port, closes them until you quit
+  Recorder and open it again. On macOS and Linux they can't use the proxy yet
+  and wait until it is off, and pictures show initials.
+- **Updates to the app itself wait until it is off** (the Update page says so;
+  download new versions from [vodlabs.io](https://vodlabs.io) meanwhile).
 - **Platforms that stream over WebRTC can't be recorded**, because their video
   travels over UDP, which a SOCKS5 proxy doesn't carry. The recording fails
   with a reason that says so. Their live checks still work.
@@ -117,7 +120,9 @@ daemon's local API can save a password but never read it back. **Turn off**
 keeps them; **Forget username and password** deletes them. `config.toml`
 holds the rest, under `[proxy]`: `enabled`, `host`, `port`, and
 `relay_port`, the port on `127.0.0.1` through which the app's own downloads
-reach the proxy.
+and windows reach the proxy. A program can use that port only with a key
+that only your user can read or, on Windows and Linux, by running as your
+user.
 
 A proxy that changes its exit address between connections can break
 platforms that tie a stream link to the address that asked for it. Pick a

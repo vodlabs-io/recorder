@@ -330,6 +330,17 @@ export type StreamersSnapshot = {
   // Encode queue live state (rides the local-only encode.> KV prefix; never
   // bridged to the Dashboard).
   encode: EncodeState;
+  // How Recorder's proxy leaves the desktop app's own windows; the app adds it.
+  proxyWindows?: ProxyWindows;
+};
+
+// ProxyWindows is whether the desktop app's sign-in and page windows can open
+// under Recorder's proxy.
+export type ProxyWindows = {
+  // They can use the proxy here, once Recorder starts with it on.
+  supported: boolean;
+  // Why they can't open now, or null when they can.
+  refused: string | null;
 };
 
 // EncodeState is the snapshot's encode section: the queue's revision marker

@@ -53,6 +53,7 @@ export type {
   ProxySettings,
   ProxyState,
   ProxyStatus,
+  ProxyWindows,
   ProxyTestResult,
   VODFile,
   VODPreviews,

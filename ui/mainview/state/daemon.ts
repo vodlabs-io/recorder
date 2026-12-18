@@ -5,6 +5,7 @@ import {
   type DaemonMeta,
   type DiskStatus,
   type EncodeState,
+  type ProxyWindows,
   type PlatformInfo,
   type ProxyStatus,
   type RecordingStats,
@@ -32,6 +33,9 @@ export interface DaemonSlice {
   // encode is the encode queue's live state (rev marker + running-job
   // progress); identity preserved across unrelated pushes.
   encode: EncodeState
+  // proxyWindows is how Recorder's proxy leaves the desktop app's windows;
+  // null outside the desktop app.
+  proxyWindows: ProxyWindows | null
   platforms: PlatformInfo[]
   daemonReady: boolean
   initDaemon: () => Promise<void>
@@ -221,6 +225,11 @@ export const createDaemonSlice = (set: any, get: any): DaemonSlice => {
         snapshot.encode == null || encodeEqual(prev.encode, snapshot.encode)
           ? prev.encode
           : snapshot.encode,
+      proxyWindows:
+        prev.proxyWindows?.supported === snapshot.proxyWindows?.supported &&
+        prev.proxyWindows?.refused === snapshot.proxyWindows?.refused
+          ? prev.proxyWindows
+          : (snapshot.proxyWindows ?? null),
     })
   }
 
@@ -231,6 +240,7 @@ export const createDaemonSlice = (set: any, get: any): DaemonSlice => {
     daemon: EMPTY_DAEMON,
     accounts: [],
     encode: EMPTY_ENCODE,
+    proxyWindows: null,
     platforms: [],
     daemonReady: false,
     initDaemon: async () => {
