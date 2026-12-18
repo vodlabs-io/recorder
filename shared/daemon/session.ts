@@ -65,12 +65,18 @@ export interface DaemonSessionOptions {
 }
 
 // platformlogin.> carries the local platform-login status for the Accounts UI,
-// and encode.> the encode queue's rev/progress keys.
+// encode.> the encode queue's rev/progress keys, and tags.> every Tag.
 // PRIVACY: this filter only affects LOCAL clients (desktop bun / Web UI). The
 // Dashboard bridge has its own filter (streamer.*/daemon.* only, in
-// internal/cloud/bridge.go), so widening this does NOT expose login or encode
-// state to the cloud.
-const DEFAULT_KV_FILTERS = ["streamer.>", "daemon.>", "platformlogin.>", "encode.>"];
+// internal/cloud/bridge.go), so widening this does NOT expose login, encode
+// or Tag state to the cloud.
+const DEFAULT_KV_FILTERS = [
+  "streamer.>",
+  "daemon.>",
+  "platformlogin.>",
+  "encode.>",
+  "tags.>",
+];
 const DEFAULT_PUSH_DEBOUNCE_MS = 150;
 
 export class DaemonSession {

@@ -264,6 +264,26 @@ export type StreamersSnapshot = {
   // Encode queue live state (rides the local-only encode.> KV prefix; never
   // bridged to the Dashboard).
   encode: EncodeState;
+  // Every Tag, from the local-only tags.state key. null until the daemon
+  // publishes it, which a daemon without Tags never does.
+  tags: Tag[] | null;
+};
+
+// MARK: Tags
+
+// Tag mirrors vlconfig.Tag: a name of the user's own that groups Streamers.
+// color is empty for gray. Streamers are canonical (lowercase) keys, whether
+// or not the Streamer is tracked.
+export type Tag = {
+  name: string;
+  color?: string;
+  streamers: { platform: string; username: string }[];
+};
+
+// TagsState mirrors vlapi.TagsState, the value at tags.state: every Tag,
+// sorted by name.
+export type TagsState = {
+  tags: Tag[];
 };
 
 // EncodeState is the snapshot's encode section: the queue's revision marker
@@ -588,6 +608,8 @@ export type StreamerRef = {
 
 export type AddStreamerParams = StreamerRef & {
   monitor: boolean; // true → add (continuous); false → record_once (one-shot)
+  // Tags the Streamer is given as it is added; missing ones are created.
+  tags?: string[];
 };
 
 // AddStreamerResult mirrors vlapi.AddResponse: the canonical platform/username

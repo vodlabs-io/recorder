@@ -32,6 +32,7 @@ import type {
 import type { DaemonClient } from "@/lib/daemon/client"
 import { retentionMethods, type RetentionMethods } from "@/lib/daemon/retention-methods"
 import { sharingMethods, type SharingMethods } from "@/lib/daemon/sharing-methods"
+import { tagsMethods, type TagsMethods } from "@/lib/daemon/tags-methods"
 
 // A few requests make the daemon wait on a remote answer before it can reply,
 // so they need a ceiling above the daemon's own.
@@ -56,7 +57,7 @@ export interface ShowcaseDaemonClientOptions {
 // demo daemon answers retention.* with "unavailable", which hides the cleanup
 // UI in shots, and is never signed in, which hides Sharing.
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export interface ShowcaseDaemonClient extends RetentionMethods, SharingMethods {}
+export interface ShowcaseDaemonClient extends RetentionMethods, SharingMethods, TagsMethods {}
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ShowcaseDaemonClient implements DaemonClient {
@@ -88,6 +89,7 @@ export class ShowcaseDaemonClient implements DaemonClient {
       sharingMethods((subject, payload) =>
         this.session.request(subject, payload ?? {}, CLOUD_ROUNDTRIP_TIMEOUT_MS),
       ),
+      tagsMethods((subject, payload) => this.session.request(subject, payload ?? {})),
     )
     this.servers = opts.servers
     this.media = opts.media
@@ -252,10 +254,10 @@ export class ShowcaseDaemonClient implements DaemonClient {
     return this.connection
   }
 
-  addStreamer = ({ monitor, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
+  addStreamer = ({ monitor, tags, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
     this.session.request<AddStreamerResult>(
       monitor ? Subjects.streamerAdd : Subjects.streamerRecordOnce,
-      refPayload(ref),
+      { ...refPayload(ref), ...(tags?.length ? { tags } : {}) },
       CLOUD_ROUNDTRIP_TIMEOUT_MS,
     )
   removeStreamer = (ref: Parameters<DaemonClient["removeStreamer"]>[0]) =>

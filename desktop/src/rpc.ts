@@ -146,6 +146,12 @@ export type AppRPCType = {
         params: { subject: string; payload: unknown };
         response: unknown;
       };
+      // Tags: a daemon proxy limited to the tags.* subjects (see
+      // TAGS_SUBJECTS).
+      tagsRequest: {
+        params: { subject: string; payload: unknown };
+        response: unknown;
+      };
       cancelMoves: {
         params: { platform?: string; username?: string };
         response: VODCancelMovesResponse;

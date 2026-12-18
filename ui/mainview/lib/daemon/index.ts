@@ -72,8 +72,11 @@ export type {
   ShareStatus,
   ShareVOD,
   ShareVODState,
+  Tag,
+  TagsState,
   VODDeleteOptions,
   VODMarkResult,
 } from "./client";
+export type { TagStreamer } from "./tags-methods";
 export { getDaemonClient, setDaemonClient } from "./registry";
 export { inBackground } from "./background";

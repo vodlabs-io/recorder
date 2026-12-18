@@ -51,6 +51,7 @@ import {
   RETENTION_TIMEOUT_MS,
   SHARING_SUBJECTS,
   SHARING_TIMEOUT_MS,
+  TAGS_SUBJECTS,
   RETENTION_STATUS_KEY,
   VODS_REV_KEY,
   ENCODE_QUEUE_REV_KEY,
@@ -353,11 +354,11 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         pendingIntent = null;
         return intent;
       },
-      addStreamer: async ({ monitor, ...ref }) => {
+      addStreamer: async ({ monitor, tags, ...ref }) => {
         try {
           return await session.request<AddStreamerResult>(
             monitor ? Subjects.streamerAdd : Subjects.streamerRecordOnce,
-            refPayload(ref),
+            { ...refPayload(ref), ...(tags?.length ? { tags } : {}) },
             CLOUD_ROUNDTRIP_TIMEOUT_MS,
           );
         } catch (e) {
@@ -444,6 +445,12 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
           throw new Error(`not a sign-in or Sharing subject: ${subject}`);
         }
         return session.request(subject, payload ?? {}, SHARING_TIMEOUT_MS);
+      },
+      tagsRequest: ({ subject, payload }) => {
+        if (!TAGS_SUBJECTS.has(subject)) {
+          throw new Error(`not a Tags subject: ${subject}`);
+        }
+        return session.request(subject, payload ?? {});
       },
       cancelMoves: ({ platform, username }) =>
         session.request<VODCancelMovesResponse>(

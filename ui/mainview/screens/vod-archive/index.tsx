@@ -51,6 +51,15 @@ import {
 import { useRecordings } from "@/state/vods"
 import { mergeOutputName, VodCard } from "./vod-card"
 import { RecordingInfoSheet } from "./info-sheet"
+import { TagFilter } from "@/components/tags/tag-filter"
+import { useTagFilterPref, useTagIndex, useTags } from "@/state/use-tags"
+import {
+  EMPTY_TAG_FILTER,
+  matchesTagFilter,
+  matchesTagSearch,
+  tagFilterActive,
+  tagsOf,
+} from "@/lib/tags"
 import { retryFailedThumbs } from "./lazy-thumb"
 
 type SortKey = "newest" | "oldest" | "largest" | "longest"
@@ -172,10 +181,16 @@ export default function VODArchive() {
   const [search, setSearch] = useState("")
   const [debouncedSearch, setDebouncedSearch] = useState("")
   const [platform, setPlatform] = useState("all")
+  // A VOD carries its Streamer's Tags.
+  const { supported: tagsSupported } = useTags()
+  const tagIndex = useTagIndex()
+  const [tagFilter, setTagFilter] = useTagFilterPref("archive_tag_filter")
   // Arriving from the dashboard's VOD count seeds the filter bar and then drops
   // the params: from that point the search box and the platform select own the
   // filter, exactly as if the user had typed and picked them. Seeding the
   // debounced value too, so the grid never flashes the whole archive first.
+  // It also drops the Tag filter, which could otherwise hide every VOD of the
+  // Streamer the count belongs to.
   const [searchParams, setSearchParams] = useSearchParams()
   useEffect(() => {
     const t = searchParams.get("tab") as TabKey | null
@@ -192,8 +207,9 @@ export default function VODArchive() {
     setSearch(streamer)
     setDebouncedSearch(streamer)
     setPlatform(searchParams.get("platform") || "all")
+    setTagFilter(EMPTY_TAG_FILTER)
     setSearchParams({}, { replace: true })
-  }, [searchParams, setSearchParams])
+  }, [searchParams, setSearchParams, setTagFilter])
   const [fromDate, setFromDate] = useState("")
   const [toDate, setToDate] = useState("")
   const [sort, setSort] = useState<SortKey>("newest")
@@ -241,6 +257,19 @@ export default function VODArchive() {
   const onInfoOpenChange = useCallback((open: boolean) => {
     if (!open) setInfoDir(null)
   }, [])
+  // A Tag chip in the info sheet shows every VOD with that Tag: it replaces the
+  // search and platform as well as the Tag filter, as on the Dashboard.
+  const onTagClick = useCallback(
+    (name: string) => {
+      setSearch("")
+      setDebouncedSearch("")
+      setPlatform("all")
+      setTagFilter({ tags: [name], untagged: false })
+      setInfoDir(null)
+      window.scrollTo({ top: 0 })
+    },
+    [setTagFilter],
+  )
 
   // Mirrors the dashboard's VOD-count link: filters the grid down to one
   // streamer's exact username and platform, as if typed and picked by hand.
@@ -315,13 +344,20 @@ export default function VODArchive() {
     const from = fromD ? fromD.getTime() : null
     const to = toD ? toD.getTime() + 24 * 3600 * 1000 : null
 
+    const byTag = tagFilterActive(tagFilter)
     const out = sessions.filter((s) => {
       if (tab === "favorites" && !s.favorite) return false
       if (tab === "protected" && !(s.protected_by?.length)) return false
       if (tab === "soon" && !forecast.has(s.dir)) return false
-      if (q && !`${s.username} ${s.display_name ?? ""} ${s.platform} ${s.session_id}`.toLowerCase().includes(q)) {
+      const tags = q || byTag ? tagsOf(tagIndex, s.platform, s.username) : []
+      if (
+        q &&
+        !`${s.username} ${s.display_name ?? ""} ${s.platform} ${s.session_id}`.toLowerCase().includes(q) &&
+        !matchesTagSearch(tags, q)
+      ) {
         return false
       }
+      if (byTag && !matchesTagFilter(tags, tagFilter)) return false
       if (platform !== "all" && s.platform !== platform) return false
       if (hiddenRoots.size > 0 && hiddenRoots.has(s.root)) return false
       if (from !== null || to !== null) {
@@ -355,7 +391,24 @@ export default function VODArchive() {
       }
     })
     return out
-  }, [sessions, debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort, tab, forecast])
+  }, [sessions, debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort, tab, forecast, tagFilter, tagIndex])
+
+  // How many VODs each Tag (and Untagged) would show, outside hidden folders.
+  const tagCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    let untagged = 0
+    if (!tagsSupported) return { counts, untagged }
+    for (const s of sessions) {
+      if (hiddenRoots.has(s.root)) continue
+      const tags = tagsOf(tagIndex, s.platform, s.username)
+      if (tags.length === 0) untagged++
+      for (const t of tags) {
+        const key = t.name.toLowerCase()
+        counts.set(key, (counts.get(key) ?? 0) + 1)
+      }
+    }
+    return { counts, untagged }
+  }, [sessions, hiddenRoots, tagIndex, tagsSupported])
 
   const tabCounts = useMemo(() => {
     let favorites = 0
@@ -375,7 +428,7 @@ export default function VODArchive() {
   const [renderCap, setRenderCap] = useState(WINDOW_STEP)
   useEffect(() => {
     setRenderCap(WINDOW_STEP)
-  }, [debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort, tab])
+  }, [debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort, tab, tagFilter])
   const visible = filtered.slice(0, renderCap)
   const hasMore = filtered.length > visible.length
 
@@ -720,6 +773,14 @@ export default function VODArchive() {
               ))}
             </SelectContent>
           </Select>
+          {tagsSupported && (
+            <TagFilter
+              value={tagFilter}
+              onChange={setTagFilter}
+              counts={tagCounts.counts}
+              untaggedCount={tagCounts.untagged}
+            />
+          )}
           <FoldersPopover
             sessions={sessions}
             unavailableRoots={unavailableRoots}
@@ -929,6 +990,7 @@ export default function VODArchive() {
         canOpen={canOpen}
         readOnly={infoTarget !== null && scanRoots.has(infoTarget.root)}
         onOpenChange={onInfoOpenChange}
+        onTagClick={onTagClick}
       />
 
       {/* Bulk delete. Deletion is permanent by design: trashing on a NAS writes

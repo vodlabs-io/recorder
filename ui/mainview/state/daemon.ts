@@ -9,6 +9,7 @@ import {
   type RecordingStats,
   type StreamersSnapshot,
   type StreamerView,
+  type Tag,
 } from "@/lib/daemon"
 import { registerPlatforms } from "@/data/supported-platforms"
 
@@ -31,6 +32,9 @@ export interface DaemonSlice {
   // encode is the encode queue's live state (rev marker + running-job
   // progress); identity preserved across unrelated pushes.
   encode: EncodeState
+  // tags is every Tag, or null for a daemon without Tags; identity preserved
+  // across unrelated pushes.
+  tags: Tag[] | null
   platforms: PlatformInfo[]
   daemonReady: boolean
   initDaemon: () => Promise<void>
@@ -141,6 +145,10 @@ function encodeEqual(a: EncodeState, b: EncodeState): boolean {
   )
 }
 
+function tagsEqual(a: Tag[] | null, b: Tag[] | null): boolean {
+  return a === b || (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b))
+}
+
 function daemonMetaEqual(a: DaemonMeta, b: DaemonMeta): boolean {
   return (
     a.version === b.version &&
@@ -198,6 +206,7 @@ export const createDaemonSlice = (set: any, get: any): DaemonSlice => {
         snapshot.encode == null || encodeEqual(prev.encode, snapshot.encode)
           ? prev.encode
           : snapshot.encode,
+      tags: tagsEqual(prev.tags, snapshot.tags ?? null) ? prev.tags : snapshot.tags ?? null,
     })
   }
 
@@ -208,6 +217,7 @@ export const createDaemonSlice = (set: any, get: any): DaemonSlice => {
     daemon: EMPTY_DAEMON,
     accounts: [],
     encode: EMPTY_ENCODE,
+    tags: null,
     platforms: [],
     daemonReady: false,
     initDaemon: async () => {
