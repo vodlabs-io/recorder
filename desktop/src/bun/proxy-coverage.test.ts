@@ -28,7 +28,7 @@ test("the app's own connections all go through proxiedFetch", () => {
   const found: string[] = [];
   for (const file of readdirSync(DIR)) {
     if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
-    const lines = readFileSync(join(DIR, file), "utf8").split("\n");
+    const lines = readFileSync(join(DIR, file), "utf8").split(/\r?\n/);
     lines.forEach((line, i) => {
       const code = line.replace(/\/\/.*$/, "");
       if (NODE_NET.test(code)) found.push(`${file}:${i + 1}: ${line.trim()}`);

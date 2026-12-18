@@ -7,7 +7,7 @@
 
 import { readFileSync } from "fs";
 import { homedir } from "os";
-import { isAbsolute, join } from "path";
+import { posix, win32 } from "path";
 import type { ProxyStatus } from "../../../shared/types";
 
 // The username the relay key is presented under (any is accepted).
@@ -46,8 +46,14 @@ export type ProxyGateDeps = {
   readFile: (path: string) => string | null;
 };
 
+// pathsOn is the path syntax of platform, whatever this computer's.
+function pathsOn(platform: NodeJS.Platform) {
+  return platform === "win32" ? win32 : posix;
+}
+
 // userConfigDir mirrors Go's os.UserConfigDir.
 export function userConfigDir(env: Env, platform: NodeJS.Platform, home: string): string {
+  const { isAbsolute, join } = pathsOn(platform);
   switch (platform) {
     case "darwin":
       return join(home, "Library", "Application Support");
@@ -63,12 +69,12 @@ export function userConfigDir(env: Env, platform: NodeJS.Platform, home: string)
 // recorderConfigDir is where the daemon keeps config.toml and the relay key
 // (vlconfig.DefaultFilePath).
 export function recorderConfigDir(env: Env, platform: NodeJS.Platform, home: string): string {
-  return env.VLREC_CONFIG_DIR?.trim() || join(userConfigDir(env, platform, home), "vodlabs", "recorder");
+  return env.VLREC_CONFIG_DIR?.trim() || pathsOn(platform).join(userConfigDir(env, platform, home), "vodlabs", "recorder");
 }
 
 // configFilePath is the config.toml the daemon reads when the app starts it.
 export function configFilePath(env: Env, platform: NodeJS.Platform, home: string): string {
-  return env.VLREC_CONFIG_FILE?.trim() || join(recorderConfigDir(env, platform, home), "config.toml");
+  return env.VLREC_CONFIG_FILE?.trim() || pathsOn(platform).join(recorderConfigDir(env, platform, home), "config.toml");
 }
 
 function validPort(v: unknown): number {
@@ -144,7 +150,7 @@ export class ProxyGate {
     const { env, platform, home } = this.deps;
     return name === "config"
       ? configFilePath(env, platform, home)
-      : join(recorderConfigDir(env, platform, home), KEY_FILE);
+      : pathsOn(platform).join(recorderConfigDir(env, platform, home), KEY_FILE);
   }
 
   // readConfig reads config.toml. One that can't be read keeps the last answer,

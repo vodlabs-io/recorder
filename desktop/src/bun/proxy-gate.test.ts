@@ -22,6 +22,12 @@ describe("where the daemon keeps its files", () => {
     expect(configFilePath({ XDG_CONFIG_HOME: "rel" }, "linux", "/home/a")).toBe(
       "/home/a/.config/vodlabs/recorder/config.toml",
     );
+    expect(configFilePath({ APPDATA: "C:\\Users\\a\\AppData\\Roaming" }, "win32", "C:\\Users\\a")).toBe(
+      "C:\\Users\\a\\AppData\\Roaming\\vodlabs\\recorder\\config.toml",
+    );
+    expect(configFilePath({}, "win32", "C:\\Users\\a")).toBe(
+      "C:\\Users\\a\\AppData\\Roaming\\vodlabs\\recorder\\config.toml",
+    );
   });
 
   test("honours VLREC_CONFIG_DIR and VLREC_CONFIG_FILE", () => {
