@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ClipboardEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from "react"
 import { Network } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -15,29 +15,11 @@ import {
   type ProxyStatus,
   type ProxyTestResult,
 } from "@/lib/daemon"
+import { formEdited, formFrom, nextForm, type ProxyForm } from "@/lib/proxy-form"
 import { looksLikeProxyLink, parseProxyLink } from "@/lib/proxy-link"
 import { appStore } from "@/state/app-state"
 
 const DOCS_URL = "https://github.com/vodlabs-io/recorder/blob/main/docs/configuration.md#proxy"
-
-type Form = {
-  host: string
-  port: string
-  username: string
-  // Typed by the user; untouched, the saved password is kept.
-  password: string
-  passwordTouched: boolean
-}
-
-function formFrom(s: ProxyState): Form {
-  return {
-    host: s.host,
-    port: s.port ? String(s.port) : "",
-    username: s.username ?? "",
-    password: "",
-    passwordTouched: false,
-  }
-}
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -64,24 +46,34 @@ export default function SettingsNetwork() {
   const connected = appStore((s) => s.connection.state === "connected")
   const liveStatus = appStore((s) => s.daemon.proxy)
   const [saved, setSaved] = useState<ProxyState | null>(null)
-  const [form, setForm] = useState<Form | null>(null)
+  const [form, setForm] = useState<ProxyForm | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ field?: ProxyField; message: string } | null>(null)
   const [test, setTest] = useState<ProxyTestResult | "running" | null>(null)
+  const savedRef = useRef(saved)
+  useEffect(() => {
+    savedRef.current = saved
+  }, [saved])
 
   const load = useCallback(async () => {
     try {
       const s = await client.getProxy()
+      const prev = savedRef.current
       setSaved(s)
-      setForm(formFrom(s))
+      setForm((f) => nextForm(f, prev, s))
     } catch (err) {
       setError({ message: errorText(err) })
     }
   }, [client])
 
+  // Read on opening, and again when the daemon reports another setting, such
+  // as one changed with `vod proxy` while this page is open.
+  const liveEnabled = liveStatus?.enabled
+  const liveServer = liveStatus?.server
+  const liveAuth = liveStatus?.auth
   useEffect(() => {
     if (connected && client.capabilities.proxySettings) void load()
-  }, [connected, client, load])
+  }, [connected, client, load, liveEnabled, liveServer, liveAuth])
 
   if (!client.capabilities.proxySettings) {
     return (
@@ -99,13 +91,7 @@ export default function SettingsNetwork() {
   }
 
   const status: ProxyStatus | null = liveStatus ?? saved?.status ?? null
-  const dirty =
-    !!saved &&
-    !!form &&
-    (form.host.trim() !== saved.host ||
-      (Number(form.port) || 0) !== saved.port ||
-      form.username !== (saved.username ?? "") ||
-      form.passwordTouched)
+  const dirty = !!saved && !!form && formEdited(form, saved)
 
   const settings = (enabled: boolean): ProxySettings => ({
     enabled,
@@ -142,7 +128,7 @@ export default function SettingsNetwork() {
     }
   }
 
-  const edit = (patch: Partial<Form>) => {
+  const edit = (patch: Partial<ProxyForm>) => {
     setForm((f) => (f ? { ...f, ...patch } : f))
     setTest(null)
     const field = error?.field
