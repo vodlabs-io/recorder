@@ -7,7 +7,7 @@ import {
   type PaginationState,
   type SortingState,
 } from "@tanstack/react-table"
-import { ChevronDown, CirclePlay, CircleSlash, Trash2, X } from "lucide-react"
+import { ChevronDown, CirclePlay, CircleSlash, Tag as TagIcon, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -55,13 +55,29 @@ import { HEVCPlaybackBanner } from "@/components/hevc-playback-banner"
 import { ServiceBanner } from "@/components/service-banner"
 import { UpdateRequiredBanner } from "@/components/update-required-banner"
 import { StreamerOptionsDialog } from "@/components/streamer-options-dialog"
+import { TagFilter } from "@/components/tags/tag-filter"
+import { TagMenu } from "@/components/tags/tag-picker"
 import { appStore } from "@/state/app-state"
 import { DEFAULT_COLUMN_VIS, DEFAULT_PAGE_SIZE } from "@/state/prefs"
 import { useVodCounts, vodCountKey } from "@/state/vods"
+import { useTagFilterPref, useTagIndex, useTags } from "@/state/use-tags"
+import {
+  compareTagNames,
+  matchesTagFilter,
+  tagFilterActive,
+  tagsOf,
+  type TagFilter as TagFilterValue,
+} from "@/lib/tags"
 import { getDaemonClient, inBackground, type StreamerView } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
 import AddStreamer from "../AddStreamer"
-import { buildColumns, dashboardFeatures, type DashboardRow } from "./columns"
+import {
+  buildColumns,
+  dashboardFeatures,
+  rowKey,
+  type DashboardRow,
+  type RowSelection,
+} from "./columns"
 import { DashboardEmpty } from "./empty-state"
 import { JobCards } from "./job-cards"
 import { isMoving } from "./status"
@@ -89,6 +105,9 @@ function Dashboard() {
   const connection = appStore((state) => state.connection)
   const disabled = connection.state !== "connected"
   const { counts: vodCounts, hasLoaded: vodsLoaded } = useVodCounts(!disabled)
+  const { supported: tagsSupported } = useTags()
+  const tagIndex = useTagIndex()
+  const [tagFilter, setTagFilter] = useTagFilterPref("dashboard_tag_filter")
 
   const [confirmRemoveAllOpen, setConfirmRemoveAllOpen] = React.useState(false)
   const [actionsMenuOpen, setActionsMenuOpen] = React.useState(false)
@@ -141,9 +160,91 @@ function Dashboard() {
       streamerList.map((s) => ({
         ...s,
         vodCount: vodCounts.get(vodCountKey(s.platform, s.username)) ?? 0,
+        tags: tagsOf(tagIndex, s.platform, s.username),
       })),
-    [streamerList, vodCounts],
+    [streamerList, vodCounts, tagIndex],
   )
+
+  // The Tag filter narrows the rows before the table sees them; search and the
+  // platform select narrow them inside it.
+  const tagRows = React.useMemo(
+    () => (tagFilterActive(tagFilter) ? rows.filter((r) => matchesTagFilter(r.tags, tagFilter)) : rows),
+    [rows, tagFilter],
+  )
+
+  // How many tracked Streamers each Tag would show, for the filter's list.
+  const tagCounts = React.useMemo(() => {
+    const counts = new Map<string, number>()
+    let untagged = 0
+    for (const r of rows) {
+      if (r.tags.length === 0) untagged++
+      for (const t of r.tags) {
+        const key = t.name.toLowerCase()
+        counts.set(key, (counts.get(key) ?? 0) + 1)
+      }
+    }
+    return { counts, untagged }
+  }, [rows])
+
+  // The selection, for tagging in bulk. The columns read it through refs, so
+  // selecting a row doesn't rebuild them; orderRef and pageRef hold the
+  // filtered, sorted rows and the page's rows from this render's table.
+  const [selected, setSelected] = React.useState<Set<string>>(() => new Set())
+  const selectedRef = React.useRef(selected)
+  selectedRef.current = selected
+  const orderRef = React.useRef<DashboardRow[]>([])
+  const pageRef = React.useRef<DashboardRow[]>([])
+  const lastClickedRef = React.useRef<string | null>(null)
+  const selection = React.useMemo<RowSelection>(
+    () => ({
+      isSelected: (row) => selectedRef.current.has(rowKey(row)),
+      toggle: (row, shiftKey) => {
+        const key = rowKey(row)
+        const next = new Set(selectedRef.current)
+        const order = orderRef.current
+        const from = shiftKey && lastClickedRef.current
+          ? order.findIndex((r) => rowKey(r) === lastClickedRef.current)
+          : -1
+        const to = order.findIndex((r) => rowKey(r) === key)
+        if (from !== -1 && to !== -1) {
+          // Shift extends from the last row clicked, across pages, in the
+          // table's current order.
+          const select = !next.has(key)
+          const [lo, hi] = from < to ? [from, to] : [to, from]
+          for (let i = lo; i <= hi; i++) {
+            if (select) next.add(rowKey(order[i]))
+            else next.delete(rowKey(order[i]))
+          }
+        } else if (next.has(key)) {
+          next.delete(key)
+        } else {
+          next.add(key)
+        }
+        lastClickedRef.current = key
+        setSelected(next)
+      },
+      get pageState() {
+        const page = pageRef.current
+        const n = page.filter((r) => selectedRef.current.has(rowKey(r))).length
+        return n === 0 ? "none" : n === page.length ? "all" : "some"
+      },
+      togglePage: () => {
+        const page = pageRef.current
+        const next = new Set(selectedRef.current)
+        const all = page.every((r) => next.has(rowKey(r)))
+        for (const r of page) {
+          if (all) next.delete(rowKey(r))
+          else next.add(rowKey(r))
+        }
+        setSelected(next)
+      },
+    }),
+    [],
+  )
+
+  // A Tag chip in a row filters to that Tag. Through a ref, so the columns
+  // needn't rebuild when the filter changes.
+  const tagClickRef = React.useRef<(name: string) => void>(() => {})
 
   const columns = React.useMemo(
     () =>
@@ -152,8 +253,10 @@ function Dashboard() {
         onEditOptions: openOptions,
         onCancelMove: setCancelMoveTarget,
         vodsLoaded,
+        onTagClick: (name) => tagClickRef.current(name),
+        selection: tagsSupported ? selection : null,
       }),
-    [disabled, vodsLoaded],
+    [disabled, vodsLoaded, tagsSupported, selection],
   )
 
   // Whether anything is on its way to an archive folder, which is the only time
@@ -200,7 +303,7 @@ function Dashboard() {
 
   const table = useTable({
     features: dashboardFeatures,
-    data: rows,
+    data: tagRows,
     columns,
     onSortingChange: (updater) => {
       const next =
@@ -232,6 +335,43 @@ function Dashboard() {
   })
 
   const pageCount = table.getPageCount()
+  orderRef.current = table.getPrePaginatedRowModel().rows.map((r) => r.original)
+  pageRef.current = table.getRowModel().rows.map((r) => r.original)
+
+  // Bulk actions act on the selected rows the filters still show.
+  const selectedRows = orderRef.current.filter((r) => selected.has(rowKey(r)))
+  const selectionTagNames = new Map<string, string>()
+  for (const r of selectedRows) for (const t of r.tags) selectionTagNames.set(t.name.toLowerCase(), t.name)
+  const selectionTags = [...selectionTagNames.values()].sort(compareTagNames)
+  const [bulkBusy, setBulkBusy] = React.useState(false)
+  const [bulkError, setBulkError] = React.useState<string | null>(null)
+
+  async function bulkAssign(add: string[], remove: string[]) {
+    setBulkBusy(true)
+    setBulkError(null)
+    try {
+      await client.assignTags(
+        selectedRows.map((r) => ({ platform: r.platform, username: r.username })),
+        add,
+        remove,
+      )
+    } catch (e) {
+      setBulkError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  function changeTagFilter(f: TagFilterValue) {
+    setTagFilter(f)
+    table.setPageIndex(0)
+  }
+  // A Tag chip shows every Streamer with that Tag: it replaces the search and
+  // platform as well as the Tag filter.
+  tagClickRef.current = (name) => {
+    clearFilters()
+    changeTagFilter({ tags: [name], untagged: false })
+  }
 
   // Removing streamers can leave the current page past the end (see
   // autoResetPageIndex), so step back to the last page that still has rows.
@@ -302,7 +442,7 @@ function Dashboard() {
               usernameFilter={usernameFilter}
               onUsernameClick={jumpToUsername}
             />
-            <div className="flex items-center gap-2 py-4">
+            <div className="flex flex-wrap items-center gap-2 py-4">
               <InputGroup className="max-w-50">
                 <InputGroupInput
                   placeholder="Search streamers..."
@@ -350,6 +490,14 @@ function Dashboard() {
                   ))}
                 </SelectContent>
               </Select>
+              {tagsSupported && (
+                <TagFilter
+                  value={tagFilter}
+                  onChange={changeTagFilter}
+                  counts={tagCounts.counts}
+                  untaggedCount={tagCounts.untagged}
+                />
+              )}
               <div className="ml-auto flex items-center space-x-2">
                 <DropdownMenu>
                   <DropdownMenuTrigger
@@ -417,7 +565,7 @@ function Dashboard() {
                   </DropdownMenuContent>
                 </DropdownMenu>
 
-                <AddStreamer disabled={disabled} />
+                <AddStreamer disabled={disabled} defaultTags={tagFilter.tags} />
 
                 <AlertDialog
                   open={confirmRemoveAllOpen}
@@ -480,6 +628,47 @@ function Dashboard() {
                 </AlertDialog>
               </div>
             </div>
+            {tagsSupported && selectedRows.length > 0 && (
+              <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+                <span className="font-medium tabular-nums">{selectedRows.length} selected</span>
+                {selectedRows.length < orderRef.current.length && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSelected(new Set(orderRef.current.map(rowKey)))}
+                  >
+                    Select all {orderRef.current.length}
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                  Clear
+                </Button>
+                <TagMenu
+                  selected={[]}
+                  closeOnPick
+                  onToggle={(name) => void bulkAssign([name], [])}
+                  trigger={
+                    <Button size="sm" variant="outline" disabled={bulkBusy}>
+                      <TagIcon className="h-4 w-4" />
+                      Add tag
+                    </Button>
+                  }
+                />
+                <TagMenu
+                  selected={[]}
+                  closeOnPick
+                  only={selectionTags}
+                  onToggle={(name) => void bulkAssign([], [name])}
+                  trigger={
+                    <Button size="sm" variant="outline" disabled={bulkBusy || selectionTags.length === 0}>
+                      <X className="h-4 w-4" />
+                      Remove tag
+                    </Button>
+                  }
+                />
+                {bulkError && <span className="text-destructive">{bulkError}</span>}
+              </div>
+            )}
             <div className="rounded-md border">
               <Table>
                 <TableHeader>
@@ -521,7 +710,11 @@ function Dashboard() {
                         colSpan={columns.length}
                         className="h-24 text-center text-muted-foreground"
                       >
-                        {disabled ? "Not connected to daemon" : "No streamers"}
+                        {disabled
+                          ? "Not connected to daemon"
+                          : rows.length > 0
+                            ? "No streamers match the filters."
+                            : "No streamers"}
                       </TableCell>
                     </TableRow>
                   )}

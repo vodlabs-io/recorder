@@ -83,12 +83,15 @@ export type {
   ShareStatus,
   ShareVOD,
   ShareVODState,
+  Tag,
+  TagsState,
   VODDeleteOptions,
   VODMarkResult,
 } from "@shared/types";
 
 import type { RetentionMethods } from "./retention-methods";
 import type { SharingMethods } from "./sharing-methods";
+import type { TagsMethods } from "./tags-methods";
 
 import type {
   VODDeleteOptions,
@@ -172,7 +175,7 @@ export type RecordingStreamUrls = {
   thumbnails: string;
 };
 
-export interface DaemonClient extends RetentionMethods, SharingMethods {
+export interface DaemonClient extends RetentionMethods, SharingMethods, TagsMethods {
   readonly capabilities: DaemonCapabilities;
 
   // Queries

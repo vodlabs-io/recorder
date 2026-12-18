@@ -84,6 +84,14 @@ export const Subjects = {
   proxySet: "proxy.set",
   proxyTest: "proxy.test",
   proxyForget: "proxy.forget",
+  // Tags. LOCAL-ONLY subjects: Tags never leave this machine, so they are
+  // never added to the Dashboard bridge's allowlist.
+  tagsList: "tags.list",
+  tagsAssign: "tags.assign",
+  tagsCreate: "tags.create",
+  tagsRename: "tags.rename",
+  tagsDelete: "tags.delete",
+  tagsColor: "tags.color",
 } as const;
 
 // PROXY_TEST_TIMEOUT_MS sits above the daemon's own bound for a proxy test.
@@ -218,3 +226,19 @@ export const SHARING_SUBJECTS: ReadonlySet<string> = new Set([
 
 // The daemon gives the cloud 15 seconds to answer a sign-in call.
 export const SHARING_TIMEOUT_MS = 20_000;
+
+// The KV key holding every Tag (TagsState JSON), under the local-only "tags.>"
+// prefix: mirrored to LOCAL clients via DEFAULT_KV_FILTERS, never by the
+// Dashboard bridge.
+export const TAGS_KEY = "tags.state";
+
+// The subjects a desktop window may reach through the Bun process's Tags
+// proxy, and nothing else.
+export const TAGS_SUBJECTS: ReadonlySet<string> = new Set([
+  Subjects.tagsList,
+  Subjects.tagsAssign,
+  Subjects.tagsCreate,
+  Subjects.tagsRename,
+  Subjects.tagsDelete,
+  Subjects.tagsColor,
+]);

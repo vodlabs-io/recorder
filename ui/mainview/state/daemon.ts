@@ -11,6 +11,7 @@ import {
   type RecordingStats,
   type StreamersSnapshot,
   type StreamerView,
+  type Tag,
 } from "@/lib/daemon"
 import { registerPlatforms } from "@/data/supported-platforms"
 
@@ -36,6 +37,9 @@ export interface DaemonSlice {
   // proxyWindows is how Recorder's proxy leaves the desktop app's windows;
   // null outside the desktop app.
   proxyWindows: ProxyWindows | null
+  // tags is every Tag, or null for a daemon without Tags; identity preserved
+  // across unrelated pushes.
+  tags: Tag[] | null
   platforms: PlatformInfo[]
   daemonReady: boolean
   initDaemon: () => Promise<void>
@@ -147,6 +151,10 @@ function encodeEqual(a: EncodeState, b: EncodeState): boolean {
   )
 }
 
+function tagsEqual(a: Tag[] | null, b: Tag[] | null): boolean {
+  return a === b || (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b))
+}
+
 export function daemonMetaEqual(a: DaemonMeta, b: DaemonMeta): boolean {
   return (
     a.version === b.version &&
@@ -230,6 +238,7 @@ export const createDaemonSlice = (set: any, get: any): DaemonSlice => {
         prev.proxyWindows?.refused === snapshot.proxyWindows?.refused
           ? prev.proxyWindows
           : (snapshot.proxyWindows ?? null),
+      tags: tagsEqual(prev.tags, snapshot.tags ?? null) ? prev.tags : snapshot.tags ?? null,
     })
   }
 
@@ -241,6 +250,7 @@ export const createDaemonSlice = (set: any, get: any): DaemonSlice => {
     accounts: [],
     encode: EMPTY_ENCODE,
     proxyWindows: null,
+    tags: null,
     platforms: [],
     daemonReady: false,
     initDaemon: async () => {
