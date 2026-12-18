@@ -46,6 +46,7 @@ export default function SettingsNetwork() {
   const client = getDaemonClient()
   const connected = appStore((s) => s.connection.state === "connected")
   const liveStatus = appStore((s) => s.daemon.proxy)
+  const proxyWindows = appStore((s) => s.proxyWindows)
   const [saved, setSaved] = useState<ProxyState | null>(null)
   const [form, setForm] = useState<ProxyForm | null>(null)
   const [busy, setBusy] = useState(false)
@@ -90,7 +91,6 @@ export default function SettingsNetwork() {
   }
 
   const status: ProxyStatus | null = liveStatus ?? saved?.status ?? null
-  const proxyWindows = appStore((s) => s.proxyWindows)
   const dirty = !!saved && !!form && formEdited(form, saved)
 
   const settings = (enabled: boolean): ProxySettings => ({
