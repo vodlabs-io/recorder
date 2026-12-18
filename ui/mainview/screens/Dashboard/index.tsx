@@ -13,7 +13,6 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -68,7 +67,9 @@ import {
   tagsOf,
   type TagFilter as TagFilterValue,
 } from "@/lib/tags"
-import { getDaemonClient, inBackground, type StreamerView } from "@/lib/daemon"
+import { getDaemonClient, type StreamerView } from "@/lib/daemon"
+import { refPayload } from "@shared/daemon/subjects"
+import { streamerLabel } from "@shared/streamer-label"
 import { platformDisplayName } from "@/data/supported-platforms"
 import AddStreamer from "../AddStreamer"
 import {
@@ -109,13 +110,12 @@ function Dashboard() {
   const tagIndex = useTagIndex()
   const [tagFilter, setTagFilter] = useTagFilterPref("dashboard_tag_filter")
 
-  const [confirmRemoveAllOpen, setConfirmRemoveAllOpen] = React.useState(false)
-  const [actionsMenuOpen, setActionsMenuOpen] = React.useState(false)
-  // Which move cancellation is awaiting confirmation: one streamer, "all", or
-  // nothing pending. One piece of state drives both entry points, since the
-  // warning they need is identical.
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = React.useState(false)
+  // Which move cancellation is awaiting confirmation: one streamer, the
+  // selected ones, or nothing pending. One piece of state drives both entry
+  // points, since the warning they need is identical.
   const [cancelMoveTarget, setCancelMoveTarget] = React.useState<
-    StreamerView | "all" | null
+    StreamerView | "selected" | null
   >(null)
   const [optionsStreamer, setOptionsStreamer] =
     React.useState<StreamerView | null>(null)
@@ -186,7 +186,7 @@ function Dashboard() {
     return { counts, untagged }
   }, [rows])
 
-  // The selection, for tagging in bulk. The columns read it through refs, so
+  // The selection, for the selection bar's actions. The columns read it through refs, so
   // selecting a row doesn't rebuild them; orderRef and pageRef hold the
   // filtered, sorted rows and the page's rows from this render's table.
   const [selected, setSelected] = React.useState<Set<string>>(() => new Set())
@@ -254,28 +254,11 @@ function Dashboard() {
         onCancelMove: setCancelMoveTarget,
         vodsLoaded,
         onTagClick: (name) => tagClickRef.current(name),
-        selection: tagsSupported ? selection : null,
+        selection,
       }),
-    [disabled, vodsLoaded, tagsSupported, selection],
+    [disabled, vodsLoaded, selection],
   )
 
-  // Whether anything is on its way to an archive folder, which is the only time
-  // "Cancel all moves" has something to act on.
-  const anyMoving = React.useMemo(
-    () => streamerList.some(isMoving),
-    [streamerList],
-  )
-
-  async function confirmCancelMoves() {
-    const target = cancelMoveTarget
-    setCancelMoveTarget(null)
-    if (!target) return
-    await client.cancelMoves(
-      target === "all"
-        ? undefined
-        : { platform: target.platform, username: target.username },
-    )
-  }
 
   // Only the platforms actually present in the list are offered as filters.
   const platforms = React.useMemo(() => {
@@ -285,21 +268,6 @@ function Dashboard() {
     }
     return [...set].sort()
   }, [streamerList])
-
-  function handleRemoveAllClicked() {
-    setActionsMenuOpen(false)
-    if (streamerList.length > 0) setConfirmRemoveAllOpen(true)
-  }
-
-  function handleDisableAllClicked() {
-    setActionsMenuOpen(false)
-    inBackground(client.disableAllStreamers())
-  }
-
-  function handleEnableAllClicked() {
-    setActionsMenuOpen(false)
-    inBackground(client.enableAllStreamers())
-  }
 
   const table = useTable({
     features: dashboardFeatures,
@@ -346,20 +314,101 @@ function Dashboard() {
   const [bulkBusy, setBulkBusy] = React.useState(false)
   const [bulkError, setBulkError] = React.useState<string | null>(null)
 
-  async function bulkAssign(add: string[], remove: string[]) {
+  // Each action covers the selected rows it applies to: recording switches
+  // only for monitored Streamers, as the Record column's switch does.
+  const toEnable = selectedRows.filter((r) => !r.record)
+  const toDisable = selectedRows.filter((r) => r.record && r.monitor)
+  const toCancel = selectedRows.filter(isMoving)
+  // With every Streamer selected, the daemon's all-at-once requests do it in
+  // one write instead of one per Streamer.
+  const everySelected = selectedRows.length === streamerList.length
+
+  // runBulk runs `one` for each row in turn, or `all` once, and reports how
+  // many rows failed. Each request rewrites the Streamer list, so they go one
+  // at a time.
+  async function runBulk(
+    verb: string,
+    rows: DashboardRow[],
+    one: (r: DashboardRow) => Promise<unknown>,
+    all?: () => Promise<unknown>,
+  ) {
     setBulkBusy(true)
     setBulkError(null)
+    let failed = 0
+    let firstError = ""
+    const note = (e: unknown) => {
+      failed++
+      firstError ||= e instanceof Error ? e.message : String(e)
+    }
     try {
-      await client.assignTags(
-        selectedRows.map((r) => ({ platform: r.platform, username: r.username })),
-        add,
-        remove,
-      )
-    } catch (e) {
-      setBulkError(e instanceof Error ? e.message : String(e))
+      if (all) {
+        await all().catch(note)
+      } else {
+        for (const r of rows) await one(r).catch(note)
+      }
     } finally {
       setBulkBusy(false)
     }
+    if (failed > 0) {
+      setBulkError(
+        all || rows.length === 1
+          ? `Couldn't ${verb}: ${firstError}`
+          : `Couldn't ${verb} ${failed} of ${rows.length}: ${firstError}`,
+      )
+    }
+  }
+
+  function bulkAssign(add: string[], remove: string[]) {
+    const ref = (r: DashboardRow) => ({ platform: r.platform, username: r.username })
+    return runBulk(
+      add.length > 0 ? "add the tag" : "remove the tag",
+      selectedRows,
+      (r) => client.assignTags([ref(r)], add, remove),
+      () => client.assignTags(selectedRows.map(ref), add, remove),
+    )
+  }
+
+  function bulkEnable() {
+    return runBulk(
+      "enable",
+      toEnable,
+      (r) => client.enableStreamer(refPayload(r)),
+      everySelected ? () => client.enableAllStreamers() : undefined,
+    )
+  }
+
+  function bulkDisable() {
+    return runBulk(
+      "disable",
+      toDisable,
+      (r) => client.disableStreamer(refPayload(r)),
+      everySelected ? () => client.disableAllStreamers() : undefined,
+    )
+  }
+
+  async function bulkRemove() {
+    setConfirmRemoveOpen(false)
+    const rows = selectedRows
+    await runBulk(
+      "remove",
+      rows,
+      (r) => client.removeStreamer(refPayload(r)),
+      everySelected ? () => client.removeAllStreamers() : undefined,
+    )
+    setSelected(new Set())
+  }
+
+  async function confirmCancelMoves() {
+    const target = cancelMoveTarget
+    setCancelMoveTarget(null)
+    if (!target) return
+    if (target === "selected") {
+      await runBulk("cancel the move", toCancel, (r) =>
+        client.cancelMoves({ platform: r.platform, username: r.username }),
+      )
+      return
+    }
+    await client.cancelMoves({ platform: target.platform, username: target.username })
   }
 
   function changeTagFilter(f: TagFilterValue) {
@@ -526,69 +575,37 @@ function Dashboard() {
                   </DropdownMenuContent>
                 </DropdownMenu>
 
-                <DropdownMenu open={actionsMenuOpen} onOpenChange={setActionsMenuOpen}>
-                  <DropdownMenuTrigger
-                    render={
-                      <Button variant="outline" className="ml-auto" disabled={disabled}>
-                        Actions <ChevronDown />
-                      </Button>
-                    }
-                  />
-                  <DropdownMenuContent>
-                    <DropdownMenuItem onClick={handleDisableAllClicked}>
-                      <CircleSlash />
-                      <span>Disable All</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={handleEnableAllClicked}>
-                      <CirclePlay />
-                      <span>Enable All</span>
-                    </DropdownMenuItem>
-                    {anyMoving && (
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => {
-                          setActionsMenuOpen(false)
-                          setCancelMoveTarget("all")
-                        }}
-                      >
-                        <CircleSlash />
-                        <span>Cancel All Moves</span>
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={handleRemoveAllClicked}
-                    >
-                      <Trash2 />
-                      <span>Remove All</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
                 <AddStreamer disabled={disabled} defaultTags={tagFilter.tags} />
 
                 <AlertDialog
-                  open={confirmRemoveAllOpen}
-                  onOpenChange={setConfirmRemoveAllOpen}
+                  open={confirmRemoveOpen}
+                  onOpenChange={setConfirmRemoveOpen}
                 >
                   <AlertDialogContent>
                     <AlertDialogHeader>
-                      <AlertDialogTitle>Remove all streamers?</AlertDialogTitle>
+                      <AlertDialogTitle>
+                        {selectedRows.length === 1
+                          ? "Remove streamer?"
+                          : `Remove ${selectedRows.length} streamers?`}
+                      </AlertDialogTitle>
                       <AlertDialogDescription>
-                        This will remove {streamerList.length} streamer
-                        {streamerList.length === 1 ? "" : "s"}. Are you sure?
+                        {selectedRows.length === 1 ? (
+                          <>
+                            This will stop recording{" "}
+                            <bdi>{streamerLabel(selectedRows[0])}</bdi>. Are you sure?
+                          </>
+                        ) : (
+                          `This will stop recording ${selectedRows.length} streamers. Are you sure?`
+                        )}
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
                       <AlertDialogAction
-                        onClick={() => {
-                          inBackground(client.removeAllStreamers())
-                          setConfirmRemoveAllOpen(false)
-                        }}
+                        onClick={() => void bulkRemove()}
                         className="bg-destructive"
                       >
-                        Yes, remove all
+                        Yes, remove
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -603,8 +620,10 @@ function Dashboard() {
                   <AlertDialogContent>
                     <AlertDialogHeader>
                       <AlertDialogTitle>
-                        {cancelMoveTarget === "all"
-                          ? "Cancel all moves?"
+                        {cancelMoveTarget === "selected"
+                          ? toCancel.length === 1
+                            ? `Cancel move for ${toCancel[0].username}?`
+                            : `Cancel moves for ${toCancel.length} streamers?`
                           : `Cancel move for ${cancelMoveTarget?.username ?? ""}?`}
                       </AlertDialogTitle>
                       <AlertDialogDescription>
@@ -619,16 +638,14 @@ function Dashboard() {
                         onClick={confirmCancelMoves}
                         className="bg-destructive"
                       >
-                        {cancelMoveTarget === "all"
-                          ? "Yes, cancel all"
-                          : "Yes, cancel"}
+                        Yes, cancel
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
               </div>
             </div>
-            {tagsSupported && selectedRows.length > 0 && (
+            {selectedRows.length > 0 && (
               <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
                 <span className="font-medium tabular-nums">{selectedRows.length} selected</span>
                 {selectedRows.length < orderRef.current.length && (
@@ -643,29 +660,71 @@ function Dashboard() {
                 <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
                   Clear
                 </Button>
-                <TagMenu
-                  selected={[]}
-                  closeOnPick
-                  onToggle={(name) => void bulkAssign([name], [])}
-                  trigger={
-                    <Button size="sm" variant="outline" disabled={bulkBusy}>
-                      <TagIcon className="h-4 w-4" />
-                      Add tag
-                    </Button>
-                  }
-                />
-                <TagMenu
-                  selected={[]}
-                  closeOnPick
-                  only={selectionTags}
-                  onToggle={(name) => void bulkAssign([], [name])}
-                  trigger={
-                    <Button size="sm" variant="outline" disabled={bulkBusy || selectionTags.length === 0}>
-                      <X className="h-4 w-4" />
-                      Remove tag
-                    </Button>
-                  }
-                />
+                {tagsSupported && (
+                  <>
+                    <TagMenu
+                      selected={[]}
+                      closeOnPick
+                      onToggle={(name) => void bulkAssign([name], [])}
+                      trigger={
+                        <Button size="sm" variant="outline" disabled={bulkBusy}>
+                          <TagIcon className="h-4 w-4" />
+                          Add tag
+                        </Button>
+                      }
+                    />
+                    <TagMenu
+                      selected={[]}
+                      closeOnPick
+                      only={selectionTags}
+                      onToggle={(name) => void bulkAssign([], [name])}
+                      trigger={
+                        <Button size="sm" variant="outline" disabled={bulkBusy || selectionTags.length === 0}>
+                          <X className="h-4 w-4" />
+                          Remove tag
+                        </Button>
+                      }
+                    />
+                  </>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={bulkBusy || toEnable.length === 0}
+                  onClick={() => void bulkEnable()}
+                >
+                  <CirclePlay className="h-4 w-4" />
+                  Enable
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={bulkBusy || toDisable.length === 0}
+                  onClick={() => void bulkDisable()}
+                >
+                  <CircleSlash className="h-4 w-4" />
+                  Disable
+                </Button>
+                {toCancel.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={bulkBusy}
+                    onClick={() => setCancelMoveTarget("selected")}
+                  >
+                    <CircleSlash className="h-4 w-4" />
+                    Cancel moves
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={bulkBusy}
+                  onClick={() => setConfirmRemoveOpen(true)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Remove
+                </Button>
                 {bulkError && <span className="text-destructive">{bulkError}</span>}
               </div>
             )}
