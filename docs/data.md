@@ -195,12 +195,24 @@ tells the service which of your VODs it can share, so they can be listed on
 vod.garden. While Sharing is in its closed test, only VodLabs staff see the
 listings. ([internal/sharing](../internal/sharing/service.go))
 
-A VOD is shared only when it is ready, was recorded on a platform vod.garden
-lists, was recorded signed out (or signed in on a platform where that only
-adds quality), was not marked adult, and you haven't excluded it, its
-streamer or its platform. Your recorder checks this itself and says nothing
-about the VODs that don't qualify.
-([eligibility.go](../internal/sharing/eligibility.go))
+A VOD is shared only when it is ready, is in a folder your recorder can
+reach, was recorded on a platform vod.garden lists, was recorded signed out
+(or signed in on a platform where that only adds quality), was not marked
+adult, and you haven't excluded it, its streamer or its platform. Your
+recorder checks this itself and says nothing about the VODs that don't
+qualify. ([eligibility.go](../internal/sharing/eligibility.go))
+
+When a folder becomes unavailable, such as an unplugged drive or a
+disconnected network share, its VODs stop being listed as soon as your
+recorder notices, usually within a minute. They are listed again when the
+folder is back.
+
+Your VODs are listed only while your recorder is running and can upload
+them, or while the download cache still holds all of a VOD from an earlier
+download. Closing the app's window keeps it running in the system tray, so
+they stay listed. Quitting the app takes the rest off vod.garden at once;
+your computer sleeping or losing its connection does within a few minutes.
+They are listed again when your recorder is back.
 
 For each VOD it shares, your recorder sends:
 

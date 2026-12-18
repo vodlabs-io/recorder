@@ -378,7 +378,7 @@ func TestShareSyncUploadAndWithdraw(t *testing.T) {
 	}
 }
 
-func TestOfflineRootKeepsItsVODs(t *testing.T) {
+func TestOfflineFolderWithdrawsItsVODs(t *testing.T) {
 	ctx := context.Background()
 	b := newFakeBackend()
 	a := &archive{t: t, root: t.TempDir()}
@@ -388,26 +388,118 @@ func TestOfflineRootKeepsItsVODs(t *testing.T) {
 	if err := s.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// The disk goes away: its VOD is offline, not gone, through a full sync too.
+	shared := b.heldIDs()
+	if len(shared) != 1 {
+		t.Fatalf("backend holds %d, want 1", len(shared))
+	}
+	// The disk goes away: its VOD is withdrawn, through a full sync too.
 	root := a.root
 	a.root = t.TempDir()
 	a.offline = []string{root}
+	if err := s.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.heldIDs()) != 0 {
+		t.Fatal("a VOD in a folder out of reach is still shared")
+	}
 	s.mu.Lock()
 	s.st.NeedFull = true
 	s.mu.Unlock()
 	if err := s.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.heldIDs()) != 1 {
-		t.Fatalf("an offline VOD was withdrawn")
+	if len(b.heldIDs()) != 0 {
+		t.Fatal("a full sync shared a VOD in a folder out of reach")
 	}
-	// Back again, nothing changes.
+	// Back again, it is shared again without hashing it anew.
 	a.root, a.offline = root, nil
+	before := len(s.st.Files)
+	if err := s.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for id := range shared {
+		if !b.heldIDs()[id] {
+			t.Fatal("the VOD wasn't shared again")
+		}
+	}
+	if len(s.st.Files) != before {
+		t.Errorf("hashed %d files again", len(s.st.Files)-before)
+	}
+}
+
+func TestUnreachableFolderWithdrawsBeforeTheArchiveRescans(t *testing.T) {
+	ctx := context.Background()
+	b := newFakeBackend()
+	a := &archive{t: t, root: t.TempDir()}
+	a.add(vodSpec{platform: "twitch", username: "one", session: "s1", start: t0, access: "signed_out", sizes: []int{3000}})
+	s := newTestService(t, b, a, linked(true))
+	s.SetEnabled(true)
+	if err := s.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-s.poke
+	// The disk monitor can't reach the folder; the archive still lists it.
+	s.SetUnreachable([]string{a.root + string(filepath.Separator)})
+	select {
+	case <-s.poke:
+	default:
+		t.Fatal("a folder going out of reach didn't ask for a pass")
+	}
+	b.reset()
+	if err := s.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.heldIDs()) != 0 {
+		t.Fatal("a VOD in an unreachable folder is still shared")
+	}
+	if strings.Contains(strings.Join(b.bodies, "\n"), `"upsert"`) {
+		t.Errorf("a VOD in an unreachable folder was sent: %v", b.bodies)
+	}
+	// The same folders again ask for nothing; the folder back, it is shared.
+	s.SetUnreachable([]string{a.root})
+	select {
+	case <-s.poke:
+		t.Fatal("an unchanged sample asked for a pass")
+	default:
+	}
+	s.SetUnreachable(nil)
 	if err := s.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if len(b.heldIDs()) != 1 {
-		t.Fatal("lost the VOD")
+		t.Fatal("the VOD wasn't shared again")
+	}
+}
+
+func TestLostFolderStopsHashing(t *testing.T) {
+	ctx := context.Background()
+	b := newFakeBackend()
+	a := &archive{t: t, root: t.TempDir()}
+	a.add(vodSpec{platform: "twitch", username: "one", session: "s1", start: t0, access: "signed_out", sizes: []int{3000}})
+	s := newTestService(t, b, a, linked(true))
+	s.SetEnabled(true)
+	if err := s.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A new VOD that would take minutes to hash.
+	a.add(vodSpec{platform: "twitch", username: "two", session: "s2", start: t0.Add(time.Hour), access: "signed_out", sizes: []int{200_000}})
+	if err := s.SetHashRate(1000); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(200*time.Millisecond, func() { s.SetUnreachable([]string{a.root}) })
+	started := time.Now()
+	if err := s.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(started); took > 10*time.Second {
+		t.Fatalf("the pass took %s", took)
+	}
+	// The pass it asked for withdraws the folder's VODs without hashing.
+	if err := s.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.heldIDs()) != 0 {
+		t.Fatal("a VOD in a lost folder is still shared")
 	}
 }
 

@@ -45,6 +45,7 @@ func (a *App) runDiskMonitor(ctx context.Context) {
 	for {
 		roots := a.sampleAndPublishDisk(ctx)
 		nowUnreachable := unreachableKey(roots)
+		a.shareUnreachable(roots)
 
 		switch {
 		case len(asked) > 0:
