@@ -225,10 +225,10 @@ release it was built from; the native ABI changes between releases, so the hook 
 when that is not the release being built.
 
 The committed copies are `v2.0.7` builds, from
-`ecf2f0ca8d273c49f51907b26d86178669a0ecec`, built by workflow run 49818481426:
+`ecf2f0ca8d273c49f51907b26d86178669a0ecec`, built by workflow run 50224510694:
 
-- x64: SHA-256 `9fb4bf6071c9339a1c3c8903ab37ff490d42a764945ea569ada19ff8400ec48c`.
-- arm64: SHA-256 `c16aaa0de80ba304796a9d33921d941069a9d4fe8330ea53f93acc158b46fae8`.
+- x64: SHA-256 `bea62c84820012a4b6ed6c57a849ff065ed7324f06a406ed9caadcd42a928f77`.
+- arm64: SHA-256 `4e59e2325f7cf4ce9950f8f667b0ef652b10bc9b42c42cbbd812a27eb2280601`.
 
 ### Rebuilding
 
