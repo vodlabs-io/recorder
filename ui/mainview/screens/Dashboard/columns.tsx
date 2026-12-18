@@ -327,43 +327,38 @@ export function buildColumns({
   onCancelMove: (s: StreamerView) => void
   vodsLoaded: boolean
   onTagClick: (name: string) => void
-  // Set when the daemon has Tags: the selection exists to tag in bulk.
-  selection: RowSelection | null
+  // The rows the selection bar acts on.
+  selection: RowSelection
 }): ColumnDef<typeof dashboardFeatures, DashboardRow>[] {
-  const selectColumn: ColumnDef<typeof dashboardFeatures, DashboardRow>[] = selection
-    ? [
-        {
-          id: "select",
-          enableHiding: false,
-          enableSorting: false,
-          meta: { cellClassName: "w-6 pr-0" },
-          header: () => (
-            <Checkbox
-              aria-label="Select the streamers on this page"
-              checked={selection.pageState === "all"}
-              indeterminate={selection.pageState === "some"}
-              onCheckedChange={() => selection.togglePage()}
-            />
-          ),
-          cell: ({ row }) => (
-            <Checkbox
-              aria-label={`Select ${streamerLabel(row.original)}`}
-              checked={selection.isSelected(row.original)}
-              // onClick rather than onCheckedChange: a shift-click selects the
-              // range from the last row clicked, without selecting the text
-              // between.
-              onMouseDown={(e) => e.shiftKey && e.preventDefault()}
-              onClick={(e) => {
-                e.preventDefault()
-                selection.toggle(row.original, e.shiftKey)
-              }}
-            />
-          ),
-        },
-      ]
-    : []
   return [
-    ...selectColumn,
+    {
+      id: "select",
+      enableHiding: false,
+      enableSorting: false,
+      meta: { cellClassName: "w-6 pr-0" },
+      header: () => (
+        <Checkbox
+          aria-label="Select the streamers on this page"
+          checked={selection.pageState === "all"}
+          indeterminate={selection.pageState === "some"}
+          onCheckedChange={() => selection.togglePage()}
+        />
+      ),
+      cell: ({ row }) => (
+        <Checkbox
+          aria-label={`Select ${streamerLabel(row.original)}`}
+          checked={selection.isSelected(row.original)}
+          // onClick rather than onCheckedChange: a shift-click selects the
+          // range from the last row clicked, without selecting the text
+          // between.
+          onMouseDown={(e) => e.shiftKey && e.preventDefault()}
+          onClick={(e) => {
+            e.preventDefault()
+            selection.toggle(row.original, e.shiftKey)
+          }}
+        />
+      ),
+    },
     {
       id: "indicator",
       enableHiding: false,
