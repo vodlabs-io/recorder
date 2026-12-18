@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 	"github.com/vodlabs-io/recorder/internal/proxydial"
 )
 
@@ -63,14 +64,14 @@ func (c *Client) connect() error {
 		}),
 	}
 
-	// Through the proxy the environment configures for the endpoint, which
-	// resolves the host itself.
-	pd, err := proxydial.For(natsEndpoint, natsProxyDialTimeout)
-	if err != nil {
-		log.Warn("Ignoring the proxy setting for NATS", "error", err)
-	} else if pd != nil {
-		opts = append(opts, nats.SetCustomDialer(pd), nats.SkipHostLookup())
-		log.Info("Connecting to NATS through a proxy", "proxy", pd.Proxy.Redacted())
+	// Each dial, reconnects included, goes through the proxy in use then,
+	// which resolves the host itself.
+	pd := &proxydial.Dynamic{Target: natsEndpoint, Timeout: natsProxyDialTimeout}
+	opts = append(opts, nats.SetCustomDialer(pd), nats.SkipHostLookup())
+	if p, err := pd.Proxy(); err != nil {
+		log.Warn("NATS can't connect until the proxy can be used", "error", err)
+	} else if p != nil {
+		log.Info("Connecting to NATS through a proxy", "proxy", appproxy.Describe(p))
 	}
 
 	nc, err := nats.Connect(natsEndpoint, opts...)

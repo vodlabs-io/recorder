@@ -3,6 +3,7 @@ import { DaemonSession } from "@shared/daemon/session"
 import {
   Subjects,
   BUG_REPORT_TIMEOUT_MS,
+  PROXY_TEST_TIMEOUT_MS,
   STORAGE_RECHECK_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
   RETENTION_TIMEOUT_MS,
@@ -36,7 +37,11 @@ import type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxySettings,
+  ProxyState,
+  ProxyTestResult,
 } from "@shared/types"
+import { proxySaveResult } from "@shared/daemon/proxy"
 import type { DaemonClient } from "./client"
 import { retentionMethods, type RetentionMethods } from "./retention-methods"
 import { sharingMethods, type SharingMethods } from "./sharing-methods"
@@ -134,6 +139,8 @@ export class WebDaemonClient implements DaemonClient {
     // Recordings live on the daemon's machine; the daemon serves them.
     browserMedia: true,
     inPagePlayer: true,
+    // The proxy is set in the desktop app, whose own connections it covers.
+    proxySettings: false,
   }
 
   private readonly session: DaemonSession
@@ -247,6 +254,14 @@ export class WebDaemonClient implements DaemonClient {
     this.session.request<ErrorReportsState>(Subjects.reportsSet, { enabled })
   sendBugReport = (req: BugReportRequest) =>
     this.session.request<BugReportResult>(Subjects.reportsBug, req, BUG_REPORT_TIMEOUT_MS)
+
+  getProxy = () => this.session.request<ProxyState>(Subjects.proxyGet)
+  setProxy = (s: ProxySettings) =>
+    proxySaveResult(() => this.session.request<ProxyState>(Subjects.proxySet, s))
+  testProxy = (s: ProxySettings | null) =>
+    this.session.request<ProxyTestResult>(Subjects.proxyTest, { settings: s }, PROXY_TEST_TIMEOUT_MS)
+  forgetProxyLogin = () =>
+    proxySaveResult(() => this.session.request<ProxyState>(Subjects.proxyForget))
 
   // Platform logins. The browser can't open a native webview to read another
   // site's cookies (webviewLogin capability is false), so platformLogin is

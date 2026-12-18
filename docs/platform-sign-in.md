@@ -54,6 +54,11 @@ change that: click **Use another account** and sign in with a different one.
 **Sign out** deletes the stored login and the app's browsing data for that
 platform.
 
+While a [proxy](configuration.md#proxy) is on in Recorder, the sign-in window
+doesn't open and logins aren't renewed in the background, because the window
+can't use the proxy yet. Turn the proxy off to sign in, or paste cookies
+(below), which needs no window.
+
 ## From the command line, or with cookies
 
 If you can't use the sign-in window, you can give the recorder the cookies of

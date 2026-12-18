@@ -7,6 +7,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 	"github.com/vodlabs-io/recorder/internal/netguard"
 )
 
@@ -15,7 +16,7 @@ func Client() *http.Client {
 }
 
 // GuardedClient is Client for addresses others supply: it dials only the
-// public internet, or the proxy the environment configures (netguard.Transport).
+// public internet, or the proxy in use (netguard.Transport).
 func GuardedClient() *http.Client {
 	return &http.Client{Transport: netguard.Transport(transport(netguard.ControlContext))}
 }
@@ -26,14 +27,14 @@ func transport(control func(ctx context.Context, network, address string, c sysc
 	readTimeout := 5 * time.Second
 
 	t := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy: appproxy.Proxy,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			dialer := &net.Dialer{
 				Timeout:        connTimeout,
 				KeepAlive:      30 * time.Second,
 				ControlContext: control,
 			}
-			conn, err := dialer.DialContext(ctx, network, addr)
+			conn, err := appproxy.DialContext(dialer)(ctx, network, addr)
 			if err != nil {
 				return nil, err
 			}

@@ -10,6 +10,7 @@ import (
 	"github.com/knadh/koanf/providers/file"
 	"github.com/knadh/koanf/v2"
 	"github.com/urfave/cli/v3"
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 	"github.com/vodlabs-io/recorder/internal/errreport"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
 )
@@ -54,6 +55,14 @@ func (a *App) LoadConfig(ctx context.Context, cmd *cli.Command) (context.Context
 		return nil, fmt.Errorf("failed to parse config: %w", err)
 	}
 	a.natsURL = fmt.Sprintf("nats://%s:%d", a.cfg.Host, a.cfg.Port)
+
+	// Before anything connects: vod's own downloads and reports go through the
+	// recorder's proxy too.
+	var proxyCfg vlconfig.ProxyConfig
+	if err := k.Unmarshal("proxy", &proxyCfg); err != nil {
+		return nil, fmt.Errorf("failed to parse config: %w", err)
+	}
+	appproxy.ApplySaved(appproxy.Saved{Enabled: proxyCfg.Enabled, Host: proxyCfg.Host, Port: proxyCfg.Port, Auth: proxyCfg.Auth}, appproxy.Account(cfgFile))
 
 	// Only a panic is reported from vod; its errors are printed instead.
 	var reports vlconfig.ErrorReportsConfig

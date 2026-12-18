@@ -28,7 +28,11 @@ import type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxySettings,
+  ProxyState,
+  ProxyTestResult,
   StorageRecheck,
+  StreamersSnapshot,
 } from "../../../shared/types";
 import {
   getStartAtLogin,
@@ -41,6 +45,7 @@ import { connect } from "@nats-io/transport-node";
 import { followErrorReports, initErrorReports } from "./error-reports";
 import { DaemonSession } from "../../../shared/daemon/session";
 import { DaemonError } from "../../../shared/daemon/connection";
+import { proxySaveResult } from "../../../shared/daemon/proxy";
 import {
   PLATFORM_LOGIN_REFRESH_SUBJECT,
   Subjects,
@@ -57,6 +62,7 @@ import {
   VODS_PREVIEWS_TIMEOUT_MS,
   VODS_THUMBNAIL_TIMEOUT_MS,
   refPayload,
+  PROXY_TEST_TIMEOUT_MS,
 } from "../../../shared/daemon/subjects";
 import { countPendingWork, hasPendingWork } from "../../../shared/daemon/pending-work";
 import {
@@ -78,14 +84,16 @@ import { applyWindowIcon } from "./win-window-icon";
 import { disableWindowTabbing } from "./macos-window-tabbing";
 import { acquireSingleInstanceLock } from "./single-instance";
 import {
+  closeLoginWindows,
   refreshPlatformLogin,
   runPlatformLogin,
   signOutPlatform,
 } from "./platform-login";
-import { subscribeBrowserFetch } from "./browser-context";
+import { closeBrowserContexts, subscribeBrowserFetch } from "./browser-context";
 import { dropListenersOnClose } from "./window-listeners";
 import { CleanupNotifier } from "./cleanup-notify";
-import { subscribeStreamSniff } from "./stream-sniff";
+import { closeStreamSniff, subscribeStreamSniff } from "./stream-sniff";
+import { onProxyChange, proxyOn, setProxyStatus } from "./proxy-gate";
 import {
   DEFAULT_BIN_REPO,
   discardCachedDaemon,
@@ -138,7 +146,7 @@ const session = new DaemonSession({
     // webview also pulls the snapshot on mount).
     onSnapshot: (snap) => {
       try {
-        rpc.send.streamersChanged(snap);
+        rpc.send.streamersChanged(forWindow(snap));
         return true;
       } catch {
         return false; // transport not ready
@@ -150,6 +158,9 @@ const session = new DaemonSession({
     // Independent of webview visibility — the download and the native
     // notification should happen even when closed to the tray.
     onKvEntryChanged: (key) => {
+      if (key === PROXY_STATUS_KEY) {
+        setProxyStatus(session.snapshot().daemon.proxy);
+      }
       if (key === "daemon.version" || key === "daemon.upstream_version") {
         void daemonUpdater.check();
       }
@@ -188,6 +199,35 @@ const appUpdater = new AppUpdater();
 // auto-downloads that binary, and can restart the daemon onto it. See
 // daemon-update.ts. Both updaters push through one combined UpdateState.
 const daemonUpdater = new DaemonUpdater(daemonHost());
+
+// MARK: Proxy
+// While Recorder's proxy is on, nothing here may connect directly: requests go
+// through the daemon's relay (proxy-gate.ts), and the windows, which can't use
+// it yet, stay closed. Avatars are left out of the window's snapshot, since it
+// would load them directly.
+const PROXY_STATUS_KEY = "daemon.proxy";
+
+function forWindow(snap: StreamersSnapshot): StreamersSnapshot {
+  if (!snap.streamers.some((s) => s.avatarUrl) || !proxyOn()) return snap;
+  return { ...snap, streamers: snap.streamers.map((s) => ({ ...s, avatarUrl: undefined })) };
+}
+
+onProxyChange((on) => {
+  console.log(`[proxy] Recorder's proxy is ${on ? "on" : "off"}`);
+  if (on) {
+    closeLoginWindows();
+    closeBrowserContexts();
+    closeStreamSniff();
+  }
+  void appUpdater.check();
+  try {
+    rpc.send.streamersChanged(forWindow(session.snapshot()));
+  } catch {
+    /* transport not ready; the webview pulls the snapshot on mount */
+  }
+});
+// Reads config.toml now, so a change from here on is noticed.
+proxyOn();
 
 let connection: ConnectionInfo = { state: "connecting" };
 // Whether the connected daemon runs in a container (Docker owns its lifecycle).
@@ -259,7 +299,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       openPath: async ({ path }) => Utils.openPath(path),
 
       getConnection: () => connection,
-      getSnapshot: () => session.snapshot(),
+      getSnapshot: () => forWindow(session.snapshot()),
       getPlatforms: () => session.request<PlatformInfo[]>(Subjects.platforms),
       getCloudIntervals: () =>
         session.request<CloudIntervals>(Subjects.cloudIntervals),
@@ -287,6 +327,13 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         ),
       sendBugReport: (r: BugReportRequest) =>
         session.request<BugReportResult>(Subjects.reportsBug, r, BUG_REPORT_TIMEOUT_MS),
+      getProxy: () => session.request<ProxyState>(Subjects.proxyGet),
+      setProxy: (s: ProxySettings) =>
+        proxySaveResult(() => session.request<ProxyState>(Subjects.proxySet, s)),
+      testProxy: ({ settings }) =>
+        session.request<ProxyTestResult>(Subjects.proxyTest, { settings }, PROXY_TEST_TIMEOUT_MS),
+      forgetProxyLogin: () =>
+        proxySaveResult(() => session.request<ProxyState>(Subjects.proxyForget)),
       recheckStorage: () => recheckStorage(),
       getStartAtLogin: async () => ({
         supported: startAtLoginSupported(),

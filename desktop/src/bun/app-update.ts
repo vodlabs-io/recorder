@@ -2,6 +2,7 @@ import { Updater } from "electrobun/main";
 import type { AppUpdateStatus } from "../../../shared/types";
 import { devBuildInfo, devBuildMessage } from "./dev-build";
 import { installFolderWritable, READ_ONLY_INSTALL_MESSAGE } from "./install-folder";
+import { proxyOn } from "./proxy-gate";
 import { notifyOnce } from "./update-notify";
 
 // MARK: App self-update
@@ -21,6 +22,12 @@ import { notifyOnce } from "./update-notify";
 // electrobun/bun, and the bun process outlives the webview (which is destroyed
 // when the window closes to the tray, so it can't be the one to notify).
 // ---------------------------------------------------------------------------
+
+// Shown while the proxy is on: the updater can't use it, and would connect
+// directly.
+export const PROXY_UPDATE_MESSAGE =
+  "App updates are paused while Recorder's proxy is on, because they can't go through it yet. " +
+  "Download new versions from vodlabs.io, or turn the proxy off to update here.";
 
 // Background cadence. STARTUP_DELAY_MS gives launch a moment before the first
 // check; CHECK_INTERVAL_MS is the steady-state re-check. The Update tab also
@@ -44,6 +51,8 @@ export type AppUpdaterDeps = {
   // Whether the install folder can't be written, which turns self-update off.
   readOnly: boolean;
   notify: typeof notifyOnce;
+  // Whether Recorder's proxy is on, which pauses checks and downloads.
+  proxyOn: () => boolean;
 };
 
 function emptyStatus(): AppUpdateStatus {
@@ -80,11 +89,13 @@ export class AppUpdater {
   // nothing is downloaded or installed.
   private readonly readOnly: boolean;
   private readonly notify: typeof notifyOnce;
+  private readonly proxyOn: () => boolean;
 
   constructor(deps: Partial<AppUpdaterDeps> = {}) {
     this.updater = deps.updater ?? Updater;
     this.readOnly = deps.readOnly ?? !installFolderWritable(process.execPath);
     this.notify = deps.notify ?? notifyOnce;
+    this.proxyOn = deps.proxyOn ?? proxyOn;
   }
 
   setOnChange(cb: () => void): void {
@@ -188,6 +199,13 @@ export class AppUpdater {
       this.setDevBuild();
       return this.status;
     }
+    if (this.proxyOn()) {
+      this.set({ phase: "disabled", message: PROXY_UPDATE_MESSAGE, progress: null });
+      return this.status;
+    }
+    if (this.status.message === PROXY_UPDATE_MESSAGE) {
+      this.set({ phase: "idle", message: null });
+    }
     // Already downloaded and waiting to install: nothing left to learn, and the
     // Update tab re-checks on every mount, which must not replay the download.
     if (this.status.phase === "ready") return this.status;
@@ -250,6 +268,7 @@ export class AppUpdater {
   // The process exits mid-call once the installer has taken over. A failure
   // throws, and the build is prepared again so Install can be retried.
   async apply(): Promise<void> {
+    if (this.proxyOn()) throw new Error(PROXY_UPDATE_MESSAGE);
     this.lastInstallFailure = null;
     this.applying = true;
     try {

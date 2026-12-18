@@ -55,6 +55,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const client = getDaemonClient();
   // Settings › Sharing shows only where sign-in does (see SHARING_OPEN).
   const sharingVisible = useSharingVisible();
+  // Settings › Network is the desktop app's; a dot while the proxy fails.
+  const networkVisible = client.capabilities.proxySettings;
+  const proxyFailing = appStore((s) => s.daemon.proxy?.enabled === true && s.daemon.proxy.state === "failing");
 
   return (
     <Sidebar collapsible="offcanvas" {...props}>
@@ -112,7 +115,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     }
                   />
                   <SidebarMenuSub>
-                    {item.items?.filter((subItem) => sharingVisible || !subItem.url.endsWith("/sharing")).map((subItem) => (
+                    {item.items?.filter((subItem) =>
+                      (sharingVisible || !subItem.url.endsWith("/sharing")) &&
+                      (networkVisible || !subItem.url.endsWith("/network"))).map((subItem) => (
                       <SidebarMenuSubItem key={subItem.title}>
                         <SidebarMenuSubButton
                           className="cursor-default"
@@ -122,6 +127,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                               <span>{subItem.title}</span>
                               {subItem.url.endsWith("/files") && storageAttention && <AttentionDot />}
                               {subItem.url.endsWith("/cleanup") && cleanupAttention && <AttentionDot />}
+                              {subItem.url.endsWith("/network") && proxyFailing && <AttentionDot />}
                             </a>
                           }
                         />

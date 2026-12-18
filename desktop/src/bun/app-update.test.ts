@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AppUpdater, type AppUpdaterBackend } from "./app-update";
+import { AppUpdater, PROXY_UPDATE_MESSAGE, type AppUpdaterBackend } from "./app-update";
 
 // Electrobun's downloadUpdate() and applyUpdate() resolve whether or not the
 // native updater succeeded, and the outcome is only in updateInfo(). These tests
@@ -53,7 +53,7 @@ function makeBackend(script: Script = {}) {
   return { backend, calls, emit: (entry: Entry) => listener?.(entry) };
 }
 
-function makeUpdater(backend: AppUpdaterBackend) {
+function makeUpdater(backend: AppUpdaterBackend, proxy = { on: false }) {
   const notified: string[] = [];
   const updater = new AppUpdater({
     updater: backend,
@@ -61,6 +61,7 @@ function makeUpdater(backend: AppUpdaterBackend) {
     notify: async (_kind, version) => {
       notified.push(version);
     },
+    proxyOn: () => proxy.on,
   });
   return { updater, notified };
 }
@@ -189,5 +190,40 @@ describe("AppUpdater", () => {
 
     expect(status.phase).toBe("ready");
     expect(status.message).toBeNull();
+  });
+  test("pauses checks, downloads and installs while the proxy is on", async () => {
+    const { backend, calls } = makeBackend();
+    const proxy = { on: true };
+    const { updater, notified } = makeUpdater(backend, proxy);
+    await prime(updater, backend);
+
+    const status = await updater.check();
+    expect(status.phase).toBe("disabled");
+    expect(status.message).toBe(PROXY_UPDATE_MESSAGE);
+    expect(calls).toEqual([]);
+    await expect(updater.apply()).rejects.toThrow(PROXY_UPDATE_MESSAGE);
+    expect(calls).toEqual([]);
+
+    proxy.on = false;
+    const after = await updater.check();
+    expect(after.phase).toBe("ready");
+    expect(after.message).toBeNull();
+    expect(calls).toEqual(["check", "download"]);
+    expect(notified).toEqual(["0.0.40"]);
+  });
+
+  test("a build downloaded before the proxy came on waits until it goes off", async () => {
+    const { backend, calls } = makeBackend();
+    const proxy = { on: false };
+    const { updater } = makeUpdater(backend, proxy);
+    await prime(updater, backend);
+    await updater.check();
+    expect(updater.isReady()).toBe(true);
+
+    proxy.on = true;
+    await updater.check();
+    expect(updater.isReady()).toBe(false);
+    await expect(updater.apply()).rejects.toThrow(PROXY_UPDATE_MESSAGE);
+    expect(calls).toEqual(["check", "download"]);
   });
 });

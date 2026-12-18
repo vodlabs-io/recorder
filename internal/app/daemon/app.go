@@ -68,6 +68,8 @@ type App struct {
 	diskRecheck chan chan []diskspace.Root      // Asks the disk monitor to sample now
 	// flushReports sends queued error reports; set by startErrorReports.
 	flushReports func()
+	// proxy is the saved proxy login, once read.
+	proxy proxyState
 }
 
 func New(ctx context.Context) (*App, error) {
@@ -93,12 +95,15 @@ func New(ctx context.Context) (*App, error) {
 		return nil, err
 	}
 
-	return &App{
+	a := &App{
 		k:           k,
 		appCfg:      cfg,
 		errCh:       make(chan error, 1),
 		diskRecheck: make(chan chan []diskspace.Root),
-	}, nil
+	}
+	// Before anything connects.
+	a.loadProxy()
+	return a, nil
 }
 
 func (a *App) cleanup() {

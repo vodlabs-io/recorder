@@ -48,6 +48,12 @@ export type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxyField,
+  ProxySaveResult,
+  ProxySettings,
+  ProxyState,
+  ProxyStatus,
+  ProxyTestResult,
   VODFile,
   VODListPage,
   VODPreviews,
@@ -110,6 +116,10 @@ import type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxySaveResult,
+  ProxySettings,
+  ProxyState,
+  ProxyTestResult,
   VODListPage,
   VODPreviews,
 } from "@shared/types";
@@ -147,6 +157,8 @@ export type DaemonCapabilities = {
   // Recordings play in the page, through the URLs below once prepareMedia
   // resolves.
   inPagePlayer: boolean;
+  // Settings › Network: the recorder's own proxy. Desktop only.
+  proxySettings: boolean;
 };
 
 // RecordingStreamUrls play a whole recording in the page: an HLS playlist of
@@ -188,6 +200,13 @@ export interface DaemonClient extends RetentionMethods, SharingMethods {
   getErrorReports(): Promise<ErrorReportsState>;
   setErrorReports(enabled: boolean): Promise<ErrorReportsState>;
   sendBugReport(req: BugReportRequest): Promise<BugReportResult>;
+  // The recorder's own SOCKS5 proxy (capabilities.proxySettings only). The
+  // password can be written but never read back; testProxy tests the given
+  // settings, or the saved ones when null.
+  getProxy(): Promise<ProxyState>;
+  setProxy(s: ProxySettings): Promise<ProxySaveResult>;
+  testProxy(s: ProxySettings | null): Promise<ProxyTestResult>;
+  forgetProxyLogin(): Promise<ProxySaveResult>;
   // Folders mounted into a container daemon, offered as suggestions in the
   // folder settings. Empty for any other daemon.
   getFolderSuggestions(): Promise<FolderSuggestion[]>;

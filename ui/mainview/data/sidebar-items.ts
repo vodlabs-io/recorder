@@ -78,6 +78,11 @@ export const sidebarItems = {
           title: "Processing",
           url: "#/settings/processing",
         },
+        // Shown only in the desktop app (capabilities.proxySettings).
+        {
+          title: "Network",
+          url: "#/settings/network",
+        },
       ],
     },
   ],

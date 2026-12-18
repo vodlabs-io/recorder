@@ -28,6 +28,10 @@ accounts, retention, your rights and everything else.
   code. That keeps the file from being read after it's copied to another
   machine, but it does not protect against someone who can run programs as
   you. ([internal/platformauth/store.go](../internal/platformauth/store.go))
+- **Your proxy's username and password**, if you set a
+  [proxy](configuration.md#proxy). They are kept in your system's credential
+  store and sent only to that proxy.
+  ([internal/appproxy/keychain.go](../internal/appproxy/keychain.go))
 - **Your favorites, what you protected from cleanup, and the cleanup
   history.**
 - **Your settings, disk usage and logs.** The logs stay in your cache folder
@@ -61,6 +65,9 @@ platform.
 - **VodLabs' image server**, for streamers' profile pictures.
 - **Sentry**, which VodLabs uses to collect error reports, only if you turn
   them on, and bug reports, only when you send one (below).
+
+With a [proxy](configuration.md#proxy) set in Recorder, all of these go
+through it, and the service sees the proxy's IP address instead of yours.
 
 ## Error reports and bug reports
 

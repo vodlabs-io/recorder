@@ -76,6 +76,10 @@ needs that network path too, so the fix is on the network, not in the recorder.
 
 ## A platform works in the browser but not in the recorder
 
+To send only Recorder through a SOCKS5 proxy, set it in **Settings › Network**
+or with `vod proxy`; see [Proxy](configuration.md#proxy). That proxy takes
+precedence over everything below.
+
 If you reach the platform through a VPN or proxy app, the recorder uses the
 proxy your system is set to, as browsers do: **Settings → Network & internet →
 Proxy** on Windows, or **System Settings → Network → Details → Proxies** on
@@ -98,6 +102,40 @@ mode) and carry it to the real site. Recorder 0.0.33 and earlier refused those
 addresses, and `vod doctor` showed *address is not a public internet address:
 198.18…* for every platform. Later versions reach a site through its stand-in
 address, but still refuse a link that gives such an address itself.
+
+## "Recorder's proxy isn't working"
+
+While the [proxy](configuration.md#proxy) set in Recorder is on, Recorder
+connects only through it, so when it fails, checks and recordings stop until
+it works again. **Settings › Network** and `vod proxy test` say which step
+failed:
+
+- **Reaching the proxy**: the server's name or port is wrong, or the proxy
+  isn't running. *Refused the connection* usually means the wrong port.
+- **Talking to it as a SOCKS5 proxy**: the port belongs to something else,
+  often an HTTP proxy. Recorder needs the SOCKS5 port; providers often list
+  both.
+- **Signing in**: the proxy wants a username and password, or turned away the
+  ones saved. Type the password again and save.
+- **Connecting through it**: the proxy reached its limit, or refuses the
+  destination. Check your plan with the provider.
+- **A secure connection through it**: something between Recorder and the
+  internet is intercepting encrypted connections, which Recorder doesn't
+  allow.
+- **Reading the saved username and password**: the credential store is locked
+  or refused access, as right after login on some Linux desktops. Recorder
+  tries again on its own; unlock it, or save the password again.
+
+Turn the proxy off (in the app, or `vod proxy off`) to go back to a direct
+connection at once. The username and password stay saved.
+
+**Sign-in windows don't open, or the app doesn't update itself, while the
+proxy is on.** Those can't use the proxy yet, so they wait rather than connect
+directly. Turn the proxy off to sign in to a platform; download app updates
+from [vodlabs.io](https://vodlabs.io).
+
+**A recording fails with "streams over WebRTC".** That platform sends video
+over UDP, which a SOCKS5 proxy can't carry. Turn the proxy off to record it.
 
 ## "The VodLabs service refuses this development build"
 

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/urfave/cli/v3"
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 	"github.com/vodlabs-io/recorder/internal/diskspace"
 	"github.com/vodlabs-io/recorder/internal/version"
 	"github.com/vodlabs-io/recorder/internal/vlapi"
@@ -45,6 +46,9 @@ func (a *App) runInfo(ctx context.Context, cmd *cli.Command) error {
 	fmt.Printf("Log (processing): %s\n", info.ProcessingLogFilePath)
 	fmt.Printf("Log (cloud):      %s\n", info.CloudLogFilePath)
 	fmt.Printf("Log (scraper):    %s\n", info.ScraperLogFilePath)
+	if st, err := a.getProxy(); err == nil && st.Enabled {
+		fmt.Printf("Proxy:            SOCKS5 %s ('vod proxy' for details)\n", appproxy.Settings{Host: st.Host, Port: st.Port}.Address())
+	}
 	printStorageRoots(info.StorageRoots)
 	printSharedChecks()
 	return nil

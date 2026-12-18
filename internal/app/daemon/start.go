@@ -20,7 +20,6 @@ import (
 	"github.com/vodlabs-io/recorder/internal/processing"
 	"github.com/vodlabs-io/recorder/internal/session"
 	"github.com/vodlabs-io/recorder/internal/streamerdb"
-	"github.com/vodlabs-io/recorder/internal/sysproxy"
 	"github.com/vodlabs-io/recorder/internal/version"
 	"github.com/vodlabs-io/recorder/internal/vlapi"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
@@ -39,9 +38,7 @@ func (a *App) start(ctx context.Context) (err error) {
 	a.watchCrashes()
 	a.log.Info("Starting", "version", version.Version)
 	a.log.Info("Config loaded", "path", a.appCfg.Daemon.ConfigFilePath)
-	if p := sysproxy.Applied(); p != "" {
-		a.log.Info("Using the system proxy", "proxy", p)
-	}
+	a.logProxy()
 
 	// Validate global split settings; invalid values are ignored rather than fatal.
 	if a.appCfg.Session.SplitSize != "" {
@@ -112,6 +109,7 @@ func (a *App) start(ctx context.Context) (err error) {
 	if err != nil {
 		return fmt.Errorf("failed to initialize KV: %w", err)
 	}
+	a.startProxy(ctx)
 
 	// Before anything that reaches the network: startup can stall on a slow or
 	// unreachable API, which is exactly when the Admin needs a UI to look at.
@@ -263,6 +261,7 @@ func (a *App) start(ctx context.Context) (err error) {
 	a.apiSvc.SetDiskStatusProvider(a.diskRoots)
 	a.apiSvc.SetStorageRechecker(a.RecheckStorage)
 	a.apiSvc.SetReportController(a)
+	a.apiSvc.SetProxyController(a)
 	if a.retentionReady() {
 		a.apiSvc.SetRetentionController(a)
 	}

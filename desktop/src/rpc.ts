@@ -24,6 +24,10 @@ import type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxySaveResult,
+  ProxySettings,
+  ProxyState,
+  ProxyTestResult,
   VODListPage,
   VODPreviews,
 } from "../../shared/types";
@@ -57,6 +61,11 @@ export type AppRPCType = {
       getErrorReports: { params: {}; response: ErrorReportsState };
       setErrorReports: { params: { enabled: boolean }; response: ErrorReportsState };
       sendBugReport: { params: BugReportRequest; response: BugReportResult };
+      // The recorder's own proxy (the daemon's proxy.* subjects).
+      getProxy: { params: {}; response: ProxyState };
+      setProxy: { params: ProxySettings; response: ProxySaveResult };
+      testProxy: { params: { settings: ProxySettings | null }; response: ProxyTestResult };
+      forgetProxyLogin: { params: {}; response: ProxySaveResult };
       // Samples the Storage roots now (the daemon's storage.recheck).
       recheckStorage: { params: {}; response: StorageRecheck };
       retryConnect: { params: {}; response: ConnectionInfo };

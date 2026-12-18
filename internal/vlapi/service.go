@@ -78,6 +78,9 @@ type Service struct {
 	// the daemon after startup; nil answers them as unavailable.
 	accountCtl AccountController
 	sharingCtl SharingController
+	// proxyCtl serves proxy.*. Installed by the daemon after startup; nil
+	// answers them as unavailable.
+	proxyCtl ProxyController
 }
 
 // SetDiskStatusProvider installs the function that reports free space per
@@ -209,5 +212,12 @@ func Init(
 	reportsGroup.AddEndpoint("get", micro.HandlerFunc(vs.handleGetErrorReports))
 	reportsGroup.AddEndpoint("set", micro.HandlerFunc(vs.handleSetErrorReports))
 	reportsGroup.AddEndpoint("bug", micro.HandlerFunc(vs.handleSendBugReport))
+	// The recorder's own proxy. LOCAL-ONLY: it decides where every connection
+	// goes, and takes the proxy's password.
+	proxyGroup := ms.AddGroup("proxy")
+	proxyGroup.AddEndpoint("get", micro.HandlerFunc(vs.handleGetProxy))
+	proxyGroup.AddEndpoint("set", micro.HandlerFunc(vs.handleSetProxy))
+	proxyGroup.AddEndpoint("test", micro.HandlerFunc(vs.handleTestProxy))
+	proxyGroup.AddEndpoint("forget", micro.HandlerFunc(vs.handleForgetProxyLogin))
 	return vs, nil
 }

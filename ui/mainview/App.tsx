@@ -26,6 +26,8 @@ import SettingsRecording from './screens/SettingsRecording'
 import SettingsProcessing from './screens/SettingsProcessing'
 import SettingsCleanup from './screens/SettingsCleanup'
 import SettingsSharing from './screens/SettingsSharing'
+import SettingsNetwork from './screens/SettingsNetwork'
+import { ProxyBanner } from '@/components/proxy-banner'
 import About from './screens/About'
 import Accounts from './screens/Accounts'
 import Update from './screens/Update'
@@ -79,6 +81,7 @@ function AppRoutes() {
       <Route path="/settings/processing" element={<SettingsProcessing />} />
       <Route path="/settings/cleanup" element={<SettingsCleanup />} />
       <Route path="/settings/sharing" element={<SettingsSharing />} />
+      <Route path="/settings/network" element={<SettingsNetwork />} />
       <Route path="/about" element={<About />} />
     </Routes>
   )
@@ -119,6 +122,7 @@ function App() {
                 <DynamicHashBreadcrumbs />
               </div>
             </header>
+            <ProxyBanner />
             <AppRoutes />
           </SidebarInset>
         </SidebarProvider>

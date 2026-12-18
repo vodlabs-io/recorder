@@ -53,6 +53,7 @@ const EMPTY_DAEMON: DaemonMeta = {
   registration: null,
   retention: null,
   cloudLinkStatus: null,
+  proxy: null,
 }
 
 function streamerId(s: { platform: string; username: string }): string {
