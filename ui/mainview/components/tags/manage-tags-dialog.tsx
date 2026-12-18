@@ -267,9 +267,11 @@ export function ManageTagsDialog() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete the tag “{deleting?.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleting && deleting.streamers.length > 0
-                ? `${streamersText(deleting.streamers.length)} lose it. The streamers and their recordings stay.`
-                : "No streamer has it."}
+              {deleting && deleting.streamers.length === 1
+                ? "1 streamer loses it. The streamer and its recordings stay."
+                : deleting && deleting.streamers.length > 1
+                  ? `${streamersText(deleting.streamers.length)} lose it. The streamers and their recordings stay.`
+                  : "No streamer has it."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
