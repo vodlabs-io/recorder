@@ -40,6 +40,7 @@ import type {
 import type { DaemonClient } from "./client"
 import { retentionMethods, type RetentionMethods } from "./retention-methods"
 import { sharingMethods, type SharingMethods } from "./sharing-methods"
+import { tagsMethods, type TagsMethods } from "./tags-methods"
 import { mediaUrls, type MediaUrls } from "./media-urls"
 
 // A few requests make the daemon wait on a remote answer before it can reply,
@@ -114,7 +115,7 @@ const APP_UPDATE_UNAVAILABLE: UpdateState["app"] = {
 
 // The cleanup, sign-in and Sharing calls are mixed in by the constructor.
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export interface WebDaemonClient extends RetentionMethods, SharingMethods {}
+export interface WebDaemonClient extends RetentionMethods, SharingMethods, TagsMethods {}
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class WebDaemonClient implements DaemonClient {
@@ -154,6 +155,7 @@ export class WebDaemonClient implements DaemonClient {
       sharingMethods((subject, payload) =>
         this.session.request(subject, payload ?? {}, SHARING_TIMEOUT_MS),
       ),
+      tagsMethods((subject, payload) => this.session.request(subject, payload ?? {})),
     )
     this.urls = webUrls(opts.base)
     this.session = new DaemonSession({
@@ -361,10 +363,10 @@ export class WebDaemonClient implements DaemonClient {
     return this.connection
   }
 
-  addStreamer = ({ monitor, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
+  addStreamer = ({ monitor, tags, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
     this.session.request<AddStreamerResult>(
       monitor ? Subjects.streamerAdd : Subjects.streamerRecordOnce,
-      refPayload(ref),
+      { ...refPayload(ref), ...(tags?.length ? { tags } : {}) },
       CLOUD_ROUNDTRIP_TIMEOUT_MS,
     )
   removeStreamer = (ref: Parameters<DaemonClient["removeStreamer"]>[0]) =>

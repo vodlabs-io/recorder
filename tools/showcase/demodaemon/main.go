@@ -164,6 +164,10 @@ func run(o options) error {
 	d.publishDaemon(ctx)
 	d.reconcile(ctx)
 	d.publishStreamers(ctx)
+	// Tags, which vlrecd publishes at startup.
+	if err := api.RefreshTags(ctx); err != nil {
+		return err
+	}
 	d.publishArchive(ctx)
 	d.publishLogins(ctx)
 	if !o.freeze {

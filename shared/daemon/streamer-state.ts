@@ -13,12 +13,15 @@ import type {
   ServiceState,
   StreamersSnapshot,
   StreamerView,
+  Tag,
+  TagsState,
 } from "../types";
 import {
   CLOUD_ACCOUNT_KEY,
   ENCODE_PENDING_KEY,
   ENCODE_PROGRESS_KEY,
   ENCODE_QUEUE_REV_KEY,
+  TAGS_KEY,
 } from "./subjects";
 
 // AccountDoc mirrors platformauth.Status: the non-secret status of a stored
@@ -143,8 +146,13 @@ export class StreamerState {
     const statsBySession = new Map<string, RecordingStats>();
     const accounts: PlatformLoginView[] = [];
     const encode: EncodeState = { queueRev: null, pending: 0, progress: null };
+    let tags: Tag[] | null = null;
 
     for (const [key, val] of this.kv) {
+      if (key === TAGS_KEY) {
+        tags = parseTags(val);
+        continue;
+      }
       if (key.startsWith("daemon.")) {
         this.applyDaemonKey(daemon, key, val);
         continue;
@@ -207,7 +215,7 @@ export class StreamerState {
       };
     });
     streamers.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-    return { streamers, daemon, accounts, encode };
+    return { streamers, daemon, accounts, encode, tags };
   }
 
   private applyDaemonKey(meta: DaemonMeta, key: string, val: string): void {
@@ -324,6 +332,24 @@ function parseEncodeProgress(val: string): EncodeProgress | null {
     return raw;
   } catch {
     return null;
+  }
+}
+
+// parseTags reads tags.state. A malformed value reads as no Tags rather than
+// as a daemon without them, so the Tag controls stay put.
+function parseTags(val: string): Tag[] {
+  try {
+    const raw = JSON.parse(val) as Partial<TagsState>;
+    if (!Array.isArray(raw.tags)) return [];
+    return raw.tags
+      .filter((t): t is Tag => typeof t?.name === "string" && t.name !== "")
+      .map((t) => ({
+        name: t.name,
+        color: t.color || undefined,
+        streamers: Array.isArray(t.streamers) ? t.streamers : [],
+      }));
+  } catch {
+    return [];
   }
 }
 

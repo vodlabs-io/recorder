@@ -12,6 +12,7 @@ import type { DaemonClient } from "./client"
 import { setDaemonClient } from "./registry"
 import { retentionMethods } from "./retention-methods"
 import { sharingMethods } from "./sharing-methods"
+import { tagsMethods } from "./tags-methods"
 import { mediaUrls, type MediaUrls } from "./media-urls"
 
 // The webview's single set of push listeners. Populated by the message handlers
@@ -152,6 +153,7 @@ const electrobunClient: DaemonClient = {
   deleteVODs: (dirs, opts) => req.deleteVODs({ dirs, include_protected: opts?.include_protected }),
   ...retentionMethods((subject, payload) => req.retentionRequest({ subject, payload })),
   ...sharingMethods((subject, payload) => req.sharingRequest({ subject, payload })),
+  ...tagsMethods((subject, payload) => req.tagsRequest({ subject, payload })),
   cancelMoves: (key) => req.cancelMoves(key ?? {}),
 
   enqueueMerge: (dir, deleteParts) => req.enqueueMerge({ dir, deleteParts }),
