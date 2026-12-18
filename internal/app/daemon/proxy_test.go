@@ -123,6 +123,22 @@ func TestForgetProxyLogin(t *testing.T) {
 	}
 }
 
+// The app reads the setting again when setting_rev changes: a server changed
+// with `vod proxy` while the proxy is off moves nothing else in the status.
+func TestSavingTheProxySettingMovesSettingRev(t *testing.T) {
+	a := proxyTestApp(t)
+	rev := func() uint64 { return appproxy.GetStatus().SettingRev }
+	before := rev()
+	for i, host := range []string{"p.example", "q.example"} {
+		if _, err := a.SetProxy(vlapi.ProxySetRequest{Host: host, Port: 1080}); err != nil {
+			t.Fatal(err)
+		}
+		if got := rev(); got != before+uint64(i)+1 {
+			t.Fatalf("setting_rev %d after saving %s, want %d", got, host, before+uint64(i)+1)
+		}
+	}
+}
+
 func TestSetProxyRefuses(t *testing.T) {
 	a := proxyTestApp(t)
 	a.appCfg.Proxy.RelayPort = 51234

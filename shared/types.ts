@@ -194,6 +194,8 @@ export type ProxyStatus = {
   // When a recording was last refused for streaming over WebRTC, which the
   // proxy can't carry (unix seconds).
   webrtc_refused_at?: number;
+  // Changes each time the saved setting does, on or off.
+  setting_rev?: number;
 };
 
 // ProxyState is proxy.get's answer. It never carries the password.

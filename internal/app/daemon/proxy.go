@@ -337,6 +337,7 @@ func (a *App) writeProxyConfig(c vlconfig.ProxyConfig) error {
 	a.cfgMu.Lock()
 	a.appCfg.Proxy = c
 	a.cfgMu.Unlock()
+	appproxy.SettingSaved()
 	return nil
 }
 

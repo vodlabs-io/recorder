@@ -48,6 +48,7 @@ describe("daemonMetaEqual", () => {
     ["relay moved", { ...on, relay: "127.0.0.1:50000" }],
     ["relay stopped", { ...on, relay: undefined, relay_error: "address in use" }],
     ["WebRTC refused", { ...on, webrtc_refused_at: 300 }],
+    ["setting saved", { ...on, setting_rev: 4 }],
   ]
   for (const [name, prev] of changes) {
     test(name, () => expect(daemonMetaEqual(meta(prev), meta(on))).toBe(false))

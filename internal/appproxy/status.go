@@ -25,6 +25,8 @@ type Status struct {
 	// WebRTCRefusedAt is when a recording was last refused because its
 	// platform streams over WebRTC (Unix time), since the proxy came on.
 	WebRTCRefusedAt int64 `json:"webrtc_refused_at,omitempty"`
+	// SettingRev changes each time the saved setting does, on or off.
+	SettingRev uint64 `json:"setting_rev,omitempty"`
 }
 
 // The health check's pace: while the proxy works, and after a failure, rising
@@ -85,6 +87,12 @@ func updateStatus(fn func(*Status)) {
 	}
 }
 
+// SettingSaved notes that the saved setting changed, so the app reads it
+// again.
+func SettingSaved() {
+	updateStatus(func(s *Status) { s.SettingRev++ })
+}
+
 // NoteWebRTCRefused notes a recording refused because it needs WebRTC.
 func NoteWebRTCRefused() {
 	now := time.Now().Unix()
@@ -128,7 +136,7 @@ func Monitor(ctx context.Context, target string) {
 		case !r.on:
 			webrtcRefused.Store(0)
 			updateStatus(func(s *Status) {
-				*s = Status{State: "off", Relay: s.Relay, RelayError: s.RelayError}
+				*s = Status{State: "off", Relay: s.Relay, RelayError: s.RelayError, SettingRev: s.SettingRev}
 			})
 		case ferr != nil:
 			updateStatus(func(s *Status) {

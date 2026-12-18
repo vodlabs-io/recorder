@@ -174,7 +174,8 @@ function proxyStatusEqual(a: ProxyStatus | null, b: ProxyStatus | null): boolean
     a.checked_at === b.checked_at &&
     a.relay === b.relay &&
     a.relay_error === b.relay_error &&
-    a.webrtc_refused_at === b.webrtc_refused_at
+    a.webrtc_refused_at === b.webrtc_refused_at &&
+    a.setting_rev === b.setting_rev
   )
 }
 

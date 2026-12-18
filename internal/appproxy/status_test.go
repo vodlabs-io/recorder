@@ -60,6 +60,29 @@ func TestMonitorTestsAgainWhenAConnectionToTheProxyFails(t *testing.T) {
 	}
 }
 
+func TestSettingRevOutlivesTheProxyTurningOff(t *testing.T) {
+	off(t)
+	resetStatus(t)
+	proxy := newSOCKSServer(t, "alice", "secret")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { Monitor(ctx, tlsTarget(t, proxy)); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	Apply(proxy.settings(), nil)
+	SettingSaved()
+	waitState(t, "ok", 5*time.Second)
+	SettingSaved()
+	Apply(Settings{}, nil)
+	if st := waitState(t, "off", 5*time.Second); st.SettingRev != 2 {
+		t.Fatalf("setting_rev %d once off, want 2", st.SettingRev)
+	}
+	SettingSaved()
+	if st := GetStatus(); st.SettingRev != 3 {
+		t.Fatalf("setting_rev %d after a save while off, want 3", st.SettingRev)
+	}
+}
+
 func TestSuspectAsksOnlyWhileTheProxyWorks(t *testing.T) {
 	resetStatus(t)
 	pending := func() bool {

@@ -66,14 +66,12 @@ export default function SettingsNetwork() {
     }
   }, [client])
 
-  // Read on opening, and again when the daemon reports another setting, such
+  // Read on opening, and again each time the daemon saves the setting, such
   // as one changed with `vod proxy` while this page is open.
-  const liveEnabled = liveStatus?.enabled
-  const liveServer = liveStatus?.server
-  const liveAuth = liveStatus?.auth
+  const settingRev = liveStatus?.setting_rev
   useEffect(() => {
     if (connected && client.capabilities.proxySettings) void load()
-  }, [connected, client, load, liveEnabled, liveServer, liveAuth])
+  }, [connected, client, load, settingRev])
 
   if (!client.capabilities.proxySettings) {
     return (
