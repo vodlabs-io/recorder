@@ -6,6 +6,7 @@ import {
   type DiskStatus,
   type EncodeState,
   type PlatformInfo,
+  type ProxyStatus,
   type RecordingStats,
   type StreamersSnapshot,
   type StreamerView,
@@ -142,7 +143,7 @@ function encodeEqual(a: EncodeState, b: EncodeState): boolean {
   )
 }
 
-function daemonMetaEqual(a: DaemonMeta, b: DaemonMeta): boolean {
+export function daemonMetaEqual(a: DaemonMeta, b: DaemonMeta): boolean {
   return (
     a.version === b.version &&
     a.recommendedVersion === b.recommendedVersion &&
@@ -153,7 +154,27 @@ function daemonMetaEqual(a: DaemonMeta, b: DaemonMeta): boolean {
     a.retention?.updated_at === b.retention?.updated_at &&
     a.retention?.running?.done === b.retention?.running?.done &&
     a.cloudLinkStatus?.linked === b.cloudLinkStatus?.linked &&
-    a.cloudLinkStatus?.email === b.cloudLinkStatus?.email
+    a.cloudLinkStatus?.email === b.cloudLinkStatus?.email &&
+    proxyStatusEqual(a.proxy, b.proxy)
+  )
+}
+
+// Compares every field of the proxy's status: Settings › Network, the proxy
+// banner and the sidebar render them, so a change to any one must get through.
+function proxyStatusEqual(a: ProxyStatus | null, b: ProxyStatus | null): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.enabled === b.enabled &&
+    a.server === b.server &&
+    a.auth === b.auth &&
+    a.state === b.state &&
+    a.step === b.step &&
+    a.error === b.error &&
+    a.checked_at === b.checked_at &&
+    a.relay === b.relay &&
+    a.relay_error === b.relay_error &&
+    a.webrtc_refused_at === b.webrtc_refused_at
   )
 }
 
