@@ -48,6 +48,14 @@ export function useErrorReports(): ErrorReportsState | null {
   )
 }
 
+// proxyBlocks reports whether reports must wait: while Recorder's proxy is on
+// the window can't use it, and before the daemon's state arrives it isn't
+// known to be off.
+function proxyBlocks(): boolean {
+  const { daemon } = appStore.getState()
+  return daemon.version === null || daemon.proxy?.enabled === true
+}
+
 // followAnswer starts the UI's Sentry client the first time reports are on.
 // Turning them off later leaves it running but sending nothing.
 function followAnswer() {
@@ -69,11 +77,19 @@ function followAnswer() {
       urlQueryParams: false,
     },
     ignoreErrors: ["ResizeObserver loop"],
+    // Nothing leaves while the proxy blocks it, client reports included.
+    transport: (options) => {
+      const inner = Sentry.makeFetchTransport(options)
+      return {
+        send: (envelope) => (proxyBlocks() ? Promise.resolve({}) : inner.send(envelope)),
+        flush: (timeout) => inner.flush(timeout),
+      }
+    },
     // Session tracking would keep reporting after the user turns reports off.
     integrations: (defaults) => defaults.filter((i) => i.name !== "BrowserSession"),
     initialScope: { tags: { component: web ? "ui-web" : "ui-desktop" } },
     beforeSend: (ev: ErrorEvent) =>
-      state?.enabled === true && !fromInjectedScript(ev) ? scrubEvent(ev) : null,
+      state?.enabled === true && !proxyBlocks() && !fromInjectedScript(ev) ? scrubEvent(ev) : null,
     beforeBreadcrumb: (b) => scrubBreadcrumb(b),
   })
 }

@@ -2,6 +2,7 @@ import type {
   PlatformLoginView,
   Activity,
   CloudLinkStatus,
+  ProxyStatus,
   DiskStatus,
   DaemonMeta,
   EncodeProgress,
@@ -138,6 +139,7 @@ export class StreamerState {
       registration: null,
       retention: null,
       cloudLinkStatus: null,
+      proxy: null,
     };
     const docs: StreamerDoc[] = [];
     const statsBySession = new Map<string, RecordingStats>();
@@ -181,13 +183,16 @@ export class StreamerState {
     }
     accounts.sort((a, b) => a.platform.localeCompare(b.platform));
 
+    // While the proxy is on, avatars are left out: a window would load them
+    // from the platform directly.
+    const avatars = !daemon.proxy?.enabled;
     const streamers = docs.map((doc): StreamerView => {
       const sid = doc.active_session_id;
       return {
         platform: doc.platform ?? "",
         username: doc.username ?? "",
         displayName: doc.display_name || undefined,
-        avatarUrl: doc.avatar_url || undefined,
+        avatarUrl: (avatars && doc.avatar_url) || undefined,
         liveStatus: doc.status ?? "unknown",
         monitor: doc.monitor,
         record: doc.record,
@@ -250,6 +255,13 @@ export class StreamerState {
           meta.registration = JSON.parse(val) as RegistrationState;
         } catch {
           /* ignore malformed registration state */
+        }
+        break;
+      case "daemon.proxy":
+        try {
+          meta.proxy = JSON.parse(val) as ProxyStatus;
+        } catch {
+          /* ignore malformed proxy status */
         }
         break;
       case "daemon.service":

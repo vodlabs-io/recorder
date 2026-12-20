@@ -33,4 +33,6 @@ var errByCode = map[string]error{
 type Err struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Field names the input to correct, when one is to blame.
+	Field string `json:"field,omitempty"`
 }

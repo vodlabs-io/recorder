@@ -169,6 +169,72 @@ export type DaemonMeta = {
   // Whether this Recorder is signed in to a VodLabs account (rides the
   // daemon.cloud_account KV key); null until the daemon has written it.
   cloudLinkStatus: CloudLinkStatus | null;
+  // The recorder's own proxy (rides the daemon.proxy KV key); null until the
+  // daemon has written it.
+  proxy: ProxyStatus | null;
+};
+
+// ProxyStep is the connection-test step a proxy failed at.
+export type ProxyStep = "credentials" | "server" | "socks" | "login" | "connect" | "tls";
+
+// ProxyStatus mirrors the daemon.proxy KV doc: the SOCKS5 proxy set in
+// Recorder and whether it works.
+export type ProxyStatus = {
+  enabled: boolean;
+  server?: string; // host:port
+  auth?: boolean; // signs in with a username and password
+  state: "off" | "checking" | "ok" | "failing";
+  step?: ProxyStep;
+  error?: string;
+  checked_at?: number; // unix seconds
+  // The relay on 127.0.0.1 that carries the desktop app's own connections
+  // through the proxy, as host:port, or why it isn't running.
+  relay?: string;
+  relay_error?: string;
+  // When a recording was last refused for streaming over WebRTC, which the
+  // proxy can't carry (unix seconds).
+  webrtc_refused_at?: number;
+  // Changes each time the saved setting does, on or off.
+  setting_rev?: number;
+};
+
+// ProxyState is proxy.get's answer. It never carries the password.
+export type ProxyState = {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username?: string;
+  has_password: boolean;
+  // Why a saved username and password can't be read.
+  login_error?: string;
+  // False where the setting can't be used (a container daemon).
+  available: boolean;
+  status: ProxyStatus;
+};
+
+// ProxySettings is what proxy.set saves and proxy.test tries. A null password
+// keeps the saved one; an empty username removes the saved login.
+export type ProxySettings = {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username: string;
+  password: string | null;
+};
+
+export type ProxyField = "host" | "port" | "username" | "password";
+
+// ProxySaveResult is proxy.set's or proxy.forget's outcome: the new state, or
+// what to correct.
+export type ProxySaveResult =
+  | { ok: true; state: ProxyState }
+  | { ok: false; field?: ProxyField; message: string };
+
+export type ProxyTestResult = {
+  ok: boolean;
+  step?: ProxyStep;
+  error?: string;
+  ms: number;
 };
 
 // RegistrationState mirrors the daemon's registration KV doc. A daemon needs an
@@ -264,6 +330,17 @@ export type StreamersSnapshot = {
   // Encode queue live state (rides the local-only encode.> KV prefix; never
   // bridged to the Dashboard).
   encode: EncodeState;
+  // How Recorder's proxy leaves the desktop app's own windows; the app adds it.
+  proxyWindows?: ProxyWindows;
+};
+
+// ProxyWindows is whether the desktop app's sign-in and page windows can open
+// under Recorder's proxy.
+export type ProxyWindows = {
+  // They can use the proxy here, once Recorder starts with it on.
+  supported: boolean;
+  // Why they can't open now, or null when they can.
+  refused: string | null;
 };
 
 // EncodeState is the snapshot's encode section: the queue's revision marker
@@ -554,6 +631,15 @@ export type FolderSuggestion = {
 export type StartAtLogin = {
   supported: boolean;
   enabled: boolean;
+};
+
+// GoogleSignInState is the desktop app's shared Google sign-in for its
+// platform sign-in windows: whether sharing is on, and whether a signed-in
+// Google account is kept for them. `supported` is false outside the desktop app.
+export type GoogleSignInState = {
+  supported: boolean;
+  shared: boolean;
+  held: boolean;
 };
 
 export type DaemonInfo = {

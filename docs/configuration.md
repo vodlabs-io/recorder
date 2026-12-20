@@ -30,7 +30,8 @@ To keep everything somewhere else, set `VLREC_CONFIG_DIR` and
 
 The recorder's identity with the VodLabs service, a key it generated for
 itself, is kept in your system keychain, or in `~/.vodlabs-creds.json` where
-there is no keychain.
+there is no keychain. So is the username and password of a
+[proxy](#proxy) you set, which has no fallback file.
 
 ## config.toml
 
@@ -66,6 +67,74 @@ Environment variables override the file, for the daemon and for `vod` alike:
 `VLREC_DELETE_PART_FILES`, `VLREC_ENCODER`, `VLREC_LOG_LEVEL`,
 `VLREC_LOG_MODE`, `VLREC_DAEMON_HOST` and `VLREC_DAEMON_PORT`. The Web UI's
 settings, under `[web]`, are described in [Running in Docker](docker.md#settings).
+
+## Proxy
+
+Recorder can send its connections through a SOCKS5 proxy, without changing
+anything else on your computer: your browser and other apps keep their own
+connection. Set it in the app under **Settings › Network**, or with
+[`vod proxy`](cli.md#settings-and-the-daemon):
+
+```sh
+vod proxy set socks5://alice@proxy.example.com:1080   # asks for the password
+vod proxy test
+vod proxy off
+```
+
+The Server field and `vod proxy set` take a whole link, such as
+`socks5://username:password@host:port`, `username:password@host:port` or the
+`host:port:username:password` form many proxy providers list. A proxy without
+a username and password works too.
+
+While the proxy is on:
+
+- **Everything Recorder connects to goes through it**: the VodLabs service,
+  status checks, recordings, the daemon's own updates and the app's downloads.
+  Host names are looked up by the proxy, not on your computer. Connections to
+  this computer, such as the app talking to the daemon, stay direct.
+- **Recorder never connects directly instead.** If the proxy is down or turns
+  the login away, checks and recordings stop, the app shows a banner, and
+  nothing reaches the internet until the proxy works again or you turn it off.
+  Turning it on or off takes effect at once: connections already open are
+  closed and reopened through the new route, so a recording keeps going in
+  the same VOD after a short gap.
+- **The app's windows take the proxy when Recorder starts.** On Windows,
+  platform sign-in windows, the page checks some platforms need, the
+  automatic renewal of platform logins and streamers' pictures go through it
+  once Recorder has been started with the proxy on. Turning the proxy on or
+  off, or a move of the relay to another port, closes them until you quit
+  Recorder and open it again. On macOS and Linux they can't use the proxy yet
+  and wait until it is off, and pictures show initials.
+- **Updates to the app itself wait until it is off** (the Update page says so;
+  download new versions from [vodlabs.io](https://vodlabs.io) meanwhile).
+- **Platforms that stream over WebRTC can't be recorded**, because their video
+  travels over UDP, which a SOCKS5 proxy doesn't carry. The recording fails
+  with a reason that says so. Their live checks still work.
+- **Checks your recorder runs for other users go through it too**, since they
+  are Recorder's connections.
+
+The username and password are kept in your system's credential store (the
+macOS Keychain, Windows Credential Manager, or the Secret Service on Linux),
+never in `config.toml`, and are sent only to your proxy. The app and the
+daemon's local API can save a password but never read it back. **Turn off**
+keeps them; **Forget username and password** deletes them. `config.toml`
+holds the rest, under `[proxy]`: `enabled`, `host`, `port`, and
+`relay_port`, the port on `127.0.0.1` through which the app's own downloads
+and windows reach the proxy. A program can use that port only with a key
+that only your user can read or, on Windows and Linux, by running as your
+user.
+
+A proxy that changes its exit address between connections can break
+platforms that tie a stream link to the address that asked for it. Pick a
+fixed ("sticky") address if your provider offers one.
+
+In Docker, and for a proxy with a username and password where there is no
+credential store (a Linux server without one), the setting can't be saved.
+Set `HTTPS_PROXY=socks5://user:password@host:port` in the recorder's
+environment instead; see
+[A platform works in the browser but not in the recorder](troubleshooting.md#a-platform-works-in-the-browser-but-not-in-the-recorder).
+The proxy set in Recorder takes precedence over `HTTPS_PROXY` and the system
+proxy.
 
 ## streamers.toml
 

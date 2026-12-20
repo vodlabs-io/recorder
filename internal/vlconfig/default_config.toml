@@ -139,3 +139,13 @@ notify = true
 # fixed. Off until you turn it on; the app asks once. What a report holds is
 # described at https://vodlabs.io/privacy#error-reports.
 # enabled = false
+
+[proxy]
+# Send every connection Recorder makes, except to this computer, through a
+# SOCKS5 proxy. Set it in the app (Settings > Network) or with `vod proxy`,
+# which keep the username and password in the computer's credential store,
+# never in this file. While it is on, Recorder never connects directly: when
+# the proxy fails, so do Recorder's connections.
+enabled = false
+# host = "proxy.example.com"
+# port = 1080

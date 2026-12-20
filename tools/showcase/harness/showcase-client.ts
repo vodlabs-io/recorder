@@ -23,6 +23,7 @@ import type {
   PlatformInfo,
   QuitPrompt,
   StartAtLogin,
+  GoogleSignInState,
   StorageRecheck,
   StreamersSnapshot,
   UpdateState,
@@ -166,6 +167,12 @@ export class ShowcaseDaemonClient implements DaemonClient {
   signOutPlatform = async (platform: string) => {
     await this.session.request(Subjects.platformLoginRemove, { platform })
   }
+  getGoogleSignIn = () =>
+    Promise.resolve<GoogleSignInState>({ supported: true, shared: false, held: false })
+  setGoogleSignInShared = (shared: boolean) =>
+    Promise.resolve<GoogleSignInState>({ supported: true, shared, held: false })
+  forgetGoogleSignIn = () =>
+    Promise.resolve<GoogleSignInState>({ supported: true, shared: true, held: false })
 
   listVodsPage = (offset: number, limit: number, rescan = false) =>
     this.session.request<VODListPage>(Subjects.vodsList, { offset, limit, rescan })

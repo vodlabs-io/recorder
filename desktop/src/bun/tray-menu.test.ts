@@ -90,6 +90,7 @@ function snapshot(over: {
       registration: null,
       retention: null,
       cloudLinkStatus: null,
+      proxy: null,
       ...over.daemon,
     },
   };

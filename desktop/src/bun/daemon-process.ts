@@ -10,6 +10,7 @@ import {
 } from "fs";
 import { homedir } from "os";
 import { basename, isAbsolute, join, relative } from "path";
+import { proxiedFetch } from "./proxy-gate";
 
 // DEFAULT_BIN_REPO is the GitHub repo that publishes the daemon releases (the
 // same source the CLI/daemon download from — see internal/vlconfig default
@@ -200,7 +201,7 @@ export async function locateDaemonBinary(): Promise<string | null> {
  */
 export async function latestDaemonVersion(repo: string): Promise<string> {
   const url = `${repo.replace(/\/+$/, "")}/releases/latest`;
-  const res = await fetch(url, { redirect: "manual" });
+  const res = await proxiedFetch(url, { redirect: "manual" });
   // redirect:"manual" exposes the 3xx Location in Bun; if a runtime followed it
   // instead, res.url is the final tag URL — basename works for either.
   const loc = res.headers.get("location") || res.url;
@@ -263,7 +264,7 @@ export async function downloadDaemon(
 // fetchExpectedSum reads the "<sha256>  <filename>" line for archiveName out of a
 // goreleaser checksums.txt.
 async function fetchExpectedSum(url: string, archiveName: string): Promise<string> {
-  const res = await fetch(url);
+  const res = await proxiedFetch(url);
   if (!res.ok) throw new Error(`checksums.txt: HTTP ${res.status}`);
   for (const line of (await res.text()).split("\n")) {
     const fields = line.trim().split(/\s+/);
@@ -280,7 +281,7 @@ async function downloadAndVerify(
   expectedSum: string,
   onProgress?: (percent: number) => void,
 ): Promise<void> {
-  const res = await fetch(url);
+  const res = await proxiedFetch(url);
   if (!res.ok || !res.body) throw new Error(`archive: HTTP ${res.status}`);
   const total = Number(res.headers.get("content-length")) || 0;
 

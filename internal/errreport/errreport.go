@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"runtime"
 	"strings"
@@ -86,6 +87,8 @@ func Init(o Options) (flush func()) {
 		SendDefaultPII: false,
 		MaxBreadcrumbs: 50,
 		Transport:      transport,
+		// Through the recorder's proxy, like every other connection.
+		HTTPTransport: http.DefaultTransport,
 		BeforeSend: func(ev *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			if ev.Tags[tagReport] == "" && !enabled.Load() {
 				return nil

@@ -79,7 +79,15 @@ export const Subjects = {
   reportsGet: "reports.get",
   reportsSet: "reports.set",
   reportsBug: "reports.bug",
+  // The recorder's own proxy. Local-only: its login belongs to this machine.
+  proxyGet: "proxy.get",
+  proxySet: "proxy.set",
+  proxyTest: "proxy.test",
+  proxyForget: "proxy.forget",
 } as const;
+
+// PROXY_TEST_TIMEOUT_MS sits above the daemon's own bound for a proxy test.
+export const PROXY_TEST_TIMEOUT_MS = 25_000;
 
 // STORAGE_RECHECK_TIMEOUT_MS sits just above the daemon's own bound
 // (storageRecheckTimeout), which a couple of hung network drives can use up.

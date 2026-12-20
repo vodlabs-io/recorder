@@ -17,6 +17,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/flvfix"
 	"github.com/vodlabs-io/recorder/internal/fmp4"
 	"github.com/vodlabs-io/recorder/internal/livejasmin"
+	"github.com/vodlabs-io/recorder/internal/rtcflv"
 	"github.com/vodlabs-io/recorder/internal/trtc"
 	"github.com/vodlabs-io/recorder/internal/vlerror"
 	"github.com/vodlabs-io/recorder/internal/xcams"
@@ -214,6 +215,11 @@ func (w *flvWriter) openStream(ctx context.Context, url string) (io.ReadCloser, 
 		return nil, err
 	}
 
+	if usesWebRTC(url) {
+		if err := rtcflv.Refused(); err != nil {
+			return fail(err)
+		}
+	}
 	if agora.IsURL(url) {
 		stream, err := agora.OpenSigned(streamCtx, url, w.client, w.config.SeatLogin, w.logger)
 		if err != nil {
@@ -601,6 +607,11 @@ func (w *flvWriter) Run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+// usesWebRTC reports whether u is a broadcast received over WebRTC.
+func usesWebRTC(u string) bool {
+	return agora.IsURL(u) || trtc.IsURL(u) || asiancammodels.IsURL(u) || xcams.IsURL(u) || younow.IsURL(u)
 }
 
 // restartsClock reports whether every connection to u starts its media clock

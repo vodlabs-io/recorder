@@ -37,6 +37,7 @@ func (a *App) Commands() []*cli.Command {
 		a.mergeCommand(),
 		a.queueCommand(),
 		a.configCommand(),
+		a.proxyCommand(),
 		a.reportCommand(),
 		a.cloudCommand(),
 		a.shareCommand(),

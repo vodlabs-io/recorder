@@ -90,6 +90,11 @@ signed-in viewers can't be recorded.
 `vod platforms` lists the platforms your installed version supports. A newly
 added platform can need an app update before it appears.
 
+A few platforms, such as AsianCamModels, ManyVids, XCams and YouNow, send some
+or all of their streams over WebRTC, which travels over UDP. Those can't be
+recorded while a [proxy](configuration.md#proxy) is on in Recorder: the
+recording fails and says why.
+
 A page from a site not listed here can still be recorded once, while it is
 live: use **Record once** in the app, or `vod record --once <url>`.
 

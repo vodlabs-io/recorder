@@ -1,6 +1,7 @@
 package proxydial
 
 import (
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 )
 
 // connectProxy is an HTTP CONNECT proxy that records the targets it tunnels
@@ -163,10 +165,69 @@ func TestFor(t *testing.T) {
 	if err != nil || d == nil || d.Proxy != pu {
 		t.Fatalf("For(wss) = %+v, %v", d, err)
 	}
-	if asked != "https://nats.example" {
-		t.Errorf("asked for %q, want the https URL", asked)
+	if asked != "wss://nats.example" {
+		t.Errorf("asked for %q", asked)
 	}
 	if d, err := For("wss://direct.example", time.Second); err != nil || d != nil {
 		t.Errorf("direct: got %+v, %v", d, err)
+	}
+}
+
+func TestDynamicFollowsTheProxyInUse(t *testing.T) {
+	echo, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer echo.Close()
+	go func() {
+		for {
+			c, err := echo.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _, _ = io.Copy(c, c); c.Close() }()
+		}
+	}()
+
+	orig := proxyFor
+	t.Cleanup(func() { proxyFor = orig })
+	first, second := &connectProxy{}, &connectProxy{}
+	firstURL, secondURL := startProxy(t, first), startProxy(t, second)
+	use := firstURL
+	proxyFor = func(*url.URL) (*url.URL, error) { return use, nil }
+
+	d := &Dynamic{Target: "wss://nats.example", Timeout: 5 * time.Second}
+	for _, want := range []*connectProxy{first, second} {
+		c, err := d.Dial("tcp", echo.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Close()
+		if got := want.seen(); len(got) != 1 {
+			t.Fatalf("proxy saw %v", got)
+		}
+		use = secondURL
+	}
+	if p, _ := d.Proxy(); p != secondURL {
+		t.Fatalf("Proxy() = %v", p)
+	}
+}
+
+func TestDynamicFailsClosed(t *testing.T) {
+	t.Cleanup(func() { appproxy.Apply(appproxy.Settings{}, nil) })
+
+	// Unusable: nothing is dialed.
+	appproxy.Apply(appproxy.Settings{Enabled: true, Host: "proxy.example", Port: 1080}, errors.New("keychain locked"))
+	d := &Dynamic{Target: "wss://nats.example", Timeout: time.Second}
+	var u *appproxy.Unusable
+	if _, err := d.Dial("tcp", "nats.example:443"); !errors.As(err, &u) {
+		t.Fatalf("unusable: %v", err)
+	}
+
+	// A loopback target is dialed directly, but only to this machine.
+	appproxy.Apply(appproxy.Settings{Enabled: true, Host: "proxy.example", Port: 1080}, nil)
+	local := &Dynamic{Target: "ws://127.0.0.1:4222", Timeout: time.Second}
+	if _, err := local.Dial("tcp", "192.0.2.1:443"); !errors.Is(err, appproxy.ErrDirect) {
+		t.Fatalf("direct dial while on: %v", err)
 	}
 }

@@ -48,6 +48,13 @@ export type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxyField,
+  ProxySaveResult,
+  ProxySettings,
+  ProxyState,
+  ProxyStatus,
+  ProxyWindows,
+  ProxyTestResult,
   VODFile,
   VODListPage,
   VODPreviews,
@@ -88,6 +95,7 @@ import type {
   FolderSuggestion,
   StorageRecheck,
   StartAtLogin,
+  GoogleSignInState,
   VODDeleteManyResponse,
   VODCancelMovesResponse,
   AddStreamerParams,
@@ -110,6 +118,10 @@ import type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxySaveResult,
+  ProxySettings,
+  ProxyState,
+  ProxyTestResult,
   VODListPage,
   VODPreviews,
 } from "@shared/types";
@@ -147,6 +159,8 @@ export type DaemonCapabilities = {
   // Recordings play in the page, through the URLs below once prepareMedia
   // resolves.
   inPagePlayer: boolean;
+  // Settings › Network: the recorder's own proxy. Desktop only.
+  proxySettings: boolean;
 };
 
 // RecordingStreamUrls play a whole recording in the page: an HLS playlist of
@@ -188,6 +202,13 @@ export interface DaemonClient extends RetentionMethods, SharingMethods {
   getErrorReports(): Promise<ErrorReportsState>;
   setErrorReports(enabled: boolean): Promise<ErrorReportsState>;
   sendBugReport(req: BugReportRequest): Promise<BugReportResult>;
+  // The recorder's own SOCKS5 proxy (capabilities.proxySettings only). The
+  // password can be written but never read back; testProxy tests the given
+  // settings, or the saved ones when null.
+  getProxy(): Promise<ProxyState>;
+  setProxy(s: ProxySettings): Promise<ProxySaveResult>;
+  testProxy(s: ProxySettings | null): Promise<ProxyTestResult>;
+  forgetProxyLogin(): Promise<ProxySaveResult>;
   // Folders mounted into a container daemon, offered as suggestions in the
   // folder settings. Empty for any other daemon.
   getFolderSuggestions(): Promise<FolderSuggestion[]>;
@@ -213,6 +234,12 @@ export interface DaemonClient extends RetentionMethods, SharingMethods {
   platformLogin(platform: string): Promise<boolean>;
   setPlatformCookies(params: SetPlatformLoginParams): Promise<void>;
   signOutPlatform(platform: string): Promise<void>;
+  // The Google sign-in the desktop app's platform sign-in windows share: kept
+  // between them, so "Continue with Google" needs no new Google sign-in.
+  // Opt-in; turning it off forgets the kept sign-in. Elsewhere unsupported.
+  getGoogleSignIn(): Promise<GoogleSignInState>;
+  setGoogleSignInShared(shared: boolean): Promise<GoogleSignInState>;
+  forgetGoogleSignIn(): Promise<GoogleSignInState>;
 
   // VOD Archive. listVodsPage returns one page of the daemon's listing; the
   // paging loop (progressive render, rev-conditional refresh) lives in the UI

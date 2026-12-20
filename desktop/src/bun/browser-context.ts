@@ -37,6 +37,7 @@ import {
 } from "../../../shared/daemon/subjects";
 import type { PlatformInfo } from "../../../shared/types";
 import { createPartitionedWindow } from "./partitioned-window";
+import { refusedByProxy } from "./proxy-gate";
 import { MUTE_MEDIA, muteWebview } from "./webview-mute";
 
 type BrowserFetchRequest = {
@@ -416,6 +417,8 @@ export function fetchWindowOptions(frame: Frame) {
 // handlers are attached exactly once, here — electrobun's `on()` has no `off()`,
 // so per-request handlers would accumulate in the global emitter forever.
 function createContext(partition: string, state: Partition): FetchContext {
+  const refused = refusedByProxy();
+  if (refused) throw new Error(refused);
   const frame = state.rendered
     ? renderFrame()
     : { x: 0, y: 0, width: LOGIN_WINDOW.width, height: LOGIN_WINDOW.height };
@@ -561,6 +564,24 @@ function scheduleIdleClose(state: Partition): void {
       /* already gone */
     }
   }, IDLE_CLOSE_MS);
+}
+
+// closeBrowserContexts closes every partition's window at once. A request
+// using one fails, and the next builds a new window.
+export function closeBrowserContexts(): void {
+  for (const state of partitions.values()) {
+    cancelIdleClose(state);
+    const ctx = state.ctx;
+    state.ctx = null;
+    if (!ctx) continue;
+    ctx.onResult?.fire({ status: 0, error: "the browser window was closed" });
+    ctx.onResult = null;
+    try {
+      ctx.win.close();
+    } catch {
+      /* already gone */
+    }
+  }
 }
 
 // navigate drives the reused view to url and resolves once that page's document
@@ -717,6 +738,8 @@ async function runBrowserFetch(
   req: BrowserFetchRequest,
 ): Promise<BrowserFetchResponse> {
   if (!req?.url || !req?.platform) return { status: 0, error: "invalid request" };
+  const refused = refusedByProxy();
+  if (refused) return { status: 0, error: refused };
 
   let partition: string;
   try {
@@ -798,6 +821,25 @@ export async function withLoginView<T>(
       navigate: (url, timeoutMs) => navigate(ctx, url, timeoutMs),
       run: (js) => ctx.view.executeJavascript(js),
     });
+  } finally {
+    release(partition, ctx);
+  }
+}
+
+// How long withPartitionCookies waits for a view busy with a signed fetch.
+const PARTITION_ACQUIRE_MS = 5000;
+
+// withPartitionCookies runs fn where the partition's cookie jar can be written.
+// The cookie API reaches a partition fully only through one of its live
+// webviews (on macOS a remove without one does nothing), so fn runs while the
+// partition's hidden view is leased and its first load has landed. A view busy
+// with a signed fetch is live too, so fn still runs if the lease times out.
+export async function withPartitionCookies<T>(partition: string, fn: () => T): Promise<T> {
+  const ctx = await acquire(partition, PARTITION_ACQUIRE_MS);
+  if (!ctx) return fn();
+  try {
+    await ctx.idle;
+    return fn();
   } finally {
     release(partition, ctx);
   }

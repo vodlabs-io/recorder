@@ -13,8 +13,10 @@ import type { DaemonSession } from "../../../shared/daemon/session";
 import { Subjects } from "../../../shared/daemon/subjects";
 import type { PlatformInfo, LoginFlow, StorageCookie } from "../../../shared/types";
 import { COOKIE_PREFIX, withLoginView } from "./browser-context";
+import { lendGoogleSignIn, returnGoogleSignIn } from "./google-sign-in";
 import { enableLoginPopups } from "./login-popups";
 import { createPartitionedWindow } from "./partitioned-window";
+import { refusedByProxy } from "./proxy-gate";
 
 // DaemonCookie is the cookie shape the daemon's platformlogin.set endpoint
 // expects (snake_case, matching internal/platformauth.Cookie's JSON tags).
@@ -68,6 +70,8 @@ const REFRESH_MIN_INTERVAL_MS = 2 * 60 * 1000;
 // refreshes skip these: the user is mid-sign-in and the interactive capture
 // will store a fresher jar than any silent reload could.
 const interactiveLogins = new Set<string>();
+// Closes each open sign-in window, as if the user had.
+const openLoginWindows = new Set<() => void>();
 // Platforms with a background refresh in flight, and when each last ran.
 const refreshesInFlight = new Set<string>();
 const lastRefreshAt = new Map<string, number>();
@@ -204,6 +208,20 @@ export function keepSessionCookies(
       // PRIVACY: counts only, never cookie names or values.
       console.warn(`platform login: ${failed} session cookie(s) could not be kept (${partition})`);
     }
+    // A store can accept a cookie yet keep the one it would replace (WebKit
+    // does when the copy lacks the original's HttpOnly), so read the session
+    // cookie back: still undated, the login ends with the app.
+    const keptSession = s.cookies
+      .get({})
+      .some(
+        (c) =>
+          c.name === sessionCookie.name &&
+          c.domain === sessionCookie.domain &&
+          !!c.expirationDate,
+      );
+    if (!keptSession) {
+      console.warn(`platform login: the session cookie was not kept (${partition})`);
+    }
     return dated;
   } catch (err) {
     console.warn(`platform login: keeping session cookies failed (${partition})`, err);
@@ -331,6 +349,8 @@ export async function runPlatformLogin(
   session: DaemonSession,
   platform: string,
 ): Promise<boolean> {
+  const refused = refusedByProxy();
+  if (refused) throw new Error(refused);
   const { login, label } = await loginDescriptor(session, platform);
   const partition = partitionFor(platform);
   const successRe = login.success_url_pattern
@@ -346,6 +366,8 @@ export async function runPlatformLogin(
   if (!(await daemonLogin(session, platform))?.healthy) {
     wipePartition(partition);
   }
+  // With sharing on, the window starts signed in to Google.
+  await lendGoogleSignIn(platform, login, partition);
 
   interactiveLogins.add(platform);
   return await new Promise<boolean>((resolve) => {
@@ -377,6 +399,7 @@ export async function runPlatformLogin(
       if (settled) return;
       settled = true;
       interactiveLogins.delete(platform);
+      openLoginWindows.delete(close);
       clearInterval(poll);
       if (!windowGone) {
         try {
@@ -390,6 +413,7 @@ export async function runPlatformLogin(
           /* already closed */
         }
       }
+      void returnGoogleSignIn(platform);
       resolve(ok);
     };
 
@@ -457,7 +481,14 @@ export async function runPlatformLogin(
       windowGone = true;
       finish(false);
     });
+    const close = (): void => finish(false);
+    openLoginWindows.add(close);
   });
+}
+
+// closeLoginWindows closes every open sign-in window without storing anything.
+export function closeLoginWindows(): void {
+  for (const close of [...openLoginWindows]) close();
 }
 
 export type RefreshResult = "refreshed" | "logged_out" | "skipped" | "failed";
@@ -489,7 +520,7 @@ export async function refreshPlatformLogin(
   session: DaemonSession,
   platform: string,
 ): Promise<RefreshResult> {
-  if (interactiveLogins.has(platform) || refreshesInFlight.has(platform)) {
+  if (interactiveLogins.has(platform) || refreshesInFlight.has(platform) || refusedByProxy()) {
     return "skipped";
   }
   const last = lastRefreshAt.get(platform);

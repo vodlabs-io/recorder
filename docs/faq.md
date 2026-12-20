@@ -33,6 +33,13 @@ and anything you protect are kept.
 **Does it record chat?**
 No, only the video and audio.
 
+**Can I send Recorder through a proxy?**
+Yes, a SOCKS5 proxy, with or without a username and password, set in
+Settings › Network or with `vod proxy`. Only Recorder uses it; the rest of your
+computer keeps its connection. While it's on, Recorder never connects
+directly: if the proxy fails, Recorder waits for it. Platforms that stream over
+WebRTC can't be recorded through it. See [Proxy](configuration.md#proxy).
+
 **Can I run it on more than one computer?**
 Yes. Each installation is independent: it has its own streamers, recordings
 and settings.
