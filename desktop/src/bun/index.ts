@@ -90,6 +90,12 @@ import {
   signOutPlatform,
 } from "./platform-login";
 import { closeBrowserContexts, subscribeBrowserFetch } from "./browser-context";
+import {
+  forgetGoogleSignIn,
+  getGoogleSignIn,
+  recoverGoogleSignIn,
+  setGoogleSignInShared,
+} from "./google-sign-in";
 import { dropListenersOnClose } from "./window-listeners";
 import { CleanupNotifier } from "./cleanup-notify";
 import { closeStreamSniff, subscribeStreamSniff } from "./stream-sniff";
@@ -385,6 +391,9 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         await signOutPlatform(session, platform);
         return true;
       },
+      getGoogleSignIn: () => getGoogleSignIn(),
+      setGoogleSignInShared: ({ shared }) => setGoogleSignInShared(shared),
+      forgetGoogleSignIn: () => forgetGoogleSignIn(),
 
       // Quit flow. getQuitPrompt lets a freshly-opened window pull a prompt it
       // may have missed (the push can fire before the webview mounts).
@@ -929,6 +938,7 @@ async function onConnected(info: DaemonInfo): Promise<void> {
   void daemonUpdater.check();
   startLoginRefresh();
   startBrowserFetch();
+  void recoverGoogleSignIn();
   // The user may have changed their answer with vod since the last connect.
   session
     .request<ErrorReportsState>(Subjects.reportsGet)

@@ -19,6 +19,7 @@ import type {
   StreamersSnapshot,
   UpdateState,
   StartAtLogin,
+  GoogleSignInState,
   StorageRecheck,
   UserConfig,
   ErrorReportsState,
@@ -83,6 +84,11 @@ export type AppRPCType = {
       platformLogin: { params: { platform: string }; response: boolean };
       setPlatformCookies: { params: SetPlatformLoginParams; response: boolean };
       signOutPlatform: { params: { platform: string }; response: boolean };
+      // The Google sign-in the platform sign-in windows share (see
+      // desktop/src/bun/google-sign-in.ts). Turning sharing off forgets it.
+      getGoogleSignIn: { params: {}; response: GoogleSignInState };
+      setGoogleSignInShared: { params: { shared: boolean }; response: GoogleSignInState };
+      forgetGoogleSignIn: { params: {}; response: GoogleSignInState };
       // Updates (app + daemon as one unit). getUpdateState pulls the current
       // state on mount; checkUpdates forces a re-check of both halves (each
       // auto-downloads what it finds, with progress arriving via the

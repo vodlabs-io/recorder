@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   ChevronDown,
   ChevronsUpDown,
@@ -29,10 +29,12 @@ import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { ConnectionBanner } from "@/components/connection-banner"
 import { PasteCookiesDialog } from "@/components/paste-cookies-dialog"
+import { GoogleSignInCard } from "@/components/google-sign-in-card"
 import { appStore } from "@/state/app-state"
 import { getDaemonClient, type PlatformLoginView } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
 import { signInWarning } from "@/data/sign-in-warnings"
+import type { GoogleSignInState } from "@shared/types"
 
 type Row = {
   platform: string
@@ -155,6 +157,17 @@ export function Accounts() {
   const canWebviewLogin = client.capabilities.webviewLogin
   // Why Recorder's proxy keeps sign-in windows closed, if it does.
   const proxyRefused = appStore((s) => s.proxyWindows?.refused ?? null)
+  // The Google sign-in the sign-in windows share. Read again after every
+  // sign-in window, which may have kept a new one.
+  const [google, setGoogle] = useState<GoogleSignInState | null>(null)
+  const readGoogle = () =>
+    client
+      .getGoogleSignIn()
+      .then(setGoogle)
+      .catch(() => {})
+  useEffect(() => {
+    void readGoogle()
+  }, [])
 
   // One row per login-capable platform, merged with its signed-in status.
   const rows = useMemo<Row[]>(() => {
@@ -191,7 +204,7 @@ export function Accounts() {
   }
 
   const openSignIn = (platform: string) =>
-    run(platform, () => client.platformLogin(platform))
+    run(platform, () => client.platformLogin(platform)).then(readGoogle)
   // A platform with a sign-in warning shows it first; Continue opens sign-in.
   const signIn = (platform: string) =>
     signInWarning(platform) ? setWarnPlatform(platform) : openSignIn(platform)
@@ -349,6 +362,10 @@ export function Accounts() {
             </Table>
           </CardContent>
         </Card>
+
+        {canWebviewLogin && google?.supported && (
+          <GoogleSignInCard state={google} onChange={setGoogle} />
+        )}
       </div>
 
       <AlertDialog

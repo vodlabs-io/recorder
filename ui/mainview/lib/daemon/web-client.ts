@@ -30,6 +30,7 @@ import type {
   PlatformInfo,
   QuitPrompt,
   StartAtLogin,
+  GoogleSignInState,
   StorageRecheck,
   StreamersSnapshot,
   UpdateState,
@@ -284,6 +285,15 @@ export class WebDaemonClient implements DaemonClient {
   signOutPlatform = async (platform: string) => {
     await this.session.request(Subjects.platformLoginRemove, { platform })
   }
+
+  // Sign-in windows, and so the Google sign-in they share, are the desktop
+  // app's alone.
+  getGoogleSignIn = () =>
+    Promise.resolve<GoogleSignInState>({ supported: false, shared: false, held: false })
+  setGoogleSignInShared = () =>
+    Promise.resolve<GoogleSignInState>({ supported: false, shared: false, held: false })
+  forgetGoogleSignIn = () =>
+    Promise.resolve<GoogleSignInState>({ supported: false, shared: false, held: false })
 
   listVodsPage = (offset: number, limit: number, rescan = false) =>
     this.session.request<VODListPage>(Subjects.vodsList, { offset, limit, rescan })

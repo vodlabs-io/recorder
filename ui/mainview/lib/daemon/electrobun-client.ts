@@ -147,6 +147,9 @@ const electrobunClient: DaemonClient = {
   signOutPlatform: async (platform) => {
     await req.signOutPlatform({ platform })
   },
+  getGoogleSignIn: () => req.getGoogleSignIn({}),
+  setGoogleSignInShared: (shared) => req.setGoogleSignInShared({ shared }),
+  forgetGoogleSignIn: () => req.forgetGoogleSignIn({}),
 
   listVodsPage: (offset, limit, rescan = false) =>
     req.listVodsPage({ offset, limit, rescan }),

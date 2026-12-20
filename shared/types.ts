@@ -633,6 +633,15 @@ export type StartAtLogin = {
   enabled: boolean;
 };
 
+// GoogleSignInState is the desktop app's shared Google sign-in for its
+// platform sign-in windows: whether sharing is on, and whether a signed-in
+// Google account is kept for them. `supported` is false outside the desktop app.
+export type GoogleSignInState = {
+  supported: boolean;
+  shared: boolean;
+  held: boolean;
+};
+
 export type DaemonInfo = {
   version: string;
   // Commit the daemon was built from; empty in a build that was not stamped.

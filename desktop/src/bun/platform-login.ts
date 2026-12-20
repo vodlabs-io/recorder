@@ -13,6 +13,7 @@ import type { DaemonSession } from "../../../shared/daemon/session";
 import { Subjects } from "../../../shared/daemon/subjects";
 import type { PlatformInfo, LoginFlow, StorageCookie } from "../../../shared/types";
 import { COOKIE_PREFIX, withLoginView } from "./browser-context";
+import { lendGoogleSignIn, returnGoogleSignIn } from "./google-sign-in";
 import { enableLoginPopups } from "./login-popups";
 import { createPartitionedWindow } from "./partitioned-window";
 import { refusedByProxy } from "./proxy-gate";
@@ -365,6 +366,8 @@ export async function runPlatformLogin(
   if (!(await daemonLogin(session, platform))?.healthy) {
     wipePartition(partition);
   }
+  // With sharing on, the window starts signed in to Google.
+  await lendGoogleSignIn(platform, login, partition);
 
   interactiveLogins.add(platform);
   return await new Promise<boolean>((resolve) => {
@@ -410,6 +413,7 @@ export async function runPlatformLogin(
           /* already closed */
         }
       }
+      void returnGoogleSignIn(platform);
       resolve(ok);
     };
 

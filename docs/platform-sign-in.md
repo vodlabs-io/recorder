@@ -54,6 +54,21 @@ change that: click **Use another account** and sign in with a different one.
 **Sign out** deletes the stored login and the app's browsing data for that
 platform.
 
+### Signing in with Google
+
+Each platform's sign-in window keeps its own browsing data, so by default you
+sign in to Google again in every window, and again whenever you click **Sign
+in again**. If you use the same Google account on several platforms, turn on
+**Share one Google sign-in**, below the list on the Accounts page. Sign in to
+Google once in any sign-in window; after that, **Continue with Google** in the
+other windows doesn't ask for your Google password. YouTube keeps its own
+Google sign-in.
+
+The shared Google sign-in stays in the app, on this device. It is never stored
+with your platform logins and never sent to VodLabs, and signing out of a
+platform leaves it alone. **Sign out of Google**, or turning the setting off,
+deletes it from the app.
+
 While a [proxy](configuration.md#proxy) is on in Recorder, the sign-in window
 and the background renewal of logins go through it on Windows, once Recorder
 has been started with the proxy on. Right after you turn the proxy on or off,

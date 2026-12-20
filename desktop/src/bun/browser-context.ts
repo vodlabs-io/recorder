@@ -826,6 +826,25 @@ export async function withLoginView<T>(
   }
 }
 
+// How long withPartitionCookies waits for a view busy with a signed fetch.
+const PARTITION_ACQUIRE_MS = 5000;
+
+// withPartitionCookies runs fn where the partition's cookie jar can be written.
+// The cookie API reaches a partition fully only through one of its live
+// webviews (on macOS a remove without one does nothing), so fn runs while the
+// partition's hidden view is leased and its first load has landed. A view busy
+// with a signed fetch is live too, so fn still runs if the lease times out.
+export async function withPartitionCookies<T>(partition: string, fn: () => T): Promise<T> {
+  const ctx = await acquire(partition, PARTITION_ACQUIRE_MS);
+  if (!ctx) return fn();
+  try {
+    await ctx.idle;
+    return fn();
+  } finally {
+    release(partition, ctx);
+  }
+}
+
 // subscribeBrowserFetch wires the LOCAL NATS request-reply handler. Call on every
 // connect (subscriptions live on the current connection), like startLoginRefresh.
 export function subscribeBrowserFetch(session: DaemonSession): () => void {

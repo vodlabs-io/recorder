@@ -95,6 +95,7 @@ import type {
   FolderSuggestion,
   StorageRecheck,
   StartAtLogin,
+  GoogleSignInState,
   VODDeleteManyResponse,
   VODCancelMovesResponse,
   AddStreamerParams,
@@ -233,6 +234,12 @@ export interface DaemonClient extends RetentionMethods, SharingMethods {
   platformLogin(platform: string): Promise<boolean>;
   setPlatformCookies(params: SetPlatformLoginParams): Promise<void>;
   signOutPlatform(platform: string): Promise<void>;
+  // The Google sign-in the desktop app's platform sign-in windows share: kept
+  // between them, so "Continue with Google" needs no new Google sign-in.
+  // Opt-in; turning it off forgets the kept sign-in. Elsewhere unsupported.
+  getGoogleSignIn(): Promise<GoogleSignInState>;
+  setGoogleSignInShared(shared: boolean): Promise<GoogleSignInState>;
+  forgetGoogleSignIn(): Promise<GoogleSignInState>;
 
   // VOD Archive. listVodsPage returns one page of the daemon's listing; the
   // paging loop (progressive render, rev-conditional refresh) lives in the UI
