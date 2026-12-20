@@ -207,6 +207,20 @@ export function keepSessionCookies(
       // PRIVACY: counts only, never cookie names or values.
       console.warn(`platform login: ${failed} session cookie(s) could not be kept (${partition})`);
     }
+    // A store can accept a cookie yet keep the one it would replace (WebKit
+    // does when the copy lacks the original's HttpOnly), so read the session
+    // cookie back: still undated, the login ends with the app.
+    const keptSession = s.cookies
+      .get({})
+      .some(
+        (c) =>
+          c.name === sessionCookie.name &&
+          c.domain === sessionCookie.domain &&
+          !!c.expirationDate,
+      );
+    if (!keptSession) {
+      console.warn(`platform login: the session cookie was not kept (${partition})`);
+    }
     return dated;
   } catch (err) {
     console.warn(`platform login: keeping session cookies failed (${partition})`, err);

@@ -546,7 +546,8 @@ Against `blackboardsh/electrobun` at tag `v2.0.7`, file
 `package/src/native/macos/nativeWrapper.mm`. Stops the macOS wrapper leaking
 the strings it hands to the SDK, which grew the app a little with every hidden
 fetch, login or page-check window it built (issue 227). Those windows close
-after a minute idle and are rebuilt on the next request.
+after a minute idle and are rebuilt on the next request. It also makes
+`sessionSetCookie` keep a cookie's HttpOnly flag (item 4).
 
 1. **Webview init strings.** `initWebview` `strdup`ed the URL, partition, both
    preload scripts (Electrobun's own is about 5 KB) and views root of every
@@ -573,6 +574,14 @@ after a minute idle and are rebuilt on the next request.
    freed that pointer and replaced it: a double free as soon as the SDK frees
    what it is given. The answer is now kept under a lock and dropped once the
    wait has given up, and the caller always gets its own copy.
+
+4. **`sessionSetCookie` dropping HttpOnly.** The cookie it built never
+   carried HttpOnly, and WebKit's cookie store ignores a cookie without it
+   that would replace an HttpOnly one, while still reporting success. So
+   `keepSessionCookies` could not date an HttpOnly session cookie (CHZZK's
+   `NID_AUT`, FC2 Live's `fcus`), and those logins ended with the app. The
+   flag now goes on the cookie when the caller sets `httpOnly`, as the
+   Windows and Linux wrappers already do.
 
 `getAllDisplays` and `getPrimaryDisplay` already return a fresh `strdup` on
 every path, so the SDK patch alone stops those. `getCursorScreenPoint` returns

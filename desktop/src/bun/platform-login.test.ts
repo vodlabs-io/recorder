@@ -153,7 +153,13 @@ describe("refreshPlatformLogin without a login descriptor", () => {
 
 // The sign-in window, faked: a test plays the platform's page by filling the
 // login partition's cookie jar and firing navigations.
-type FakeCookie = { name: string; value: string; domain: string; expirationDate?: number };
+type FakeCookie = {
+  name: string;
+  value: string;
+  domain: string;
+  expirationDate?: number;
+  httpOnly?: boolean;
+};
 type FakeWindow = { closed: boolean; navigate(url: string): void };
 
 const jars = new Map<string, FakeCookie[]>();
@@ -173,10 +179,12 @@ Object.assign(Session, {
       remove: (_url: string, name: string) =>
         jars.set(partition, (jars.get(partition) ?? []).filter((c) => c.name !== name)),
       set: (cookie: FakeCookie) => {
-        const rest = (jars.get(partition) ?? []).filter(
-          (c) => !(c.name === cookie.name && c.domain === cookie.domain),
-        );
-        jars.set(partition, [...rest, cookie]);
+        const jar = jars.get(partition) ?? [];
+        const same = (c: FakeCookie) => c.name === cookie.name && c.domain === cookie.domain;
+        // Like WebKit: a copy without HttpOnly is accepted, but the HttpOnly
+        // cookie it would replace stays.
+        if (jar.some((c) => same(c) && c.httpOnly) && !cookie.httpOnly) return true;
+        jars.set(partition, [...jar.filter((c) => !same(c)), cookie]);
         return true;
       },
     },
@@ -341,6 +349,51 @@ describe("keepSessionCookies", () => {
     expect(byName("_ga")?.expirationDate).toBe(nowS + 100);
     expect(byName("other")?.expirationDate).toBeUndefined();
     expect(byName(`${COOKIE_PREFIX}result`)?.expirationDate).toBeUndefined();
+  });
+
+  test("dates an HttpOnly session cookie and keeps it HttpOnly", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      jars.set("persist:soop", [
+        { name: "AuthTicket", value: "t", domain: ".sooplive.com", httpOnly: true },
+      ]);
+
+      expect(keepSessionCookies(soop, "persist:soop", now)).toBe(1);
+
+      expect(byName("AuthTicket")?.expirationDate).toBe(nowS + 30 * 24 * 60 * 60);
+      expect(byName("AuthTicket")?.httpOnly).toBe(true);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("warns when the webview keeps the session cookie undated", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const fromPartition = Session.fromPartition;
+    // A cookie API that drops HttpOnly on write: the store keeps the original.
+    const dropsHttpOnly = spyOn(Session, "fromPartition").mockImplementation((partition) => {
+      const s = fromPartition(partition);
+      const set = (c: FakeCookie) => s.cookies.set({ ...c, httpOnly: false });
+      return { ...s, cookies: { ...s.cookies, set } } as unknown as ReturnType<
+        typeof Session.fromPartition
+      >;
+    });
+    try {
+      jars.set("persist:soop", [
+        { name: "AuthTicket", value: "t", domain: ".sooplive.com", httpOnly: true },
+      ]);
+
+      keepSessionCookies(soop, "persist:soop", now);
+
+      expect(byName("AuthTicket")?.expirationDate).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        "platform login: the session cookie was not kept (persist:soop)",
+      );
+    } finally {
+      dropsHttpOnly.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   test("leaves a login whose session cookie the platform dated alone", () => {

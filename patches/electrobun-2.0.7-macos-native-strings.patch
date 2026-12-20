@@ -1,5 +1,5 @@
 diff --git a/package/src/native/macos/nativeWrapper.mm b/package/src/native/macos/nativeWrapper.mm
-index b722374..a6ee0de 100644
+index b722374..346335b 100644
 --- a/package/src/native/macos/nativeWrapper.mm
 +++ b/package/src/native/macos/nativeWrapper.mm
 @@ -416,6 +416,31 @@ typedef void (*callAsyncJavascriptCompletionHandler)(const char *messageId,
@@ -459,3 +459,17 @@ index b722374..a6ee0de 100644
  }
  
  // Set a cookie for a partition (WKWebView)
+@@ -11488,6 +11514,13 @@ static unsigned short keyCodeFromString(NSString *key) {
+     properties[NSHTTPCookieSecure] = @"TRUE";
+   }
+ 
++  // HttpOnly. Foundation has no public key for it; "HttpOnly" is the one
++  // NSHTTPCookie reads. WebKit ignores a cookie without it that would replace
++  // an HttpOnly one.
++  if ([cookieDict[@"httpOnly"] boolValue]) {
++    properties[@"HttpOnly"] = @"TRUE";
++  }
++
+   // Expiration date
+   if (cookieDict[@"expirationDate"]) {
+     NSTimeInterval timestamp = [cookieDict[@"expirationDate"] doubleValue];
