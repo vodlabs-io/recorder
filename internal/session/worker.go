@@ -164,6 +164,7 @@ func (w *worker) checkpoint(current *currentPart) *checkpoint {
 		PartIndex:     w.output.PartIndex,
 		Current:       current,
 		HLSTail:       w.carryover.HLSTail(),
+		HLSPlace:      w.carryover.HLSPlace(),
 	}
 	if cp.LastByteAt.IsZero() {
 		cp.LastByteAt = w.priorLastByte
@@ -232,6 +233,7 @@ func (w *worker) restore(cp *checkpoint) {
 	w.priorLastByte = cp.lastByte()
 	w.carryover = writer.NewCarryover()
 	w.carryover.SeedHLSTail(cp.HLSTail)
+	w.carryover.SeedHLSPlace(cp.HLSPlace)
 	w.groupsMu.Lock()
 	w.groupSeq = cp.GroupSeq
 	if g := cp.Group; g != nil {
@@ -269,6 +271,11 @@ func (w *worker) foldCrashedPart(cur *currentPart) {
 			_ = wr.DiscardPart(writer.PartSpec{Path: cur.Path})
 		}
 		return
+	}
+	if w.resume != nil {
+		if place := readPlace(w.resume.dir, w.SessionID); place != "" {
+			w.carryover.SeedHLSPlace(place)
+		}
 	}
 	part := recording.Part{Index: cur.Index, Bytes: size, StartTime: cur.Start, EndTime: mod, Path: cur.Path}
 	w.output.CurrentPart = part

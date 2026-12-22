@@ -303,6 +303,9 @@ func (w *worker) initPart() error {
 	if w.carryover == nil {
 		w.carryover = writer.NewCarryover()
 	}
+	if w.resume != nil && w.resumeWindow > 0 {
+		w.carryover.OnHLSPlace(placeSaver(w.resume.dir, w.SessionID, w.logger))
+	}
 	w.writerCfg = &writer.Config{
 		Carryover: w.carryover,
 		StreamURL: w.selectedStream.URL,
