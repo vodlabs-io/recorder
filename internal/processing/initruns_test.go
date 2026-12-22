@@ -255,7 +255,7 @@ func TestConcatGroupJoinsAcrossAnInitRotation(t *testing.T) {
 		t.Fatalf("ffprobe frames: %v: %s", err, b)
 	}
 	counts := map[string]int{}
-	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+	for _, l := range strings.Fields(string(b)) { // ffprobe ends lines with CRLF on Windows
 		counts[strings.TrimRight(l, ",")]++
 	}
 	if counts["320,240"] != 60 || counts["640,360"] != 60 || len(counts) != 2 {
