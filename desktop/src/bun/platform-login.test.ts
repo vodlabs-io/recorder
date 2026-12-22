@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, jest, mock, setSystemTime, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { Session } from "electrobun/main";
 import { DaemonError } from "../../../shared/daemon/connection";
 import type { DaemonSession } from "../../../shared/daemon/session";
@@ -410,10 +410,12 @@ function refreshDaemon(login: { pasted?: boolean } = {}) {
 describe("refreshPlatformLogin", () => {
   const signedIn = () => [twitchCookie("auth-token", "t"), twitchCookie("unique_id", "u")];
   const signedOut = () => [twitchCookie("unique_id", "u")];
+  // What Date.now() reads. Only sweep moves it.
+  let now = 0;
 
   // sweep runs one background refresh, sweepMs after the one before it.
   async function sweep(session: DaemonSession, sweepMs = 10 * 60 * 1000): Promise<string> {
-    await advance(sweepMs);
+    now += sweepMs;
     const done = refreshPlatformLogin(session, "twitch");
     for (let i = 0; i < 12; i++) await advance(1000);
     return done;
@@ -425,13 +427,14 @@ describe("refreshPlatformLogin", () => {
     liveViews.clear();
     jars.clear();
     windows.length = 0;
-    setSystemTime(Date.UTC(2027, 0, 1 + refreshLogins));
+    now = Date.UTC(2027, 0, 1 + refreshLogins);
+    spyOn(Date, "now").mockImplementation(() => now);
     spyOn(console, "warn").mockImplementation(() => {});
   });
   afterEach(() => {
     (console.warn as unknown as { mockRestore?: () => void }).mockRestore?.();
+    (Date.now as unknown as { mockRestore?: () => void }).mockRestore?.();
     jest.useRealTimers();
-    setSystemTime();
   });
 
   test("a cookie read that comes back empty says nothing about the login", async () => {
