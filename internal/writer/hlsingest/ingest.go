@@ -537,7 +537,7 @@ func (o *ingest) run(ctx context.Context, playlistURL string) error {
 			}
 
 			var key *Key
-			if effKey != nil {
+			if effKey != nil && effKey.Method != "NONE" {
 				var ivBytes []byte
 				if effKey.IV != "" {
 					ivBytes = parseIV(effKey.IV)

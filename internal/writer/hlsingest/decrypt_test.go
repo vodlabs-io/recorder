@@ -134,6 +134,28 @@ func TestKeyInThePlaylistHeaderApplies(t *testing.T) {
 	assertBodies(t, sink.bodies(), keySegmentBody("a.ts"), keySegmentBody("b.ts"))
 }
 
+// TestNoneKeyEndsTheEncryption pins that the segments after METHOD=NONE are
+// handed over as unencrypted, with no Key, until the next EXT-X-KEY.
+func TestNoneKeyEndsTheEncryption(t *testing.T) {
+	srv := keyOrigin(t, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n"+
+		keyOriginKey+"#EXTINF:2.000,\na.ts\n"+
+		"#EXT-X-KEY:METHOD=NONE\n#EXTINF:2.000,\nb.ts\n#EXTINF:2.000,\nc.ts\n"+
+		keyOriginKey+"#EXTINF:2.000,\nd.ts\n#EXT-X-ENDLIST\n",
+		[]string{"b.ts", "c.ts"}, []string{"a.ts", "d.ts"})
+
+	sink := &capture{}
+	if err := ingestOrigin(t, srv, sink, 0); err != nil {
+		t.Fatal(err)
+	}
+	assertBodies(t, sink.bodies(),
+		keySegmentBody("a.ts"), keySegmentBody("b.ts"), keySegmentBody("c.ts"), keySegmentBody("d.ts"))
+	for _, s := range sink.meta {
+		if s.Key != nil {
+			t.Errorf("%s has Key %+v, want none", s.URI, s.Key)
+		}
+	}
+}
+
 // TestAES128SegmentsReachTheSinkDecrypted pins that whole-segment AES-128 is
 // undone before the Sink, with the key gone from what it is handed, whether
 // the key names an IV or the media sequence number stands in for one; and that

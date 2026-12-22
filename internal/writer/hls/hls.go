@@ -261,10 +261,13 @@ func (s *archiveSink) report(n int) {
 
 // recordKeyLine carries an EXT-X-KEY through to the recorded playlist for a
 // segment hlsingest could not decrypt, so assembly can still be told the
-// segments are encrypted.
+// segments are encrypted, and ends it at the next segment that is not.
 func (s *archiveSink) recordKeyLine(key *hlsingest.Key) {
 	if key == nil {
-		s.lastWrittenKeyLine = ""
+		if s.lastWrittenKeyLine != "" {
+			s.segLines = append(s.segLines, "#EXT-X-KEY:METHOD=NONE")
+			s.lastWrittenKeyLine = ""
+		}
 		return
 	}
 	attrs := fmt.Sprintf("METHOD=%s", key.Method)
