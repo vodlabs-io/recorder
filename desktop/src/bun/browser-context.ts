@@ -16,15 +16,19 @@
 // the vodlabs cloud, and no cookie value is read out.
 //
 // Result channel: executeJavascript is fire-and-forget, so the injected code
-// stashes the response in short-lived COOKIE_PREFIX cookies that bun reads and
-// deletes. captureCookies() in platform-login.ts skips that prefix.
+// posts the response back over the view's own event bridge as a host-message
+// event (as the stream sniffer does), tagged with the request's id. Not through
+// the cookie jar: every Session.cookies.get() leaks a native copy of the
+// partition's whole jar (Electrobun 2.0.7 strdup()s it and the SDK never frees
+// it), so polling the jar for a result grows the app by gigabytes over a run of
+// timeouts (#227).
 //
 // Lifecycle: one hidden window + view per partition, reused and parked on
 // about:blank between requests, which are serialised, and closed once idle. A rendered request orders
 // the window in for its duration only. The background login refresh borrows the
 // same view via withLoginView.
 
-import { BrowserWindow, BrowserView, Screen, Session } from "electrobun/main";
+import { BrowserWindow, BrowserView, Screen } from "electrobun/main";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import {
   PLATFORM_BROWSERFETCH_READY_SUBJECT,
@@ -33,6 +37,7 @@ import {
 } from "../../../shared/daemon/subjects";
 import type { PlatformInfo } from "../../../shared/types";
 import { createPartitionedWindow } from "./partitioned-window";
+import { refusedByProxy } from "./proxy-gate";
 import { MUTE_MEDIA, muteWebview } from "./webview-mute";
 
 type BrowserFetchRequest = {
@@ -79,17 +84,17 @@ type BrowserFetchResponse = {
   redirected_to?: string;
 };
 
-// COOKIE_PREFIX names the transient result cookies. It is deliberately shared
-// with platform-login.ts captureCookies(), which skips this prefix so these
-// never end up in the stored login jar.
+// COOKIE_PREFIX names the result cookies a build that relayed results through
+// the jar left behind. A partition can still hold some, so platform-login.ts
+// captureCookies() skips the prefix and they never end up in the stored login
+// jar.
 export const COOKIE_PREFIX = "__vlbf_";
 
 const LOGIN_WINDOW = { width: 480, height: 760 };
 // Bound the whole operation: page load + webmssdk init + fetch + relay.
 const DEFAULT_TIMEOUT_MS = 25000;
-const POLL_INTERVAL_MS = 150;
-// Cookie values are capped (~4KB) per cookie; chunk well under that.
-const COOKIE_CHUNK = 3000;
+// The least time left for the result once the page is ready.
+const MIN_RESULT_WAIT_MS = 150;
 // Where the reused view parks between requests: no JS, no media, no network.
 const BLANK_URL = "about:blank";
 // Share of a request's budget that may be spent waiting for a free view; the
@@ -166,9 +171,14 @@ export function fetchInit(
   return init;
 }
 
+// RESULT_KEY tags a host-message as a browser-context result; its value is the
+// request's id.
+const RESULT_KEY = "vlFetch";
+
 // buildInjectedScript returns main-world JS that waits for the platform's signing
-// SDK to initialise, performs the fetch (so the SDK signs it), and writes the
-// response into COOKIE_PREFIX cookies for bun to read. Runs entirely in-page.
+// SDK to initialise, performs the fetch (so the SDK signs it), and posts the
+// response back as a host-message event (see resultFromMessage). Runs entirely
+// in-page.
 export function buildInjectedScript(
   id: string,
   target: string,
@@ -187,22 +197,24 @@ export function buildInjectedScript(
   const storedJSON = JSON.stringify(stored);
   const storedWait = stored?.wait_ms && stored.wait_ms > 0 ? stored.wait_ms : STORED_HEADER_WAIT_MS;
   const regexJSON = JSON.stringify(extractorRegex || "");
-  const prefix = COOKIE_PREFIX + id + "_";
-  const prefixJSON = JSON.stringify(prefix);
+  const idJSON = JSON.stringify(id);
   return `(async () => {
-  var PREFIX = ${prefixJSON};
+  // The bridge is looked up now, before anything awaits, so the page's own
+  // scripts have less chance to swap it.
+  var BRIDGE = window.__electrobunEventBridge ||
+    (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.eventBridge);
+  var VIEW = window.__electrobunWebviewId;
+  function send(obj) {
+    var detail = {};
+    detail[${JSON.stringify(RESULT_KEY)}] = ${idJSON};
+    detail.res = obj;
+    BRIDGE.postMessage(JSON.stringify({ id: "webviewEvent", type: "message", payload: {
+      id: VIEW, eventName: "host-message", detail: JSON.stringify(detail) } }));
+  }
   function store(obj) {
-    try {
-      var b64 = btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
-      var n = Math.ceil(b64.length / ${COOKIE_CHUNK}) || 1;
-      for (var i = 0; i < n; i++) {
-        document.cookie = PREFIX + i + "=" + b64.slice(i * ${COOKIE_CHUNK}, (i + 1) * ${COOKIE_CHUNK}) + "; path=/";
-      }
-      document.cookie = PREFIX + "n=" + n + "; path=/";
-    } catch (e) {
-      document.cookie = PREFIX + "0=" + btoa('{"status":0,"error":"store failed"}') + "; path=/";
-      document.cookie = PREFIX + "n=1; path=/";
-    }
+    if (!BRIDGE) return; // nothing to answer over; bun times the request out
+    try { send(obj); }
+    catch (e) { try { send({ status: 0, error: "result relay failed: " + String(e) }); } catch (e2) {} }
   }
   try {
     // Wait (≤6s) for the signing SDK (webmssdk) to patch fetch. Checks the
@@ -296,40 +308,23 @@ export function buildInjectedScript(
 })();`;
 }
 
-// readResult polls the partition's cookies for a complete COOKIE_PREFIX result,
-// reassembles and decodes it, then deletes the transient cookies. Returns null
-// until the result is complete.
-function readResult(partition: string, id: string, host: string): BrowserFetchResponse | null {
-  const s = Session.fromPartition(partition);
-  const prefix = COOKIE_PREFIX + id + "_";
-  const all = s.cookies.get({});
-  const nCookie = all.find((c) => c.name === prefix + "n");
-  if (!nCookie) return null;
-  const n = parseInt(nCookie.value, 10);
-  if (!Number.isFinite(n) || n < 1) return null;
-
-  let b64 = "";
-  for (let i = 0; i < n; i++) {
-    const chunk = all.find((c) => c.name === prefix + i);
-    if (!chunk) return null; // not all chunks landed yet
-    b64 += chunk.value;
-  }
-  // Clean up every transient cookie for this id (chunks + marker).
-  for (const c of all) {
-    if (c.name.startsWith(prefix)) {
-      try {
-        s.cookies.remove(`https://${host}/`, c.name);
-      } catch {
-        /* best-effort */
-      }
-    }
-  }
-  try {
-    const json = decodeURIComponent(escape(atob(b64)));
-    return JSON.parse(json) as BrowserFetchResponse;
-  } catch (e) {
-    return { status: 0, error: "decode failed: " + String(e) };
-  }
+// resultFromMessage reads a host-message event's detail as the result of
+// request id: null when it is not one (another request's, or anything else the
+// page sends). Only the fields of a response are taken, each of its own type.
+export function resultFromMessage(detail: unknown, id: string): BrowserFetchResponse | null {
+  if (!detail || typeof detail !== "object") return null;
+  const d = detail as Record<string, unknown>;
+  if (d[RESULT_KEY] !== id) return null;
+  const res = d.res;
+  if (!res || typeof res !== "object") return { status: 0, error: "malformed result" };
+  const r = res as Record<string, unknown>;
+  const out: BrowserFetchResponse = {
+    status: typeof r.status === "number" && Number.isFinite(r.status) ? r.status : 0,
+  };
+  if (typeof r.body === "string") out.body = r.body;
+  if (typeof r.error === "string") out.error = r.error;
+  if (typeof r.redirected_to === "string" && r.redirected_to) out.redirected_to = r.redirected_to;
+  return out;
 }
 
 // platformPartition is the platform's webview partition: its login's, where it
@@ -343,7 +338,8 @@ async function platformPartition(session: DaemonSession, platform: string): Prom
 // FetchContext is one long-lived hidden window + view, leased by one request at
 // a time. onReady holds the current navigation's one-shot resolver, fired when
 // the target document is ready to run script; it is null while the view sits
-// parked on about:blank.
+// parked on about:blank. onResult is the waiting request's: its id, and what to
+// call with the result its injected script posts back.
 type FetchContext = {
   win: BrowserWindow;
   view: BrowserView;
@@ -352,6 +348,7 @@ type FetchContext = {
   // so navigate() never issues a loadURL that load would overtake. See armIdle.
   idle: Promise<void>;
   markIdle: () => void;
+  onResult: { id: string; fire: (res: BrowserFetchResponse) => void } | null;
 };
 
 // armIdle re-arms ctx.idle ahead of a navigation the view starts on its own: the
@@ -368,9 +365,10 @@ function armIdle(ctx: FetchContext): void {
 }
 
 // One login partition: its single hidden window + view, and any requests waiting
-// their turn on it. A view hosts one page at a time, so requests are serialised.
-// Waiters are rare, since subscribeRequest already hands requests over one at a
-// time (shared/daemon/session.ts).
+// their turn on it. A view hosts one page at a time, so requests are serialised
+// here: subscribeBrowserFetch hands each request over as it arrives, and a
+// request waits its turn only for its share of its own timeout (ACQUIRE_BUDGET),
+// so one the daemon has given up on is never started.
 type Partition = {
   ctx: FetchContext | null;
   busy: boolean;
@@ -394,31 +392,40 @@ function partitionState(partition: string): Partition {
   return p;
 }
 
+type Frame = { x: number; y: number; width: number; height: number };
+
+// fetchWindowOptions builds a fetch window hidden and inactive. Electrobun
+// otherwise shows and activates a new window, and on Windows a shown window
+// takes the foreground (out of a fullscreen game, too). The window is rebuilt
+// after every idle close, so it must never appear.
+export function fetchWindowOptions(frame: Frame) {
+  return {
+    title: "…",
+    frame,
+    url: BLANK_URL,
+    sandbox: true,
+    preload: MUTE_MEDIA,
+    hidden: true,
+    activate: false,
+    // Borderless: AppKit moves a titled window when it is shown, and only a
+    // titled one can join a tab group.
+    styleMask: { Borderless: true, Titled: false, Closable: false, Miniaturizable: false, Resizable: false },
+  };
+}
+
 // createContext builds one hidden window + view, parked on about:blank. Event
 // handlers are attached exactly once, here — electrobun's `on()` has no `off()`,
 // so per-request handlers would accumulate in the global emitter forever.
 function createContext(partition: string, state: Partition): FetchContext {
+  const refused = refusedByProxy();
+  if (refused) throw new Error(refused);
   const frame = state.rendered
     ? renderFrame()
     : { x: 0, y: 0, width: LOGIN_WINDOW.width, height: LOGIN_WINDOW.height };
   // The page is the window's OWN webview: a BrowserView added on top of one
   // is never painted on Windows (see partitioned-window.ts). This view is
   // hidden either way, but there is no reason to keep the broken shape.
-  const { win, view } = createPartitionedWindow(
-    {
-      title: "…",
-      frame,
-      url: BLANK_URL,
-      sandbox: true,
-      preload: MUTE_MEDIA,
-      // Borderless: AppKit moves a titled window when it is shown, and only a
-      // titled one can join a tab group.
-      styleMask: { Borderless: true, Titled: false, Closable: false, Miniaturizable: false, Resizable: false },
-    },
-    partition,
-  );
-  // Never steal the user's focus: this window exists only to host the view.
-  win.hide();
+  const { win, view } = createPartitionedWindow(fetchWindowOptions(frame), partition);
   // Platform pages autoplay with sound; nobody is watching this one.
   muteWebview(view);
 
@@ -428,6 +435,7 @@ function createContext(partition: string, state: Partition): FetchContext {
     onReady: null,
     idle: Promise.resolve(),
     markIdle: () => {},
+    onResult: null,
   };
   // The constructor above already queued a load; nothing may navigate until it
   // lands.
@@ -447,9 +455,21 @@ function createContext(partition: string, state: Partition): FetchContext {
     ctx.onReady = null;
     fire();
   };
+  // The injected script's result, posted back over the event bridge. Anything
+  // else the page sends, or a result that arrives after its request gave up,
+  // matches no waiting id and is dropped.
+  const onHostMessage = (e: unknown): void => {
+    const waiting = ctx.onResult;
+    if (!waiting) return;
+    const res = resultFromMessage((e as { data?: { detail?: unknown } })?.data?.detail, waiting.id);
+    if (!res) return;
+    ctx.onResult = null;
+    waiting.fire(res);
+  };
   view.on("did-navigate", onNavigation);
   view.on("did-commit-navigation", onNavigation);
   view.on("dom-ready", onDomReady);
+  (view.on as (name: string, handler: (e: unknown) => void) => void)("host-message", onHostMessage);
   // Should the window ever go away, drop the context so the next request
   // builds a replacement instead of driving a dead view.
   win.on("close", () => {
@@ -546,6 +566,24 @@ function scheduleIdleClose(state: Partition): void {
   }, IDLE_CLOSE_MS);
 }
 
+// closeBrowserContexts closes every partition's window at once. A request
+// using one fails, and the next builds a new window.
+export function closeBrowserContexts(): void {
+  for (const state of partitions.values()) {
+    cancelIdleClose(state);
+    const ctx = state.ctx;
+    state.ctx = null;
+    if (!ctx) continue;
+    ctx.onResult?.fire({ status: 0, error: "the browser window was closed" });
+    ctx.onResult = null;
+    try {
+      ctx.win.close();
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
 // navigate drives the reused view to url and resolves once that page's document
 // is ready to run script.
 async function navigate(ctx: FetchContext, url: string, timeoutMs: number): Promise<void> {
@@ -568,6 +606,7 @@ async function navigate(ctx: FetchContext, url: string, timeoutMs: number): Prom
 // polling the network, or decoding video between requests.
 function park(ctx: FetchContext): void {
   ctx.onReady = null;
+  ctx.onResult = null;
   // Parking is a navigation of the view's own: the next request must wait it out
   // rather than race it (see armIdle).
   armIdle(ctx);
@@ -578,28 +617,22 @@ function park(ctx: FetchContext): void {
   }
 }
 
-// awaitResult polls the partition's cookies until the injected script's result
-// lands, or the deadline passes.
-function awaitResult(
-  partition: string,
-  id: string,
-  host: string,
-  timeoutMs: number,
-): Promise<BrowserFetchResponse> {
+// awaitResult waits for the injected script's result for id to be posted back,
+// or for the deadline. It is armed before the script is injected, so a result
+// can never arrive with nobody listening for it.
+function awaitResult(ctx: FetchContext, id: string, timeoutMs: number): Promise<BrowserFetchResponse> {
   return new Promise<BrowserFetchResponse>((resolve) => {
-    const done = (res: BrowserFetchResponse): void => {
-      clearInterval(pollTimer);
-      clearTimeout(timeoutTimer);
-      resolve(res);
+    const timer = setTimeout(() => {
+      if (ctx.onResult?.id === id) ctx.onResult = null;
+      resolve({ status: 0, error: "browser fetch timed out" });
+    }, timeoutMs);
+    ctx.onResult = {
+      id,
+      fire: (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      },
     };
-    const pollTimer = setInterval(() => {
-      const result = readResult(partition, id, host);
-      if (result) done(result);
-    }, POLL_INTERVAL_MS);
-    const timeoutTimer = setTimeout(
-      () => done({ status: 0, error: "browser fetch timed out" }),
-      timeoutMs,
-    );
   });
 }
 
@@ -607,7 +640,6 @@ function awaitResult(
 // for the whole duration and releases (and parks) it afterwards.
 async function performFetch(
   ctx: FetchContext,
-  partition: string,
   req: BrowserFetchRequest,
   timeoutMs: number,
 ): Promise<BrowserFetchResponse> {
@@ -621,7 +653,7 @@ async function performFetch(
 
   if (req.render) showRendered(ctx.win);
   try {
-    return await fetchOnPage(ctx, partition, req, pageURL, crossOrigin, id, deadline);
+    return await fetchOnPage(ctx, req, pageURL, crossOrigin, id, deadline);
   } finally {
     if (req.render) hideWindow(ctx.win);
   }
@@ -664,7 +696,6 @@ function hideWindow(win: BrowserWindow): void {
 // fetchOnPage loads the host page and runs the request on it.
 async function fetchOnPage(
   ctx: FetchContext,
-  partition: string,
   req: BrowserFetchRequest,
   pageURL: string,
   crossOrigin: boolean,
@@ -680,8 +711,9 @@ async function fetchOnPage(
   }
 
   console.log(`[browser-context] page ready; injecting fetch (id=${id})`);
-  // The document is ready; webmssdk loads shortly after. Inject the fetch (it
-  // waits for the SDK internally), then poll cookies for the result.
+  // The document is ready; webmssdk loads shortly after. Listen for the result,
+  // then inject the fetch (it waits for the SDK internally).
+  const result = awaitResult(ctx, id, Math.max(deadline - Date.now(), MIN_RESULT_WAIT_MS));
   ctx.view.executeJavascript(
     buildInjectedScript(
       id,
@@ -695,13 +727,7 @@ async function fetchOnPage(
       req.host_page ? req.stored_header : undefined,
     ),
   );
-  // The result cookies are written by the page, so they land on its host.
-  return await awaitResult(
-    partition,
-    id,
-    new URL(pageURL).host,
-    Math.max(deadline - Date.now(), POLL_INTERVAL_MS),
-  );
+  return await result;
 }
 
 // runBrowserFetch executes one request inside the partition's hidden platform
@@ -712,6 +738,8 @@ async function runBrowserFetch(
   req: BrowserFetchRequest,
 ): Promise<BrowserFetchResponse> {
   if (!req?.url || !req?.platform) return { status: 0, error: "invalid request" };
+  const refused = refusedByProxy();
+  if (refused) return { status: 0, error: refused };
 
   let partition: string;
   try {
@@ -749,7 +777,7 @@ async function runBrowserFetch(
 
   let res: BrowserFetchResponse;
   try {
-    res = await performFetch(ctx, partition, req, deadline - Date.now());
+    res = await performFetch(ctx, req, deadline - Date.now());
   } catch (err) {
     res = { status: 0, error: String(err) };
   } finally {
@@ -798,12 +826,36 @@ export async function withLoginView<T>(
   }
 }
 
+// How long withPartitionCookies waits for a view busy with a signed fetch.
+const PARTITION_ACQUIRE_MS = 5000;
+
+// withPartitionCookies runs fn where the partition's cookie jar can be written.
+// The cookie API reaches a partition fully only through one of its live
+// webviews (on macOS a remove without one does nothing), so fn runs while the
+// partition's hidden view is leased and its first load has landed. A view busy
+// with a signed fetch is live too, so fn still runs if the lease times out.
+export async function withPartitionCookies<T>(partition: string, fn: () => T): Promise<T> {
+  const ctx = await acquire(partition, PARTITION_ACQUIRE_MS);
+  if (!ctx) return fn();
+  try {
+    await ctx.idle;
+    return fn();
+  } finally {
+    release(partition, ctx);
+  }
+}
+
 // subscribeBrowserFetch wires the LOCAL NATS request-reply handler. Call on every
 // connect (subscriptions live on the current connection), like startLoginRefresh.
 export function subscribeBrowserFetch(session: DaemonSession): () => void {
+  // Concurrent: requests queue in acquire(), where each waits only for a share
+  // of its own budget. Queued one by one on the subscription instead, a run of
+  // timeouts keeps later requests waiting past the daemon's own timeout, and
+  // each then runs in full for nobody (#227).
   const unsubscribe = session.subscribeRequest<BrowserFetchRequest, BrowserFetchResponse>(
     PLATFORM_BROWSERFETCH_SUBJECT,
     (reqMsg) => runBrowserFetch(session, reqMsg),
+    { concurrent: true },
   );
   // Announce only after the handler is wired, so a check released by this can
   // never arrive before there is something to serve it. The daemon sets those

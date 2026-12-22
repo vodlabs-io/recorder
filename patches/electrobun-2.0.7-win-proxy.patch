@@ -1,0 +1,68 @@
+diff --git a/package/src/native/win/nativeWrapper.cpp b/package/src/native/win/nativeWrapper.cpp
+index 8c85852..84d4d84 100644
+--- a/package/src/native/win/nativeWrapper.cpp
++++ b/package/src/native/win/nativeWrapper.cpp
+@@ -442,6 +442,43 @@ extern "C" ELECTROBUN_EXPORT void freeNativeString(char* str) {
+     free(str);
+ }
+ 
++// The --proxy-server value ("socks5://127.0.0.1:<port>") of every WebView2
++// environment created from now on, or empty for none. WebView2 fixes an
++// environment's browser arguments, and one created for a profile already in
++// use must match the first, so set it once, before the first webview.
++static std::mutex g_webviewProxyMutex;
++static std::wstring g_webviewProxyServer;
++
++// Takes a SOCKS5 proxy on this computer, or "" for none, and reports whether
++// it was taken. Nothing else is taken, so a value can't add other arguments.
++extern "C" ELECTROBUN_EXPORT bool setWebviewProxyServer(const char* server) {
++    const std::string value = server ? server : "";
++    const std::string prefix = "socks5://127.0.0.1:";
++    if (!value.empty()) {
++        if (value.rfind(prefix, 0) != 0) return false;
++        const size_t digits = value.size() - prefix.size();
++        if (digits < 1 || digits > 5) return false;
++        for (size_t i = prefix.size(); i < value.size(); i++) {
++            if (value[i] < '0' || value[i] > '9') return false;
++        }
++    }
++    std::lock_guard<std::mutex> lock(g_webviewProxyMutex);
++    g_webviewProxyServer.assign(value.begin(), value.end());
++    return true;
++}
++
++// The browser arguments for the proxy setWebviewProxyServer named: every
++// connection but this computer's goes through it, host names are left for it
++// to resolve (no DNS look-ups here, prefetch included), and WebRTC sends no
++// UDP around it.
++static std::wstring webviewProxyArguments() {
++    std::lock_guard<std::mutex> lock(g_webviewProxyMutex);
++    if (g_webviewProxyServer.empty()) return L"";
++    return L" --proxy-server=" + g_webviewProxyServer +
++           L" --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1\"" +
++           L" --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
++}
++
+ // Sends a webview event as heap copies of name and detail. A registered owned
+ // handler receives them and must release both with freeNativeString; without
+ // one they go to the view's handler and are never freed.
+@@ -8376,10 +8413,15 @@ static std::shared_ptr<WebView2View> createWebView2View(uint32_t webviewId,
+             // a per-partition decision is guaranteed to stay consistent.
+             const bool isDefaultPartition =
+                 partitionStr.empty() || partitionStr == "persist:default";
+-            options->put_AdditionalBrowserArguments(
+-                isDefaultPartition
+-                    ? L"--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --allow-insecure-localhost --disable-web-security"
+-                    : L"--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --allow-insecure-localhost");
++            std::wstring browserArguments =
++                L"--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --allow-insecure-localhost";
++            if (isDefaultPartition) browserArguments += L" --disable-web-security";
++            const std::wstring proxyArguments = webviewProxyArguments();
++            if (!proxyArguments.empty()) {
++                browserArguments += proxyArguments;
++                ::log("[WebView2] this webview connects through the app's proxy");
++            }
++            options->put_AdditionalBrowserArguments(browserArguments.c_str());
+ 
+             // Get the interface that supports custom scheme registration
+             Microsoft::WRL::ComPtr<ICoreWebView2EnvironmentOptions4> options4;

@@ -9,12 +9,15 @@
 // — the React webview cannot read another site's cookies.
 
 import { Session } from "electrobun/main";
+import { DaemonError } from "../../../shared/daemon/connection";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import { Subjects } from "../../../shared/daemon/subjects";
 import type { PlatformInfo, LoginFlow, StorageCookie } from "../../../shared/types";
 import { COOKIE_PREFIX, withLoginView } from "./browser-context";
+import { lendGoogleSignIn, returnGoogleSignIn } from "./google-sign-in";
 import { enableLoginPopups } from "./login-popups";
 import { createPartitionedWindow } from "./partitioned-window";
+import { refusedByProxy } from "./proxy-gate";
 
 // DaemonCookie is the cookie shape the daemon's platformlogin.set endpoint
 // expects (snake_case, matching internal/platformauth.Cookie's JSON tags).
@@ -68,6 +71,8 @@ const REFRESH_MIN_INTERVAL_MS = 2 * 60 * 1000;
 // refreshes skip these: the user is mid-sign-in and the interactive capture
 // will store a fresher jar than any silent reload could.
 const interactiveLogins = new Set<string>();
+// Closes each open sign-in window, as if the user had.
+const openLoginWindows = new Set<() => void>();
 // Platforms with a background refresh in flight, and when each last ran.
 const refreshesInFlight = new Set<string>();
 const lastRefreshAt = new Map<string, number>();
@@ -156,6 +161,75 @@ function captureCookies(login: LoginFlow, partition: string): DaemonCookie[] | n
     }));
 }
 
+// How long a session-only login cookie is kept in the login webview once
+// keepSessionCookies has dated it. Every capture dates it again, so it runs out
+// only when the app stays closed this long.
+const SESSION_COOKIE_KEEP_S = 30 * 24 * 60 * 60;
+
+// keepSessionCookies dates the login partition's session-only cookies, so the
+// webview keeps them when the app quits. Some platforms (SOOP, CHZZK, FC2 Live)
+// sign in with a session cookie that has no expiry: the webview drops it when
+// the app closes, the refresh at the next launch finds it gone, and a login the
+// platform still accepts turned Expired seconds after every launch. Only a
+// login whose session cookie is session-only is touched, and only the cookies
+// the stored jar keeps (see captureCookies); the platform still ends the
+// session when it wants to, which the next refresh sees as before. The daemon
+// keeps such a cookie undated in the stored jar (see keepSessionOnly in
+// internal/vlapi), so this date never shows as the login's expiry.
+//
+// Called only while a webview of the partition is open: on Windows the cookie
+// API reaches a partition through one of its views. Returns how many cookies
+// it dated.
+//
+// PRIVACY: the cookies are written back into the same platform's own partition
+// they were read from; nothing leaves the webview.
+export function keepSessionCookies(
+  login: LoginFlow,
+  partition: string,
+  nowMs: number = Date.now(),
+): number {
+  if (!login.session_cookie) return 0;
+  try {
+    const s = Session.fromPartition(partition);
+    const keep = s.cookies
+      .get({})
+      .filter((c) => hostAllowed(login.cookie_domains, c.domain))
+      .filter((c) => !c.name.startsWith(COOKIE_PREFIX));
+    const sessionCookie = keep.find((c) => c.name === login.session_cookie && !!c.value);
+    if (!sessionCookie || sessionCookie.expirationDate) return 0;
+    const expirationDate = Math.floor(nowMs / 1000) + SESSION_COOKIE_KEEP_S;
+    let dated = 0;
+    let failed = 0;
+    for (const c of keep) {
+      if (c.expirationDate) continue;
+      if (s.cookies.set({ ...c, expirationDate }) === false) failed++;
+      else dated++;
+    }
+    if (failed > 0) {
+      // PRIVACY: counts only, never cookie names or values.
+      console.warn(`platform login: ${failed} session cookie(s) could not be kept (${partition})`);
+    }
+    // A store can accept a cookie yet keep the one it would replace (WebKit
+    // does when the copy lacks the original's HttpOnly), so read the session
+    // cookie back: still undated, the login ends with the app.
+    const keptSession = s.cookies
+      .get({})
+      .some(
+        (c) =>
+          c.name === sessionCookie.name &&
+          c.domain === sessionCookie.domain &&
+          !!c.expirationDate,
+      );
+    if (!keptSession) {
+      console.warn(`platform login: the session cookie was not kept (${partition})`);
+    }
+    return dated;
+  } catch (err) {
+    console.warn(`platform login: keeping session cookies failed (${partition})`, err);
+    return 0;
+  }
+}
+
 // How long a background refresh waits after copying storage values into
 // cookies (see storageCookieScript) before it captures the jar.
 const STORAGE_COPY_SETTLE_MS = 500;
@@ -223,13 +297,30 @@ async function daemonLogin(
   platform: string,
 ): Promise<StoredLogin | null> {
   try {
-    const logins = await session.request<StoredLogin[] | null>(
-      Subjects.platformLoginList,
-    );
-    return (logins ?? []).find((l) => l.platform === platform) ?? null;
+    return await askDaemonLogin(session, platform);
   } catch {
     return null;
   }
+}
+
+async function askDaemonLogin(
+  session: DaemonSession,
+  platform: string,
+): Promise<StoredLogin | null> {
+  const logins = await session.request<StoredLogin[] | null>(
+    Subjects.platformLoginList,
+  );
+  return (logins ?? []).find((l) => l.platform === platform) ?? null;
+}
+
+// cannotReadLogins reports whether the daemon answered that it holds logins it
+// can't read: locked until the user unlocks their keychain, or unreadable until
+// they sign in again. The message says which, and what to do.
+export function cannotReadLogins(err: unknown): err is DaemonError {
+  return (
+    err instanceof DaemonError &&
+    (err.code === "logins_locked" || err.code === "logins_unreadable")
+  );
 }
 
 // wipePartition clears the login partition's web data. clearStorageData alone
@@ -271,11 +362,14 @@ function wipePartition(partition: string): boolean {
 // runPlatformLogin opens the platform's login page in an isolated webview,
 // watches for a completed sign-in, captures the cookies, and stores them on the
 // daemon. Resolves true once a login was captured, false if the user closed the
-// window first.
+// window first. Rejects without opening the window while the daemon's stored
+// logins are locked: it couldn't store this one either.
 export async function runPlatformLogin(
   session: DaemonSession,
   platform: string,
 ): Promise<boolean> {
+  const refused = refusedByProxy();
+  if (refused) throw new Error(refused);
   const { login, label } = await loginDescriptor(session, platform);
   const partition = partitionFor(platform);
   const successRe = login.success_url_pattern
@@ -288,9 +382,16 @@ export async function runPlatformLogin(
   // session would be captured at once as the account they just signed out of.
   // With an expired login ("Sign in again"), a session left in the window is
   // the one the platform turned away.
-  if (!(await daemonLogin(session, platform))?.healthy) {
+  const stored = await askDaemonLogin(session, platform).catch((err) => {
+    // Unreadable ones don't stop a sign-in: it replaces them.
+    if (cannotReadLogins(err) && err.code === "logins_locked") throw err;
+    return null;
+  });
+  if (!stored?.healthy) {
     wipePartition(partition);
   }
+  // With sharing on, the window starts signed in to Google.
+  await lendGoogleSignIn(platform, login, partition);
 
   interactiveLogins.add(platform);
   return await new Promise<boolean>((resolve) => {
@@ -322,6 +423,7 @@ export async function runPlatformLogin(
       if (settled) return;
       settled = true;
       interactiveLogins.delete(platform);
+      openLoginWindows.delete(close);
       clearInterval(poll);
       if (!windowGone) {
         try {
@@ -335,6 +437,7 @@ export async function runPlatformLogin(
           /* already closed */
         }
       }
+      void returnGoogleSignIn(platform);
       resolve(ok);
     };
 
@@ -383,6 +486,7 @@ export async function runPlatformLogin(
               cookies: fresh,
               sign_in: true,
             });
+            keepSessionCookies(login, partition);
             finish(true);
           } catch (err) {
             console.error("platform login: failed to store cookies", err);
@@ -401,7 +505,14 @@ export async function runPlatformLogin(
       windowGone = true;
       finish(false);
     });
+    const close = (): void => finish(false);
+    openLoginWindows.add(close);
   });
+}
+
+// closeLoginWindows closes every open sign-in window without storing anything.
+export function closeLoginWindows(): void {
+  for (const close of [...openLoginWindows]) close();
 }
 
 export type RefreshResult = "refreshed" | "logged_out" | "skipped" | "failed";
@@ -433,7 +544,7 @@ export async function refreshPlatformLogin(
   session: DaemonSession,
   platform: string,
 ): Promise<RefreshResult> {
-  if (interactiveLogins.has(platform) || refreshesInFlight.has(platform)) {
+  if (interactiveLogins.has(platform) || refreshesInFlight.has(platform) || refusedByProxy()) {
     return "skipped";
   }
   const last = lastRefreshAt.get(platform);
@@ -515,6 +626,7 @@ export async function refreshPlatformLogin(
           if (cookies && cookies.length > 0) {
             // PRIVACY: cookies go ONLY to the local daemon over local NATS.
             await session.request(Subjects.platformLoginSet, { platform, cookies });
+            keepSessionCookies(login, partition);
             return "refreshed";
           }
           // The page loaded but the session cookie is gone from the jar the

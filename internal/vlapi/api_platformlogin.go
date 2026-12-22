@@ -3,6 +3,7 @@ package vlapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -100,11 +101,14 @@ func (s *Service) handlePlatformLoginSet(req micro.Request) {
 		CapturedAt: time.Now().Unix(),
 		Healthy:    true, // fresh login is assumed valid until a check says otherwise
 	}
-	if prev, ok := s.cookies.Get(payload.Platform); ok && !payload.SignIn {
-		keepHealth(&sess, prev, login.SessionCookie)
+	if prev, ok := s.cookies.Get(payload.Platform); ok {
+		keepSessionOnly(&sess, prev)
+		if !payload.SignIn {
+			keepHealth(&sess, prev, login.SessionCookie)
+		}
 	}
 	if err := s.cookies.Set(sess); err != nil {
-		respond(req, fail(errInternal, fmt.Sprintf("failed to store login: %v", err)))
+		respond(req, failLogins("failed to store login", err))
 		return
 	}
 	// Publish the non-secret status so the Accounts UI updates immediately.
@@ -140,6 +144,28 @@ func keepHealth(sess *platformauth.Session, prev platformauth.Session, sessionCo
 		return
 	}
 	sess.Healthy, sess.Refused, sess.LastCheckedAt = prev.Healthy, prev.Refused, prev.LastCheckedAt
+}
+
+// keepSessionOnly keeps undated each cookie prev stored without an expiry that
+// comes back unchanged with one. The desktop dates a login's session-only
+// cookies in its webview so they survive an app restart (keepSessionCookies in
+// desktop/src/bun/platform-login.ts); that date is the app's, not the
+// platform's, and stored here it would show as the login's expiry and turn the
+// login Expired when it passed. A cookie the platform sets again with a new
+// value keeps whatever expiry the platform gave it.
+func keepSessionOnly(sess *platformauth.Session, prev platformauth.Session) {
+	for i, c := range sess.Cookies {
+		if c.Expires <= 0 {
+			continue
+		}
+		for _, p := range prev.Cookies {
+			if p.Expires <= 0 && p.Name == c.Name && p.Domain == c.Domain &&
+				p.Path == c.Path && p.Value == c.Value {
+				sess.Cookies[i].Expires = 0
+				break
+			}
+		}
+	}
 }
 
 // hasCookie reports whether the jar contains a non-empty cookie by name.
@@ -218,7 +244,7 @@ func (s *Service) handlePlatformLoginRemove(req micro.Request) {
 		return
 	}
 	if err := s.cookies.Remove(payload.Platform); err != nil {
-		respond(req, fail(errInternal, fmt.Sprintf("failed to remove login: %v", err)))
+		respond(req, failLogins("failed to remove login", err))
 		return
 	}
 	if err := platformlogin.Delete(context.Background(), s.kv, payload.Platform); err != nil {
@@ -244,7 +270,7 @@ func (s *Service) handlePlatformLoginHealth(req micro.Request) {
 		return
 	}
 	if err := s.cookies.SetHealth(payload.Platform, payload.Healthy, time.Now().Unix()); err != nil {
-		respond(req, fail(errInternal, fmt.Sprintf("failed to set login health: %v", err)))
+		respond(req, failLogins("failed to set login health", err))
 		return
 	}
 	// Republish the non-secret status so the Accounts UI updates immediately.
@@ -264,6 +290,25 @@ func (s *Service) handlePlatformLoginList(req micro.Request) {
 		respond(req, fail(errInternal, "cookie store unavailable"))
 		return
 	}
-	// List returns non-secret status only (no cookie values).
-	respond(req, OK(s.cookies.List()))
+	// TryList returns non-secret status only (no cookie values).
+	list, err := s.cookies.TryList()
+	if err != nil {
+		respond(req, failLogins("failed to list logins", err))
+		return
+	}
+	respond(req, OK(list))
+}
+
+// failLogins is the reply to a request the login store failed. Logins that are
+// stored but can't be read have codes of their own, and a message that stands
+// without the action, since it says what to do next.
+func failLogins(action string, err error) Response[Err] {
+	switch {
+	case errors.Is(err, platformauth.ErrLocked):
+		return fail(ErrLoginsLocked, err.Error())
+	case errors.Is(err, platformauth.ErrUnreadable):
+		return fail(ErrLoginsUnreadable, err.Error())
+	default:
+		return fail(errInternal, fmt.Sprintf("%s: %v", action, err))
+	}
 }

@@ -26,6 +26,8 @@ import {
   type TriState,
 } from "@/components/streamer-option-fields"
 import { appStore } from "@/state/app-state"
+import { useTags } from "@/state/use-tags"
+import { TagPicker } from "@/components/tags/tag-picker"
 import { getDaemonClient, type StreamerRef, type UserConfig } from "@/lib/daemon"
 import { platformDisplayName, platformNoMonitor } from "@/data/supported-platforms"
 
@@ -36,14 +38,20 @@ type AddMode = "username" | "url"
 export function AddStreamer({
   disabled,
   trigger,
+  defaultTags,
 }: {
   disabled?: boolean
   // Callers wanting more than the toolbar's icon-only button (the dashboard's
   // empty state wants a labelled call to action) supply their own.
   trigger?: ReactElement
+  // The Tags the Tags field starts with: the Dashboard's Tag filter, so a
+  // Streamer added while filtered to a Tag stays in view.
+  defaultTags?: string[]
 }) {
   const platforms = appStore((s) => s.platforms)
   const addRequested = appStore((s) => s.addStreamerRequested)
+  const { supported: tagsSupported } = useTags()
+  const [tags, setTags] = useState<string[]>([])
 
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<AddMode>("url")
@@ -100,6 +108,7 @@ export function AddStreamer({
     setSplitSize("")
     setSplitDuration("")
     setArchiveDir("")
+    setTags(defaultTags ?? [])
     setError(null)
     setOfferOnce(false)
   }
@@ -151,7 +160,11 @@ export function AddStreamer({
       // The add answers with the identity it resolved to. Keying the options
       // call on that rather than on `ref` saves a URL add a second round trip
       // to the cloud to decode the same URL again.
-      const added = await client.addStreamer({ ...ref, monitor: monitorNow })
+      const added = await client.addStreamer({
+        ...ref,
+        monitor: monitorNow,
+        tags: tagsSupported ? tags : undefined,
+      })
       if (added.refused === "monitor_unsupported") {
         setError(added.message ?? "This site can only be recorded once.")
         setOfferOnce(true)
@@ -307,6 +320,15 @@ export function AddStreamer({
                 />
               </div>
             </TabsContent>
+
+            {tagsSupported && (
+              <div className="grid grid-cols-3 items-center gap-x-4">
+                <Label className="justify-end text-right">Tags</Label>
+                <div className="col-span-2">
+                  <TagPicker value={tags} onChange={setTags} />
+                </div>
+              </div>
+            )}
 
             <StreamerOptionFields
               monitor={monitor}

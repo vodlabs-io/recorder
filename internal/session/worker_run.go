@@ -10,6 +10,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/agora"
 	"github.com/vodlabs-io/recorder/internal/flvfix"
 	"github.com/vodlabs-io/recorder/internal/recording"
+	"github.com/vodlabs-io/recorder/internal/stream"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
 	"github.com/vodlabs-io/recorder/internal/vlerror"
@@ -40,6 +41,38 @@ func reconnectPlan(err error, partBytes int64) (freshURL, skipDelay bool) {
 	return true, partBytes > 0
 }
 
+// restrictedKeepsStream names the platforms where a broadcast read restricted
+// is still live, and only a signed-out check is refused its stream URL: TikTok
+// withholds an age-restricted room's stream that way, while the stream a
+// session already holds goes on playing.
+var restrictedKeepsStream = map[string]bool{
+	"tiktok": true,
+}
+
+// recordsThrough reports whether a session on platform records on with held,
+// the stream it already has, once its streamer reads status, which gives no
+// stream URL. It keeps trying that stream until the streamer goes offline or
+// comes back with fresh URLs. auth_required says the broadcast is live and only
+// the platform login was turned away, so it does on every platform.
+func recordsThrough(status streamer.LiveStatus, platform string, held *stream.Stream) bool {
+	if held == nil {
+		return false
+	}
+	return status == streamer.StatusAuthRequired ||
+		(status == streamer.StatusRestricted && restrictedKeepsStream[platform])
+}
+
+// asksFreshURL reports whether the attempt after a hole asks for freshly signed
+// stream URLs first. A room read restricted, or closed to the login, gives a
+// check no URL to sign, so none is asked for while it reads so: the status that
+// opens it again arrives unasked.
+func asksFreshURL(status streamer.LiveStatus, refreshAfterPart, lastWasEmpty bool, gap time.Duration) bool {
+	if status == streamer.StatusRestricted || status == streamer.StatusAuthRequired {
+		return false
+	}
+	return refreshAfterPart || lastWasEmpty || gap >= stallTimeout
+}
+
 // unmonitoredStallLimit is how long a session on a no_monitor platform may go
 // without data before it ends. Nothing reports such a streamer offline, so a
 // stream that ended while its last check still read live would otherwise keep
@@ -48,7 +81,8 @@ const unmonitoredStallLimit = 3 * time.Minute
 
 // endsUnmonitored reports whether a session that has recorded nothing for gap
 // should end because nothing here can see its streamer's status: its platform is
-// never monitored, or tells nobody but a signed-in viewer and hasLogin is false.
+// never monitored, or tells nobody but a signed-in viewer and hasLogin, whether
+// a login the platform accepts is stored, is false.
 func endsUnmonitored(platform string, hasLogin bool, gap time.Duration) bool {
 	if gap < unmonitoredStallLimit {
 		return false
@@ -116,8 +150,16 @@ func (w *worker) Run(ctx context.Context) error {
 				// to record, and unlike a transient failure there is no point
 				// retrying.
 				return errors.New("streamer account is unavailable")
-			case streamer.StatusRestricted:
-				return errors.New("stream is restricted")
+			case streamer.StatusRestricted, streamer.StatusAuthRequired:
+				if !recordsThrough(str.Status, w.strKey.Platform, w.selectedStream) {
+					if str.Status == streamer.StatusAuthRequired {
+						return errors.New("stream needs a platform login")
+					}
+					return errors.New("stream is restricted")
+				}
+				w.logger.Info("No stream URL while the streamer reads so; recording on with the stream the session holds",
+					"status", str.Status)
+				state = streamLagging
 			case streamer.StatusOffline:
 				state = streamerOffline
 				continue
@@ -134,7 +176,7 @@ func (w *worker) Run(ctx context.Context) error {
 			}
 			if str.Status == streamer.StatusLive || w.selectedStream == nil {
 				if err := w.initStream(*str); err != nil {
-					return fmt.Errorf("failed to initialize stream: %w", err)
+					return fmt.Errorf("%w: %w", errStreamInit, err)
 				}
 			}
 		case sessionCancelled:
@@ -150,7 +192,7 @@ func (w *worker) Run(ctx context.Context) error {
 				w.logFinalStats()
 				return nil
 			} else {
-				return fmt.Errorf("streamer is offline")
+				return w.nothingRecorded()
 			}
 		case streamLagging, streamPaused:
 			if state == streamPaused {
@@ -178,7 +220,12 @@ func (w *worker) Run(ctx context.Context) error {
 				// and usually resumes within seconds. A lag is a hole in the
 				// recording, so the gap since the last byte is what decides.
 				gap := w.dataGap(sessionStart)
-				hasLogin := w.cookies != nil && w.cookies.Has(w.strKey.Platform)
+				var status streamer.LiveStatus
+				if cur := w.str.Load(); cur != nil {
+					status = cur.Status
+				}
+				hasLogin := w.cookies != nil && w.cookies.Has(w.strKey.Platform) &&
+					status != streamer.StatusAuthRequired
 				if endsUnmonitored(w.strKey.Platform, hasLogin, gap) {
 					w.logger.Info("No data for too long on a platform nothing monitors; treating the stream as ended",
 						"idle", gap.Round(time.Second))
@@ -199,7 +246,7 @@ func (w *worker) Run(ctx context.Context) error {
 				// honouring can never succeed: ask for a freshly signed one and
 				// wait for it here. Some platforms sign a URL for only a few
 				// tens of seconds, so the reply is applied and recorded immediately.
-				needsFreshURL := refreshAfterPart || w.lastRecordingWasEmpty() || gap >= stallTimeout
+				needsFreshURL := asksFreshURL(status, refreshAfterPart, w.lastRecordingWasEmpty(), gap)
 				if needsFreshURL && refreshedAtAttempt != w.recAttempts {
 					w.requestFreshStreams()
 					refreshedAtAttempt = w.recAttempts
@@ -215,7 +262,7 @@ func (w *worker) Run(ctx context.Context) error {
 							continue
 						}
 						if err := w.initStream(*str); err != nil {
-							return fmt.Errorf("failed to initialize stream: %w", err)
+							return fmt.Errorf("%w: %w", errStreamInit, err)
 						}
 						w.logger.Info("Applied fresh stream URLs", "host", streamHost(w.selectedStream.URL))
 					case <-time.After(streamRefreshWait):
@@ -225,7 +272,7 @@ func (w *worker) Run(ctx context.Context) error {
 			state = streamRecording
 		case streamRecording:
 			if err := w.initPart(); err != nil {
-				return fmt.Errorf("failed to initialize part: %w", err)
+				return fmt.Errorf("%w: %w", errPartInit, err)
 			}
 			wLogger := w.logger.With("writer", w.writer.Name())
 			recordCtx, cancelRecord := context.WithCancel(ctx)
@@ -254,6 +301,7 @@ func (w *worker) Run(ctx context.Context) error {
 				progressCh)
 			w.output.CurrentPart.EndTime = time.Now()
 			w.recAttempts++
+			w.lastPartErr = err
 			cancelRecord() // Ensure recording context is cancelled
 			// Record has returned, so no sender remains: closing ends the
 			// listener, and waiting for it settles this part's byte total
@@ -342,7 +390,7 @@ func (w *worker) Run(ctx context.Context) error {
 				if w.skipVariant(unsupported.Codec) {
 					continue
 				}
-				return fmt.Errorf("no variant to record in a codec the recorder can convert: %w", err)
+				return fmt.Errorf("%w: %w", errNoVariant, err)
 			}
 			state = streamLagging
 		}

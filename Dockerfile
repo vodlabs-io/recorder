@@ -18,7 +18,7 @@ COPY . .
 RUN bun run web:build
 
 # Cross-compiles natively on the build platform; the binaries are pure Go.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-trixie@sha256:af1bfc2614ebb1dbd31af514b78740fd678850e76498762b425ecee4c5c6ea80 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS builder
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=docker
@@ -55,10 +55,35 @@ RUN mkdir -p /rootfs/config /rootfs/recordings /rootfs/cache \
     && chown 1000:1000 /rootfs/config /rootfs/recordings \
     && chmod 1777 /rootfs/cache
 
+# Intel Quick Sync (h264_qsv). The embedded ffmpeg carries only Intel's
+# dispatcher; the encoder itself is Intel's oneVPL GPU runtime (libmfx-gen),
+# which drives the GPU through VA-API and the iHD driver. Passing /dev/dri in
+# gives the container the GPU but none of these libraries, so they come from
+# Debian here. They exist for amd64 only; on arm64 this stage stays empty.
+# The packages are unpacked on the build platform without running their
+# install scripts, so an arm64 build machine needs no QEMU for it.
+FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS intel
+ARG TARGETARCH
+RUN mkdir -p /intel \
+    && if [ "$TARGETARCH" = amd64 ]; then \
+      sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
+      && { [ "$(dpkg --print-architecture)" = amd64 ] || dpkg --add-architecture amd64; } \
+      && apt-get update \
+      && mkdir /tmp/debs && cd /tmp/debs \
+      && apt-get download \
+           libmfx-gen1.2:amd64 intel-media-va-driver-non-free:amd64 \
+           libigdgmm12:amd64 libva2:amd64 libva-drm2:amd64 libdrm2:amd64 \
+      && for deb in *.deb; do dpkg-deb -x "$deb" /intel; done \
+      && find /intel/usr/share -mindepth 1 -not -path '/intel/usr/share/doc*' -delete \
+      && find /intel/usr/share/doc -type f -not -name copyright -delete \
+      && ls /intel/usr/lib/x86_64-linux-gnu/libmfx-gen.so.1.2 \
+            /intel/usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so; \
+    fi
+
 # The embedded ffmpeg is dynamically linked against glibc 2.38 or later, and
 # on amd64 against libstdc++ too; distroless cc-debian13 has both, plus CA
 # certificates and tzdata, and no shell or package manager.
-FROM gcr.io/distroless/cc-debian13@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0
+FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a
 
 ARG VERSION=docker
 ARG COMMIT=unknown
@@ -73,6 +98,7 @@ LABEL org.opencontainers.image.title="VodLabs Recorder" \
 
 COPY --from=builder /out/vlrecd /out/vod /usr/local/bin/
 COPY --from=builder /rootfs/ /
+COPY --from=intel /intel/ /
 
 # VLREC_CONTAINER switches the daemon to its container defaults: the Web UI on
 # every interface, console logs, recordings in /recordings, no auto-start.

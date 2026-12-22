@@ -50,10 +50,45 @@ automatically** and **Set time zone automatically**. On macOS, open **System
 Settings → General → Date & Time** and turn on **Set time and date
 automatically**. The warning clears within a minute.
 
+## "This recorder can't read its saved identity"
+
+The recorder identifies itself to the VodLabs service with a key it keeps in
+your system keychain. A recorder that starts before the keychain is unlocked,
+such as one started at boot on Linux, can't read that key. Until it can, no
+streamer can be added or checked and no new recording starts. It doesn't
+register as a new recorder instead, because that would lose the link to your
+VodLabs account.
+
+Unlock the keychain, which signing in to the desktop usually does. The recorder
+tries again every two minutes or so.
+
+If the keychain can't be unlocked any more, for example because the recorder now
+runs on a server without a desktop, let it register again. It is then a new
+recorder to the service, so sign in to your VodLabs account again if you use
+one:
+
+```sh
+echo file > ~/.vodlabs-identity-store
+```
+
+If the message names `~/.vodlabs-creds.json` instead, the recorder isn't allowed
+to read that file. Make the user it runs as the file's owner.
+
 ## "Update required"
 
 The service has stopped serving this version. Open **Update**, or run
 `vod update` if you use the command-line tool.
+
+## The app won't update itself
+
+The **Update** page says why the download or install failed. To get past it,
+download the installer from the
+[latest release](https://github.com/vodlabs-io/recorder/releases/latest) and
+run it. It installs over the current version and keeps your settings and
+recordings.
+
+**Windows:** security software can block the updater. It runs a helper from
+your temp folder and uses a scheduled task to replace the app once it quits.
 
 ## "This recorder could not reach" a platform
 
@@ -64,6 +99,10 @@ a firewall, a proxy or a sandbox is blocking that platform. `vod doctor <platfor
 needs that network path too, so the fix is on the network, not in the recorder.
 
 ## A platform works in the browser but not in the recorder
+
+To send only Recorder through a SOCKS5 proxy, set it in **Settings › Network**
+or with `vod proxy`; see [Proxy](configuration.md#proxy). That proxy takes
+precedence over everything below.
 
 If you reach the platform through a VPN or proxy app, the recorder uses the
 proxy your system is set to, as browsers do: **Settings → Network & internet →
@@ -88,6 +127,42 @@ addresses, and `vod doctor` showed *address is not a public internet address:
 198.18…* for every platform. Later versions reach a site through its stand-in
 address, but still refuse a link that gives such an address itself.
 
+## "Recorder's proxy isn't working"
+
+While the [proxy](configuration.md#proxy) set in Recorder is on, Recorder
+connects only through it, so when it fails, checks and recordings stop until
+it works again. **Settings › Network** and `vod proxy test` say which step
+failed:
+
+- **Reaching the proxy**: the server's name or port is wrong, or the proxy
+  isn't running. *Refused the connection* usually means the wrong port.
+- **Talking to it as a SOCKS5 proxy**: the port belongs to something else,
+  often an HTTP proxy. Recorder needs the SOCKS5 port; providers often list
+  both.
+- **Signing in**: the proxy wants a username and password, or turned away the
+  ones saved. Type the password again and save.
+- **Connecting through it**: the proxy reached its limit, or refuses the
+  destination. Check your plan with the provider.
+- **A secure connection through it**: something between Recorder and the
+  internet is intercepting encrypted connections, which Recorder doesn't
+  allow.
+- **Reading the saved username and password**: the credential store is locked
+  or refused access, as right after login on some Linux desktops. Recorder
+  tries again on its own; unlock it, or save the password again.
+
+Turn the proxy off (in the app, or `vod proxy off`) to go back to a direct
+connection at once. The username and password stay saved.
+
+**Sign-in windows don't open, or the app doesn't update itself, while the
+proxy is on.** Those wait rather than connect directly. On Windows, sign-in
+windows use the proxy once Recorder has been started with it on: if you
+turned it on or off since, quit Recorder and open it again. On macOS and
+Linux they can't use it yet; turn the proxy off to sign in to a platform.
+Download app updates from [vodlabs.io](https://vodlabs.io).
+
+**A recording fails with "streams over WebRTC".** That platform sends video
+over UDP, which a SOCKS5 proxy can't carry. Turn the proxy off to record it.
+
 ## "The VodLabs service refuses this development build"
 
 A build without a version number reports itself as `devel`, and the service only
@@ -99,7 +174,8 @@ version.
 ## The app doesn't open
 
 **Windows:** if SmartScreen shows "Windows protected your PC", click **More
-info**, then **Run anyway**. The app isn't code-signed for Windows yet.
+info**, then **Run anyway**. Releases since 0.0.37 are signed by VODLABS LLC,
+but SmartScreen can still warn about a release few people have run yet.
 
 **Linux:** an error about `libwebkit2gtk-4.1.so.0` or the app indicator means
 a library is missing:

@@ -37,7 +37,9 @@ jobs:
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
-      WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+      # Empty on a manual run, which builds unsigned: Azure takes the signing
+      # login only from the release environment.
+      WINDOWS_SIGN_ACCOUNT: ${{ github.event_name == 'push' && vars.WINDOWS_SIGN_ACCOUNT || '' }}
       WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
       # Creates the Sentry release; those steps are skipped while unset.
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -120,7 +122,7 @@ jobs:
       - name: Create Sentry release
         if: steps.sentry_version.outcome == 'success'
         continue-on-error: true
-        uses: getsentry/action-release@2e505a70ff06dac263413242aa3617fec90134e5 # v3.9.1
+        uses: getsentry/action-release@83a53cd388fe80bdcb17f99958e3639774b6df01 # v3.9.2
         env:
           SENTRY_ORG: vodlabs
           SENTRY_PROJECT: recorder
@@ -234,11 +236,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15 # Apple Silicon
+          - runner: macos-26 # Apple Silicon
             name: macos-arm64
             installer: '*macos-arm64*.dmg'
             friendly: VodLabs-Recorder-macOS-arm64.dmg
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             name: macos-x64
             installer: '*macos-x64*.dmg'
             friendly: VodLabs-Recorder-macOS-x64.dmg
@@ -260,7 +262,9 @@ jobs:
     env:
       # Read by scripts/sign-win-bundle.ts during the Windows build.
       WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
-      WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+      # Empty on a manual run, which builds unsigned: Azure takes the signing
+      # login only from the release environment.
+      WINDOWS_SIGN_ACCOUNT: ${{ github.event_name == 'push' && vars.WINDOWS_SIGN_ACCOUNT || '' }}
       WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -402,7 +406,9 @@ jobs:
       # scripts/sign-win-installer.ts). The app ships as a .tar.zst bundle, both
       # inside the installer and as the update file; the build folder holds
       # working copies that Electrobun changes after packing. So unpack what
-      # ships and confirm every binary in it carries a valid signature.
+      # ships and confirm every binary in it carries a valid signature,
+      # including the extension-less Resources\uninstall, which the updater
+      # runs.
       - name: Verify Windows signatures
         if: steps.winsigning.outcome == 'success'
         shell: pwsh
@@ -431,6 +437,9 @@ jobs:
             Remove-Item -LiteralPath $env:DST
           }
           $files = @(Get-ChildItem $staging -Recurse -File -Force -Include *.exe, *.dll)
+          $helpers = @(Get-ChildItem $staging -Recurse -File -Force | Where-Object { $_.Name -eq 'uninstall' -and $_.Directory.Name -eq 'Resources' })
+          if ($helpers.Count -ne $bundles.Count) { throw "Expected Resources\uninstall in each of $($bundles.Count) bundles, found $($helpers.Count)" }
+          $files += $helpers
           if (-not ($files | Where-Object Name -like '*Setup*.exe')) { throw 'No Setup exe found in the installer zip' }
           if (@($files | Where-Object Name -eq 'launcher.exe').Count -ne $bundles.Count) { throw 'A bundle holds no launcher.exe' }
           Write-Output "Checking $($files.Count) binaries from $($bundles.Count) bundles and the installer"
@@ -468,7 +477,7 @@ jobs:
       # Adds the installers to the release goreleaser created.
       - name: Publish to release
         if: github.event_name == 'push'
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ github.ref_name }}
           files: artifacts/*
@@ -503,9 +512,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15 # Apple Silicon
+          - runner: macos-26 # Apple Silicon
             arch: arm64
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             arch: amd64
     runs-on: ${{ matrix.runner }}
     permissions:

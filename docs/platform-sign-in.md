@@ -34,6 +34,20 @@ the streamers you follow: the checks your recorder runs for other users never
 use it. [What the recorder sends to VodLabs](data.md) explains how this is
 enforced.
 
+### If your logins are locked
+
+A recorder that starts before your keychain is unlocked, such as one started
+at boot on Linux, can't read logins whose key is in that keychain. It keeps
+them, records without them, and starts using them within two minutes of the
+keychain being unlocked, which usually happens when you sign in to your
+desktop. Until then `vod login list` says the logins are locked, and you can't
+add or remove one.
+
+On a machine where nobody signs in to a desktop, delete the file that
+`vod login list` names and sign in to the platforms again while the keychain is
+locked. The recorder then keeps the key [outside the
+keychain](data.md#what-stays-on-your-device), and the logins survive a restart.
+
 ## In the desktop app
 
 Open **Accounts** and click **Sign in** next to the platform. The platform's
@@ -53,6 +67,28 @@ change that: click **Use another account** and sign in with a different one.
 
 **Sign out** deletes the stored login and the app's browsing data for that
 platform.
+
+### Signing in with Google
+
+Each platform's sign-in window keeps its own browsing data, so by default you
+sign in to Google again in every window, and again whenever you click **Sign
+in again**. If you use the same Google account on several platforms, turn on
+**Share one Google sign-in**, below the list on the Accounts page. Sign in to
+Google once in any sign-in window; after that, **Continue with Google** in the
+other windows doesn't ask for your Google password. YouTube keeps its own
+Google sign-in.
+
+The shared Google sign-in stays in the app, on this device. It is never stored
+with your platform logins and never sent to VodLabs, and signing out of a
+platform leaves it alone. **Sign out of Google**, or turning the setting off,
+deletes it from the app.
+
+While a [proxy](configuration.md#proxy) is on in Recorder, the sign-in window
+and the background renewal of logins go through it on Windows, once Recorder
+has been started with the proxy on. Right after you turn the proxy on or off,
+they wait until you quit Recorder and open it again. On macOS and Linux the
+window can't use the proxy yet: turn the proxy off to sign in, or paste
+cookies (below), which needs no window.
 
 ## From the command line, or with cookies
 

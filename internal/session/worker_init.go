@@ -101,6 +101,10 @@ func (w *worker) openSession(resumed bool) error {
 		w.logger.Warn("Could not record the session's access", "error", err)
 	}
 
+	if err := vlconfig.ValidateOutputTemplate(w.config.OutputTemplate); err != nil && !resumed {
+		w.logger.Warn("Recording into the default folder layout instead of the output template",
+			"error", err, "out_dir", w.output.BaseOutDir)
+	}
 	if strings.Contains(w.output.BaseOutDir, "{") {
 		w.logger.Warn("Output directory contains unrecognized template placeholders",
 			"out_dir", w.output.BaseOutDir, "template", w.config.OutputTemplate)

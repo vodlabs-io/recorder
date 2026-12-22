@@ -13,6 +13,7 @@ import (
 
 	utls "github.com/refraction-networking/utls"
 
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 	"github.com/vodlabs-io/recorder/internal/proxydial"
 )
 
@@ -59,8 +60,8 @@ func Matches(host string) bool {
 }
 
 // newTransport speaks HTTP/1.1 over its own TLS connections, tunnelling
-// through the proxy the environment configures, since net/http does its own
-// handshake after a proxy's CONNECT. It sends no Accept-Encoding: the CDN
+// through the proxy in use, since net/http does its own handshake after a
+// proxy's CONNECT. It sends no Accept-Encoding: the CDN
 // refuses a browser handshake that asks for gzip alone.
 func newTransport() *http.Transport {
 	return &http.Transport{
@@ -88,7 +89,7 @@ func dialTLS(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err = pd.DialContext(ctx, network, addr)
 	} else {
 		d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
-		conn, err = d.DialContext(ctx, network, addr)
+		conn, err = appproxy.DialContext(d)(ctx, network, addr)
 	}
 	if err != nil {
 		return nil, err

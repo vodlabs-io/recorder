@@ -23,13 +23,19 @@ accounts, retention, your rights and everything else.
   video and your folders stay on your computer.
 - **Your platform logins.** They are encrypted with a key kept in your
   system's keychain (the macOS Keychain, Windows Credential Manager, or the
-  Secret Service on Linux). On a system without a keychain, the key is derived
-  from your machine's ID and your home folder, plus a value published in this
-  code. That keeps the file from being read after it's copied to another
-  machine, but it does not protect against someone who can run programs as
-  you. ([internal/platformauth/store.go](../internal/platformauth/store.go))
-- **Your favorites, what you protected from cleanup, and the cleanup
-  history.**
+  Secret Service on Linux). If there is no keychain, or it can't be opened when
+  you first sign in to a platform, the key is derived from your machine's ID
+  and your home folder, plus a value published in this code, and stays that way
+  until you remove your last login. That keeps the file from being read after
+  it's copied to another machine, but it does not protect against someone who
+  can run programs as you.
+  ([internal/platformauth/store.go](../internal/platformauth/store.go))
+- **Your proxy's username and password**, if you set a
+  [proxy](configuration.md#proxy). They are kept in your system's credential
+  store and sent only to that proxy.
+  ([internal/appproxy/keychain.go](../internal/appproxy/keychain.go))
+- **Your tags, your favorites, what you protected from cleanup, and the
+  cleanup history.**
 - **Your settings, disk usage and logs.** The logs stay in your cache folder
   until you send them yourself, by email or with a
   [bug report](#error-reports-and-bug-reports).
@@ -61,6 +67,9 @@ platform.
 - **VodLabs' image server**, for streamers' profile pictures.
 - **Sentry**, which VodLabs uses to collect error reports, only if you turn
   them on, and bug reports, only when you send one (below).
+
+With a [proxy](configuration.md#proxy) set in Recorder, all of these go
+through it, and the service sees the proxy's IP address instead of yours.
 
 ## Error reports and bug reports
 

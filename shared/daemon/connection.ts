@@ -37,6 +37,8 @@ export class DaemonError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    // The request's field to correct, when one is to blame.
+    readonly field?: string,
   ) {
     super(message);
     this.name = "DaemonError";
@@ -46,7 +48,7 @@ export class DaemonError extends Error {
 type Envelope<T> = {
   ok: boolean;
   data?: T;
-  error?: { code: string; message: string };
+  error?: { code: string; message: string; field?: string };
 };
 
 /**
@@ -107,6 +109,7 @@ export class DaemonConnection {
       throw new DaemonError(
         env.error?.code ?? "",
         env.error?.message || env.error?.code || "request failed",
+        env.error?.field || undefined,
       );
     }
     return env.data as T;

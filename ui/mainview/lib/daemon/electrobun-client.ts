@@ -12,6 +12,7 @@ import type { DaemonClient } from "./client"
 import { setDaemonClient } from "./registry"
 import { retentionMethods } from "./retention-methods"
 import { sharingMethods } from "./sharing-methods"
+import { tagsMethods } from "./tags-methods"
 import { mediaUrls, type MediaUrls } from "./media-urls"
 
 // The webview's single set of push listeners. Populated by the message handlers
@@ -97,6 +98,7 @@ const electrobunClient: DaemonClient = {
     // serves them to the in-page player over loopback.
     browserMedia: false,
     inPagePlayer: true,
+    proxySettings: true,
   },
 
   getConnection: () => req.getConnection({}),
@@ -113,6 +115,10 @@ const electrobunClient: DaemonClient = {
   getErrorReports: () => req.getErrorReports({}),
   setErrorReports: (enabled) => req.setErrorReports({ enabled }),
   sendBugReport: (r) => req.sendBugReport(r),
+  getProxy: () => req.getProxy({}),
+  setProxy: (s) => req.setProxy(s),
+  testProxy: (s) => req.testProxy({ settings: s }),
+  forgetProxyLogin: () => req.forgetProxyLogin({}),
   // The desktop's daemon runs on this machine, with a folder picker.
   getFolderSuggestions: () => Promise.resolve([]),
   recheckStorage: () => req.recheckStorage({}),
@@ -142,6 +148,9 @@ const electrobunClient: DaemonClient = {
   signOutPlatform: async (platform) => {
     await req.signOutPlatform({ platform })
   },
+  getGoogleSignIn: () => req.getGoogleSignIn({}),
+  setGoogleSignInShared: (shared) => req.setGoogleSignInShared({ shared }),
+  forgetGoogleSignIn: () => req.forgetGoogleSignIn({}),
 
   listVodsPage: (offset, limit, rescan = false) =>
     req.listVodsPage({ offset, limit, rescan }),
@@ -152,6 +161,7 @@ const electrobunClient: DaemonClient = {
   deleteVODs: (dirs, opts) => req.deleteVODs({ dirs, include_protected: opts?.include_protected }),
   ...retentionMethods((subject, payload) => req.retentionRequest({ subject, payload })),
   ...sharingMethods((subject, payload) => req.sharingRequest({ subject, payload })),
+  ...tagsMethods((subject, payload) => req.tagsRequest({ subject, payload })),
   cancelMoves: (key) => req.cancelMoves(key ?? {}),
 
   enqueueMerge: (dir, deleteParts) => req.enqueueMerge({ dir, deleteParts }),

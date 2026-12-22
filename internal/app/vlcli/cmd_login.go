@@ -3,6 +3,7 @@ package vlcli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -112,7 +113,7 @@ func (a *App) runLogin(ctx context.Context, cmd *cli.Command) error {
 	status, err := vlapi.Request[accountSetReq, accountStatus](
 		a.nc, "platformlogin.set", accountSetReq{Platform: platform, CookieHeader: header, SignIn: true})
 	if err != nil {
-		return err
+		return loginStoreError(err)
 	}
 	fmt.Printf("Signed in to %s — %d cookies stored on this device only (never uploaded).\n",
 		status.Platform, status.CookieCount)
@@ -218,7 +219,7 @@ func (a *App) loginFlowFor(platform string) interface{ AllowsHost(string) bool }
 func (a *App) runLoginList(ctx context.Context, cmd *cli.Command) error {
 	list, err := vlapi.Request[any, []accountStatus](a.nc, "platformlogin.list", nil)
 	if err != nil {
-		return err
+		return loginStoreError(err)
 	}
 	if cmd.Bool("json") {
 		if list == nil {
@@ -254,6 +255,17 @@ func (a *App) runLoginList(ctx context.Context, cmd *cli.Command) error {
 	return w.Flush()
 }
 
+// loginStoreError drops the API code from the error for logins that are stored
+// but can't be read: the daemon's message says all of it.
+func loginStoreError(err error) error {
+	for _, code := range []error{vlapi.ErrLoginsLocked, vlapi.ErrLoginsUnreadable} {
+		if errors.Is(err, code) {
+			return errors.New(strings.TrimPrefix(err.Error(), code.Error()+": "))
+		}
+	}
+	return err
+}
+
 func (a *App) runLoginRemove(ctx context.Context, cmd *cli.Command) error {
 	if err := rejectExtraArgs(cmd, 1, "login remove"); err != nil {
 		return err
@@ -264,7 +276,7 @@ func (a *App) runLoginRemove(ctx context.Context, cmd *cli.Command) error {
 	}
 	if _, err := vlapi.Request[accountRemoveReq, bool](
 		a.nc, "platformlogin.remove", accountRemoveReq{Platform: platform}); err != nil {
-		return err
+		return loginStoreError(err)
 	}
 	fmt.Printf("Signed out of %s (login removed from this device).\n", platform)
 	return nil

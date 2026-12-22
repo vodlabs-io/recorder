@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"runtime"
 	"strings"
@@ -45,6 +46,10 @@ const flushTimeout = 5 * time.Second
 // tagReport marks an event the user sent on purpose, so it passes the
 // enabled check.
 const tagReport = "report"
+
+// CauseKey is the log attribute that splits one call site's error reports
+// into an issue per cause, each rate-limited on its own.
+const CauseKey = "cause"
 
 var (
 	ready   bool        // a client exists
@@ -82,6 +87,8 @@ func Init(o Options) (flush func()) {
 		SendDefaultPII: false,
 		MaxBreadcrumbs: 50,
 		Transport:      transport,
+		// Through the recorder's proxy, like every other connection.
+		HTTPTransport: http.DefaultTransport,
 		BeforeSend: func(ev *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			if ev.Tags[tagReport] == "" && !enabled.Load() {
 				return nil
@@ -150,7 +157,7 @@ func Enabled() bool { return ready && enabled.Load() }
 // Handler returns h, also sending its error-level records to Sentry, and
 // its info and warning records as breadcrumbs, while error reports are on.
 func Handler(h slog.Handler) slog.Handler {
-	return slog.NewMultiHandler(h, &sentryHandler{limits: &limiter{last: map[uintptr]siteState{}}})
+	return slog.NewMultiHandler(h, &sentryHandler{limits: &limiter{last: map[siteKey]siteState{}}})
 }
 
 // Recover reports a panic on the calling goroutine and then re-panics, so the
@@ -171,23 +178,29 @@ type siteState struct {
 	skipped int
 }
 
-type limiter struct {
-	mu   sync.Mutex
-	last map[uintptr]siteState
+// siteKey is a call site and the cause it logged.
+type siteKey struct {
+	pc    uintptr
+	cause string
 }
 
-// allow reports whether the call site pc may send now, and how many of its
+type limiter struct {
+	mu   sync.Mutex
+	last map[siteKey]siteState
+}
+
+// allow reports whether the call site may send now, and how many of its
 // records were skipped since it last did.
-func (l *limiter) allow(pc uintptr, now time.Time) (bool, int) {
+func (l *limiter) allow(k siteKey, now time.Time) (bool, int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	s := l.last[pc]
+	s := l.last[k]
 	if !s.at.IsZero() && now.Sub(s.at) < minInterval {
 		s.skipped++
-		l.last[pc] = s
+		l.last[k] = s
 		return false, 0
 	}
-	l.last[pc] = siteState{at: now}
+	l.last[k] = siteState{at: now}
 	return true, s.skipped
 }
 
@@ -230,12 +243,13 @@ func (h *sentryHandler) Handle(_ context.Context, r slog.Record) error {
 		})
 		return nil
 	}
-	ok, skipped := h.limits.allow(r.PC, r.Time)
+	extra := map[string]any{}
+	errValue := h.collect(r, extra)
+	cause, _ := extra[CauseKey].(string)
+	ok, skipped := h.limits.allow(siteKey{r.PC, cause}, r.Time)
 	if !ok {
 		return nil
 	}
-	extra := map[string]any{}
-	errValue := h.collect(r, extra)
 	if skipped > 0 {
 		extra["skipped_since_last_report"] = skipped
 	}
@@ -247,7 +261,12 @@ func (h *sentryHandler) Handle(_ context.Context, r slog.Record) error {
 	if svc, ok := extra["service"].(string); ok {
 		ev.Tags["service"] = svc
 	}
-	// The log message is the issue title; the call site's stack groups it.
+	// The log message is the issue title; the call site's stack groups it,
+	// with its cause when it gives one.
+	if cause != "" {
+		ev.Tags[CauseKey] = cause
+		ev.Fingerprint = []string{"{{ default }}", cause}
+	}
 	ev.Exception = []sentry.Exception{{
 		Type:       r.Message,
 		Value:      errValue,

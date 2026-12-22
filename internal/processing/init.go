@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/vodlabs-io/recorder/internal/diskspace"
 	"github.com/vodlabs-io/recorder/internal/recording"
@@ -57,6 +58,16 @@ type Service struct {
 	curMoveMu     sync.Mutex
 	curMoveID     int64
 	curMoveCancel context.CancelFunc
+
+	processCtx context.Context
+	startOnce  sync.Once
+	started    atomic.Bool
+
+	// queueDone closes once every recording sent to PendingRecordings is
+	// written to the queue; queueClosed marks FinishQueue as called.
+	queueDone   chan struct{}
+	queueOnce   sync.Once
+	queueClosed atomic.Bool
 }
 
 func Init(
@@ -97,6 +108,7 @@ func Init(
 	s := &Service{
 		PendingRecordings:    pendingRecordings,
 		WorkerDone:           workerDone,
+		queueDone:            make(chan struct{}),
 		moverDone:            moverDone,
 		jobAvailable:         jobAvailable,
 		spaceAvailable:       spaceAvailable,
@@ -104,41 +116,64 @@ func Init(
 		logger:               logger,
 		db:                   db,
 		store:                store,
+		processCtx:           processCtx,
 		processCancel:        processCancel,
 		onRecordingProcessed: onRecordingProcessed,
 		resolveDelete:        resolveDelete,
 		resolveMove:          resolveMove,
 		sampler:              diskspace.System(),
 	}
-
-	go func() {
-		s.runWorker(processCtx)
-		processCancel()
-		close(workerDone)
-	}()
-
-	// The move worker drains the move queue on its own goroutine so retrying
-	// moves never block ffmpeg post-processing. It is cancelled together with
-	// the ffmpeg worker when processCtx is cancelled and signals MoverDone.
-	go s.runMoveWorker(processCtx)
-
-	// Enqueue jobs for Recordings that need to be processed
-	go s.queuePendingJobs(processCtx)
-
 	return s, nil
 }
 
+// Start runs the workers. No job runs before it, so onRecordingProcessed may
+// rely on whatever the caller sets up between Init and Start. Recordings sent
+// to PendingRecordings before Start wait in its buffer.
+func (s *Service) Start() {
+	s.startOnce.Do(func() {
+		s.started.Store(true)
+		go func() {
+			s.runWorker(s.processCtx)
+			s.processCancel()
+			close(s.WorkerDone)
+		}()
+
+		// The move worker drains the move queue on its own goroutine so retrying
+		// moves never block ffmpeg post-processing. It is cancelled together with
+		// the ffmpeg worker when processCtx is cancelled and signals MoverDone.
+		go s.runMoveWorker(s.processCtx)
+
+		// Enqueue jobs for Recordings that need to be processed
+		go s.queuePendingJobs(s.processCtx)
+	})
+}
+
 // CancelProcessing aborts any in-flight job and prevents new jobs from being
-// processed. Safe to call multiple times.
+// processed. Recordings sent afterwards are still queued for the next start.
+// Safe to call multiple times.
 func (s *Service) CancelProcessing() {
 	s.processCancel()
+}
+
+// FinishQueue closes PendingRecordings, once nothing will send to it again.
+// Close then waits for what it holds to be queued. Safe to call multiple times.
+func (s *Service) FinishQueue() {
+	s.queueOnce.Do(func() {
+		s.queueClosed.Store(true)
+		close(s.PendingRecordings)
+	})
 }
 
 func (s *Service) Close() {
 	// Stop the move worker and wait for it to finish so it is no longer
 	// touching the database before we close it.
 	s.processCancel()
-	<-s.moverDone
+	if s.started.Load() {
+		<-s.moverDone
+		if s.queueClosed.Load() {
+			<-s.queueDone
+		}
+	}
 	if s.db != nil {
 		s.db.Close()
 	}

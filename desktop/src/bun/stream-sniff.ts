@@ -41,6 +41,7 @@ import { BrowserWindow, BrowserView, Screen, Session } from "electrobun/main";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import { PLATFORM_BROWSERSNIFF_SUBJECT } from "../../../shared/daemon/subjects";
 import { createPartitionedWindow } from "./partitioned-window";
+import { refusedByProxy } from "./proxy-gate";
 import { type Candidate, type Hit, isLiveEnough, pickFrame, rank } from "./stream-sniff-rank";
 import { NUDGE, SNIFFER } from "./stream-sniff-script";
 import { MUTE_MEDIA, muteWebview } from "./webview-mute";
@@ -104,6 +105,8 @@ function context(): SniffContext {
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = null;
   if (ctx && !ctx.view.isRemoved) return ctx;
+  const refused = refusedByProxy();
+  if (refused) throw new Error(refused);
   const frame = offScreenFrame();
   const { win, view } = createPartitionedWindow(
     {
@@ -174,6 +177,21 @@ function context(): SniffContext {
   return c;
 }
 
+// closeStreamSniff closes the window at once, ending a sniff in progress.
+export function closeStreamSniff(): void {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = null;
+  const c = ctx;
+  ctx = null;
+  if (!c) return;
+  if (c.watch) c.watch.aborted = "the window was closed";
+  try {
+    c.win.close();
+  } catch {
+    /* already gone */
+  }
+}
+
 // closeWhenIdle closes the window once no sniff has used it for a while.
 function closeWhenIdle(): void {
   if (idleTimer) clearTimeout(idleTimer);
@@ -235,6 +253,8 @@ async function sniff(req: SniffRequest): Promise<SniffResponse> {
   if (page.protocol !== "http:" && page.protocol !== "https:") {
     return { candidates: [], error: "invalid url" };
   }
+  const refused = refusedByProxy();
+  if (refused) return { candidates: [], error: refused };
   // The daemon's own deadline is the request's; finish inside it.
   const budget = Math.min(MAX_WATCH_MS, Math.max((req.timeout_ms ?? 20_000) - 3_000, 5_000));
 
@@ -309,8 +329,10 @@ async function sniff(req: SniffRequest): Promise<SniffResponse> {
       }
       await Promise.race([sleep(250), new Promise<void>((r) => (wake = r))]);
     }
-    c.view.executeJavascript("window.__vlSniffFinal && window.__vlSniffFinal()");
-    await sleep(500);
+    if (!watch.aborted) {
+      c.view.executeJavascript("window.__vlSniffFinal && window.__vlSniffFinal()");
+      await sleep(500);
+    }
   } finally {
     c.watch = null;
     try {

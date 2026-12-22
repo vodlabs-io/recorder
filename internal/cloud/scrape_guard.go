@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 	"github.com/vodlabs-io/recorder/internal/netguard"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
 )
@@ -51,7 +52,7 @@ func checkScrapeTarget(method string, u *url.URL) error {
 }
 
 // scrapeProxy picks a scrape's proxy, replaced only by tests.
-var scrapeProxy = http.ProxyFromEnvironment
+var scrapeProxy = appproxy.Proxy
 
 // newScrapeClient builds the HTTP client scrapes are made with. It is separate
 // from the client the daemon talks to the service with, which legitimately
@@ -64,8 +65,8 @@ var scrapeProxy = http.ProxyFromEnvironment
 // already drops Cookie and Authorization headers on a cross-host redirect, so
 // the login cannot travel either way.)
 //
-// Through a proxy the environment configures, the proxy resolves the host, so
-// checkScrapeTarget's platform check is what bounds it.
+// Through a proxy, the proxy resolves the host, so checkScrapeTarget's
+// platform check is what bounds it.
 func newScrapeClient() *http.Client {
 	dialer := &net.Dialer{
 		Timeout:        10 * time.Second,
@@ -75,7 +76,7 @@ func newScrapeClient() *http.Client {
 	return &http.Client{
 		Transport: netguard.Transport(&http.Transport{
 			Proxy:                 scrapeProxy,
-			DialContext:           dialer.DialContext,
+			DialContext:           appproxy.DialContext(dialer),
 			ForceAttemptHTTP2:     true,
 			MaxIdleConns:          10,
 			IdleConnTimeout:       60 * time.Second,

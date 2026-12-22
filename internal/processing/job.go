@@ -42,11 +42,27 @@ type job struct {
 	// folders left out, for its error report: ffmpeg.log stays on the user's
 	// machine.
 	ffmpegSaid string
+	// lastRun is what the job's latest ffmpeg run logged about its input.
+	lastRun ffmpegRun
+	// unreadSec adds up the listed media the job's ffmpeg runs never read, and
+	// stopRun is the latest run that left any.
+	unreadSec float64
+	stopRun   ffmpegRun
 	// ffmpegNonMonotonic counts the packets the latest ffmpeg run moved
 	// forward because their timestamp went backwards; ffmpegFirstNonMono is
 	// ffmpeg's first such line.
 	ffmpegNonMonotonic int
 	ffmpegFirstNonMono string
+}
+
+// ffmpegRun is what one ffmpeg run logged about reading its input.
+type ffmpegRun struct {
+	// notes holds its latest messages, up to the demux error if there was one.
+	notes string
+	// segment is the HLS segment it opened last, as "part/segment".
+	segment string
+	// stopped is set when a demux error ended the reading early.
+	stopped bool
 }
 
 type jobStage string
@@ -201,6 +217,7 @@ func (j *job) runFFmpeg(ctx context.Context, args []string, outputPath string, l
 	err = cmd.Run()
 	fw.flush()
 	j.ffmpegSaid = fw.said
+	j.lastRun = ffmpegRun{notes: strings.Join(fw.notes, " | "), segment: fw.segment, stopped: fw.stopped}
 	j.ffmpegNonMonotonic, j.ffmpegFirstNonMono = fw.nonMonotonic, fw.firstNonMono
 
 	if ctx.Err() != nil {

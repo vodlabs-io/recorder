@@ -73,6 +73,10 @@ func (a *App) SetConfig(c vlapi.UserConfig) error {
 		variant = "best"
 	}
 
+	if err := vlconfig.ValidateOutputTemplate(c.OutputTemplate); err != nil {
+		return fmt.Errorf("invalid output_template: %w", err)
+	}
+
 	// Validate split fields. Global empty = disabled; off-tokens map to "".
 	splitSize := strings.TrimSpace(c.SplitSize)
 	if vlconfig.IsSplitOff(splitSize) {

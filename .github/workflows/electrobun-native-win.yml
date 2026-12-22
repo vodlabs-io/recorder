@@ -2,12 +2,16 @@
 #
 # Upstream's Session cookie API is a no-op on Windows, which blocks desktop
 # platform login there; patches/electrobun-<version>-win-cookie-api.patch fixes
-# it. This mirrors the Windows leg of electrobun's own release workflow closely
-# enough to produce the one artefact we need: libNativeWrapper.dll, for x64 and
-# ARM64.
+# it, electrobun-<version>-win-native-strings.patch lets the patched SDK
+# release the strings the wrapper hands it, and
+# electrobun-<version>-win-proxy.patch lets the app give webviews a proxy.
+# This mirrors the Windows leg of electrobun's own release workflow closely
+# enough to produce the one artefact we need: libNativeWrapper.dll, for x64
+# and ARM64.
 #
-# Manual only — it is slow (it vendors CEF) and only needs re-running when the
-# patch or the pinned electrobun version changes. See patches/README.md.
+# Runs by hand, and on pull requests that change a Windows patch or this
+# workflow, so a patch change is built before it merges. Commit each artifact
+# to desktop/native/win-<arch>/. See patches/README.md.
 name: Build patched electrobun native (Windows)
 
 on:
@@ -17,6 +21,13 @@ on:
         description: "electrobun tag to patch and build"
         required: true
         default: "v2.0.7"
+  pull_request:
+    paths:
+      - "patches/electrobun-*-win-*.patch"
+      - ".github/workflows/electrobun-native-win.yml"
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -34,6 +45,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       ELECTROBUN_BUILD_ARCH: ${{ matrix.arch }}
+      TAG: ${{ github.event.inputs.electrobun_tag || 'v2.0.7' }}
     # A hung runner otherwise burns hours silently (GitHub's own default is 6h)
     # before anyone notices.
     timeout-minutes: 45
@@ -42,25 +54,26 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: recorder
+          persist-credentials: false
 
       - name: Checkout electrobun
         uses: actions/checkout@v7
         with:
           repository: blackboardsh/electrobun
-          ref: ${{ github.event.inputs.electrobun_tag }}
+          ref: ${{ env.TAG }}
           submodules: recursive
           path: electrobun
+          persist-credentials: false
 
-      - name: Apply patch
+      - name: Apply patches
         shell: bash
         working-directory: electrobun
-        env:
-          TAG: ${{ github.event.inputs.electrobun_tag }}
         run: |
           set -euo pipefail
-          patch_file="../recorder/patches/electrobun-${TAG#v}-win-cookie-api.patch"
-          git apply --check "$patch_file"
-          git apply "$patch_file"
+          # In this order: each is cut on top of the one before.
+          for name in win-cookie-api win-native-strings win-proxy; do
+            git apply "../recorder/patches/electrobun-${TAG#v}-$name.patch"
+          done
           git --no-pager diff --stat
 
       - uses: actions/setup-node@v7
@@ -96,6 +109,17 @@ jobs:
       - name: Build
         run: hutch build.ts --release --core-only
         working-directory: electrobun/package
+
+      - name: Check the wrapper's exports
+        shell: bash
+        working-directory: electrobun/package
+        run: |
+          set -euo pipefail
+          exports="$(dumpbin -nologo -exports dist/libNativeWrapper.dll)"
+          for sym in freeNativeString setOwnedWebviewEventHandler setWebviewProxyServer initWebview sessionGetCookies; do
+            grep -qE " $sym( |$)" <<<"$exports" || { echo "missing $sym"; exit 1; }
+          done
+          sha256sum dist/libNativeWrapper.dll
 
       - name: Upload libNativeWrapper.dll
         uses: actions/upload-artifact@v7

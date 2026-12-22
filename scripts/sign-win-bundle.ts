@@ -4,7 +4,10 @@
 // native wrapper is in place and before Hutch hashes and packs the bundle, so
 // the update tarball and the installer carry signed binaries. Signs every
 // .exe/.dll that isn't already validly signed (WebView2Loader.dll keeps
-// Microsoft's signature). The installer's Setup.exe is stamped later and signed
+// Microsoft's signature), plus Resources\uninstall: Electrobun's uninstaller,
+// which its updater also runs from a %TEMP% copy to download and apply
+// updates. It has no extension; jsign and Windows tell a PE by its header, so
+// it signs in place. The installer's Setup.exe is stamped later and signed
 // by scripts/sign-win-installer.ts; the release workflow checks both.
 //
 // A binary whose signature a resource edit broke (bun.exe, once the app icon is
@@ -30,9 +33,13 @@ if (!buildDir) throw new Error("ELECTROBUN_BUILD_DIR unset");
 // The bundle is the one directory in the build folder holding a bin/.
 const bundles = readdirSync(buildDir).filter((name) => existsSync(join(buildDir, name, "bin")));
 if (bundles.length !== 1) throw new Error(`expected one bundle in ${buildDir}, found ${bundles.length}`);
+const bundle = join(buildDir, bundles[0]!);
+const helper = join(bundle, "Resources", "uninstall");
+if (!existsSync(helper)) throw new Error(`${helper} not found`);
 
 const listUnsigned = `
 $files = @(Get-ChildItem -LiteralPath $env:SIGN_ROOT -Recurse -File | Where-Object Extension -In '.exe','.dll' | ForEach-Object FullName)
+$files += $env:SIGN_HELPER
 $files | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_).Status -ne 'Valid' }
 `;
 const unsigned = execFileSync(
@@ -42,7 +49,8 @@ const unsigned = execFileSync(
 		encoding: "utf8",
 		env: {
 			...process.env,
-			SIGN_ROOT: join(buildDir, bundles[0]!),
+			SIGN_ROOT: bundle,
+			SIGN_HELPER: helper,
 		},
 	},
 )

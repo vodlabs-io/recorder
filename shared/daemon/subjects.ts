@@ -79,7 +79,23 @@ export const Subjects = {
   reportsGet: "reports.get",
   reportsSet: "reports.set",
   reportsBug: "reports.bug",
+  // The recorder's own proxy. Local-only: its login belongs to this machine.
+  proxyGet: "proxy.get",
+  proxySet: "proxy.set",
+  proxyTest: "proxy.test",
+  proxyForget: "proxy.forget",
+  // Tags. LOCAL-ONLY subjects: Tags never leave this machine, so they are
+  // never added to the Dashboard bridge's allowlist.
+  tagsList: "tags.list",
+  tagsAssign: "tags.assign",
+  tagsCreate: "tags.create",
+  tagsRename: "tags.rename",
+  tagsDelete: "tags.delete",
+  tagsColor: "tags.color",
 } as const;
+
+// PROXY_TEST_TIMEOUT_MS sits above the daemon's own bound for a proxy test.
+export const PROXY_TEST_TIMEOUT_MS = 25_000;
 
 // STORAGE_RECHECK_TIMEOUT_MS sits just above the daemon's own bound
 // (storageRecheckTimeout), which a couple of hung network drives can use up.
@@ -165,10 +181,10 @@ export const RETENTION_TIMEOUT_MS = 65_000;
 // the "daemon.>" watch.
 export const RETENTION_STATUS_KEY = "daemon.retention";
 
-// The KV key holding whether the daemon has obtained its client identity yet
-// (RegistrationState JSON). Only ever false before a daemon's first successful
-// registration; it keeps a first run that cannot reach the API from looking
-// like a broken install. Rides the "daemon.>" watch.
+// The KV key holding whether the daemon has its client identity yet
+// (RegistrationState JSON). False before a daemon's first successful
+// registration, and while a stored identity can't be read; it keeps either from
+// looking like a broken install. Rides the "daemon.>" watch.
 export const REGISTRATION_KEY = "daemon.registration";
 
 // Encode-queue KV keys (local-only "encode.>" prefix — mirrored to LOCAL
@@ -210,3 +226,19 @@ export const SHARING_SUBJECTS: ReadonlySet<string> = new Set([
 
 // The daemon gives the cloud 15 seconds to answer a sign-in call.
 export const SHARING_TIMEOUT_MS = 20_000;
+
+// The KV key holding every Tag (TagsState JSON), under the local-only "tags.>"
+// prefix: mirrored to LOCAL clients via DEFAULT_KV_FILTERS, never by the
+// Dashboard bridge.
+export const TAGS_KEY = "tags.state";
+
+// The subjects a desktop window may reach through the Bun process's Tags
+// proxy, and nothing else.
+export const TAGS_SUBJECTS: ReadonlySet<string> = new Set([
+  Subjects.tagsList,
+  Subjects.tagsAssign,
+  Subjects.tagsCreate,
+  Subjects.tagsRename,
+  Subjects.tagsDelete,
+  Subjects.tagsColor,
+]);

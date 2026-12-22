@@ -340,3 +340,32 @@ func TestListStreamers_OneShotWithoutDocIsUnmonitored(t *testing.T) {
 		t.Errorf("one-shot listed with one_shot=%v monitor=%v, want true and false", item.OneShot, item.Monitor)
 	}
 }
+
+// A streamer's output template is a layout inside the download folder: a full
+// path is refused with a reason, and nothing is written.
+func TestSetOptions_RefusesAFullPathOutputTemplate(t *testing.T) {
+	for _, tmpl := range []string{`D:\Media\Loop\Download\{username}`, "/mnt/recordings/{username}"} {
+		t.Run(tmpl, func(t *testing.T) {
+			s, id, _, path := stateService(t, vlstate.StreamerDoc{Status: streamer.StatusOffline})
+
+			b, err := json.Marshal(setOptionsRequest{StreamerRef: id, OutputTemplate: &tmpl})
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			req := &fakeRequest{data: b}
+			s.handleSetStreamerOptions(req)
+
+			env := req.envelope(t)
+			if env.OK {
+				t.Fatalf("set_options accepted output_template %q", tmpl)
+			}
+			if env.Error == nil || env.Error.Code != errInvalidArg.Error() ||
+				!strings.Contains(env.Error.Message, "download folder") {
+				t.Errorf("error = %+v, want an invalid argument naming the download folder", env.Error)
+			}
+			if got := fileContents(t, path); strings.Contains(got, "output_template") {
+				t.Errorf("a refused request still wrote the template:\n%s", got)
+			}
+		})
+	}
+}

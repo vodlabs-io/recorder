@@ -1,6 +1,7 @@
 import type { ConnectionOptions } from "@nats-io/nats-core";
 import type { ConnectionInfo, StreamersSnapshot } from "../types";
 import { DaemonConnection, type ConnectFn, type KvWatcher } from "./connection";
+import { serveRequests, type ServeOptions } from "./serve-requests";
 import { StreamerState } from "./streamer-state";
 import { VODS_REV_KEY } from "./subjects";
 
@@ -64,12 +65,18 @@ export interface DaemonSessionOptions {
 }
 
 // platformlogin.> carries the local platform-login status for the Accounts UI,
-// and encode.> the encode queue's rev/progress keys.
+// encode.> the encode queue's rev/progress keys, and tags.> every Tag.
 // PRIVACY: this filter only affects LOCAL clients (desktop bun / Web UI). The
 // Dashboard bridge has its own filter (streamer.*/daemon.* only, in
-// internal/cloud/bridge.go), so widening this does NOT expose login or encode
-// state to the cloud.
-const DEFAULT_KV_FILTERS = ["streamer.>", "daemon.>", "platformlogin.>", "encode.>"];
+// internal/cloud/bridge.go), so widening this does NOT expose login, encode
+// or Tag state to the cloud.
+const DEFAULT_KV_FILTERS = [
+  "streamer.>",
+  "daemon.>",
+  "platformlogin.>",
+  "encode.>",
+  "tags.>",
+];
 const DEFAULT_PUSH_DEBOUNCE_MS = 150;
 
 export class DaemonSession {
@@ -190,32 +197,17 @@ export class DaemonSession {
 
   // subscribeRequest subscribes to a request-reply LOCAL NATS subject: it
   // JSON-decodes each request, awaits the handler, and replies with the handler's
-  // JSON result (or an { error } object on throw). Like subscribeJSON the
+  // JSON result (or an { error } object on throw). Requests are handled one at a
+  // time unless opts.concurrent (see serveRequests). Like subscribeJSON the
   // subscription lives on the CURRENT connection, so re-subscribe after a
   // reset()+connect(). Returns an unsubscribe function.
   subscribeRequest<Req, Res>(
     subject: string,
     handler: (req: Req) => Promise<Res> | Res,
+    opts: ServeOptions = {},
   ): () => void {
     const sub = this.conn.connection.subscribe(subject);
-    void (async () => {
-      for await (const m of sub) {
-        let reply: unknown;
-        try {
-          reply = await handler(m.json<Req>());
-        } catch (err) {
-          console.error(`request handler (${subject}) failed:`, err);
-          reply = { error: err instanceof Error ? err.message : String(err) };
-        }
-        if (m.reply) {
-          try {
-            m.respond(JSON.stringify(reply));
-          } catch (err) {
-            console.error(`request reply (${subject}) failed:`, err);
-          }
-        }
-      }
-    })();
+    void serveRequests(subject, sub, handler, opts);
     return () => sub.unsubscribe();
   }
 

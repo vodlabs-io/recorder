@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -20,7 +21,6 @@ import (
 	"github.com/vodlabs-io/recorder/internal/processing"
 	"github.com/vodlabs-io/recorder/internal/session"
 	"github.com/vodlabs-io/recorder/internal/streamerdb"
-	"github.com/vodlabs-io/recorder/internal/sysproxy"
 	"github.com/vodlabs-io/recorder/internal/version"
 	"github.com/vodlabs-io/recorder/internal/vlapi"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
@@ -39,9 +39,7 @@ func (a *App) start(ctx context.Context) (err error) {
 	a.watchCrashes()
 	a.log.Info("Starting", "version", version.Version)
 	a.log.Info("Config loaded", "path", a.appCfg.Daemon.ConfigFilePath)
-	if p := sysproxy.Applied(); p != "" {
-		a.log.Info("Using the system proxy", "proxy", p)
-	}
+	a.logProxy()
 
 	// Validate global split settings; invalid values are ignored rather than fatal.
 	if a.appCfg.Session.SplitSize != "" {
@@ -112,6 +110,7 @@ func (a *App) start(ctx context.Context) (err error) {
 	if err != nil {
 		return fmt.Errorf("failed to initialize KV: %w", err)
 	}
+	a.startProxy(ctx)
 
 	// Before anything that reaches the network: startup can stall on a slow or
 	// unreachable API, which is exactly when the Admin needs a UI to look at.
@@ -185,10 +184,20 @@ func (a *App) start(ctx context.Context) (err error) {
 		a.appCfg.Cloud,
 		a.appCfg.Scraper,
 		a.pages,
+		// A container has no keychain its identity could be locked in.
+		!vlconfig.RunningInContainer() && a.streamerDB.Any(ctx),
 		a.onVersionChecked)
 	if err != nil {
 		return fmt.Errorf("failed to initialize cloud client: %w", err)
 	}
+
+	if err := a.procSvc.AlignQueuedDirs(ctx, runtime.GOOS, a.appCfg.Session.DownloadDir); err != nil {
+		a.log.Warn("Failed to align queued recordings with their folders on disk", "error", err)
+	}
+
+	// After the cloud client, which a finished Recording's callback reads, and
+	// before the sessions, whose resumed Recordings it must drain.
+	a.procSvc.Start()
 
 	a.sessionReg, err = session.Init(
 		ctx,
@@ -244,6 +253,9 @@ func (a *App) start(ctx context.Context) (err error) {
 	if err != nil {
 		return fmt.Errorf("failed to initialize API service: %w", err)
 	}
+	if err := a.apiSvc.RefreshTags(ctx); err != nil {
+		a.log.Warn("Failed to publish tags", "error", err)
+	}
 
 	// Before the first checks run, so one refused for want of a browser context
 	// is already parked against a desktop app that may connect later.
@@ -259,6 +271,7 @@ func (a *App) start(ctx context.Context) (err error) {
 	a.apiSvc.SetDiskStatusProvider(a.diskRoots)
 	a.apiSvc.SetStorageRechecker(a.RecheckStorage)
 	a.apiSvc.SetReportController(a)
+	a.apiSvc.SetProxyController(a)
 	if a.retentionReady() {
 		a.apiSvc.SetRetentionController(a)
 	}

@@ -5,8 +5,15 @@
 // Services) never starts. vl_login_popups_enable gives one webview a delegate
 // that opens each popup as a real window built from the configuration WebKit
 // hands over, so the popup shares the page's partition and keeps window.opener,
-// which such sign-ins report back through. Every other delegate call goes to
-// Electrobun's delegate. Built into the app bundle by scripts/build-macos-native.ts.
+// which such sign-ins report back through.
+//
+// The delegate also shows the page's alert(), confirm() and prompt() as sheets
+// on its window. Electrobun's delegate implements none of them, so WebKit
+// answers each at once without showing it (confirm() as Cancel): a sign-in form
+// that reports a mistake through alert() seems to ignore its own button.
+//
+// Every other delegate call goes to Electrobun's delegate. Built into the app
+// bundle by scripts/build-macos-native.ts.
 
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
@@ -28,6 +35,43 @@ static const CGFloat kDefaultHeight = 640;
 // Observes the opener's window closing, which closes the popup with it.
 @property (nonatomic, strong) id openerCloseObserver;
 @end
+
+// Shows a JavaScript dialog as a sheet on the view's window and passes the
+// button pressed to done, exactly once. With no window to attach to, done gets
+// Cancel without showing anything, as WebKit would. A window that closes with
+// the sheet open answers Cancel: WebKit fails a page whose dialog is never
+// answered.
+static void runDialog(WKWebView *webView, WKFrameInfo *frame, NSString *message,
+                      NSAlert *alert, void (^done)(NSModalResponse)) {
+    NSWindow *window = webView.window;
+    if (!window.visible) {
+        done(NSModalResponseCancel);
+        return;
+    }
+    alert.messageText = frame.securityOrigin.host.length ? frame.securityOrigin.host
+                                                         : (webView.URL.host ?: @"");
+    alert.informativeText = message ?: @"";
+
+    __block BOOL answered = NO;
+    __block id closeObserver = nil;
+    void (^answer)(NSModalResponse) = ^(NSModalResponse response) {
+        if (answered) return;
+        answered = YES;
+        if (closeObserver) {
+            [NSNotificationCenter.defaultCenter removeObserver:closeObserver];
+            closeObserver = nil;
+        }
+        done(response);
+    };
+    closeObserver = [NSNotificationCenter.defaultCenter
+        addObserverForName:NSWindowWillCloseNotification
+                    object:window
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(__unused NSNotification *note) {
+                    answer(NSModalResponseCancel);
+                }];
+    [alert beginSheetModalForWindow:window completionHandler:answer];
+}
 
 @implementation VLPopupDelegate
 
@@ -97,6 +141,63 @@ static const CGFloat kDefaultHeight = 640;
     } else if ([self.inner respondsToSelector:_cmd]) {
         [self.inner webViewDidClose:webView];
     }
+}
+
+// alert(), confirm() and prompt(). Electrobun's own delegate answers them if it
+// ever implements them.
+- (void)webView:(WKWebView *)webView
+    runJavaScriptAlertPanelWithMessage:(NSString *)message
+                      initiatedByFrame:(WKFrameInfo *)frame
+                     completionHandler:(void (^)(void))completionHandler {
+    if ([self.inner respondsToSelector:_cmd]) {
+        [self.inner webView:webView runJavaScriptAlertPanelWithMessage:message
+            initiatedByFrame:frame completionHandler:completionHandler];
+        return;
+    }
+    NSAlert *alert = [NSAlert new];
+    [alert addButtonWithTitle:@"OK"];
+    runDialog(webView, frame, message, alert, ^(__unused NSModalResponse response) {
+        completionHandler();
+    });
+}
+
+- (void)webView:(WKWebView *)webView
+    runJavaScriptConfirmPanelWithMessage:(NSString *)message
+                        initiatedByFrame:(WKFrameInfo *)frame
+                       completionHandler:(void (^)(BOOL))completionHandler {
+    if ([self.inner respondsToSelector:_cmd]) {
+        [self.inner webView:webView runJavaScriptConfirmPanelWithMessage:message
+            initiatedByFrame:frame completionHandler:completionHandler];
+        return;
+    }
+    NSAlert *alert = [NSAlert new];
+    [alert addButtonWithTitle:@"OK"];
+    [alert addButtonWithTitle:@"Cancel"];
+    runDialog(webView, frame, message, alert, ^(NSModalResponse response) {
+        completionHandler(response == NSAlertFirstButtonReturn);
+    });
+}
+
+- (void)webView:(WKWebView *)webView
+    runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt
+                              defaultText:(NSString *)defaultText
+                         initiatedByFrame:(WKFrameInfo *)frame
+                        completionHandler:(void (^)(NSString *))completionHandler {
+    if ([self.inner respondsToSelector:_cmd]) {
+        [self.inner webView:webView runJavaScriptTextInputPanelWithPrompt:prompt
+            defaultText:defaultText initiatedByFrame:frame completionHandler:completionHandler];
+        return;
+    }
+    NSAlert *alert = [NSAlert new];
+    [alert addButtonWithTitle:@"OK"];
+    [alert addButtonWithTitle:@"Cancel"];
+    NSTextField *field = [NSTextField textFieldWithString:defaultText ?: @""];
+    field.frame = NSMakeRect(0, 0, 260, 24);
+    alert.accessoryView = field;
+    alert.window.initialFirstResponder = field;
+    runDialog(webView, frame, prompt, alert, ^(NSModalResponse response) {
+        completionHandler(response == NSAlertFirstButtonReturn ? field.stringValue : nil);
+    });
 }
 
 - (void)windowWillClose:(NSNotification *)note {

@@ -19,11 +19,16 @@ import type {
   StreamersSnapshot,
   UpdateState,
   StartAtLogin,
+  GoogleSignInState,
   StorageRecheck,
   UserConfig,
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxySaveResult,
+  ProxySettings,
+  ProxyState,
+  ProxyTestResult,
   VODListPage,
   VODPreviews,
 } from "../../shared/types";
@@ -57,6 +62,11 @@ export type AppRPCType = {
       getErrorReports: { params: {}; response: ErrorReportsState };
       setErrorReports: { params: { enabled: boolean }; response: ErrorReportsState };
       sendBugReport: { params: BugReportRequest; response: BugReportResult };
+      // The recorder's own proxy (the daemon's proxy.* subjects).
+      getProxy: { params: {}; response: ProxyState };
+      setProxy: { params: ProxySettings; response: ProxySaveResult };
+      testProxy: { params: { settings: ProxySettings | null }; response: ProxyTestResult };
+      forgetProxyLogin: { params: {}; response: ProxySaveResult };
       // Samples the Storage roots now (the daemon's storage.recheck).
       recheckStorage: { params: {}; response: StorageRecheck };
       retryConnect: { params: {}; response: ConnectionInfo };
@@ -74,6 +84,11 @@ export type AppRPCType = {
       platformLogin: { params: { platform: string }; response: boolean };
       setPlatformCookies: { params: SetPlatformLoginParams; response: boolean };
       signOutPlatform: { params: { platform: string }; response: boolean };
+      // The Google sign-in the platform sign-in windows share (see
+      // desktop/src/bun/google-sign-in.ts). Turning sharing off forgets it.
+      getGoogleSignIn: { params: {}; response: GoogleSignInState };
+      setGoogleSignInShared: { params: { shared: boolean }; response: GoogleSignInState };
+      forgetGoogleSignIn: { params: {}; response: GoogleSignInState };
       // Updates (app + daemon as one unit). getUpdateState pulls the current
       // state on mount; checkUpdates forces a re-check of both halves (each
       // auto-downloads what it finds, with progress arriving via the
@@ -143,6 +158,12 @@ export type AppRPCType = {
       // VodLabs sign-in and Sharing: a daemon proxy limited to the
       // cloud.link.* and share.* subjects (see SHARING_SUBJECTS).
       sharingRequest: {
+        params: { subject: string; payload: unknown };
+        response: unknown;
+      };
+      // Tags: a daemon proxy limited to the tags.* subjects (see
+      // TAGS_SUBJECTS).
+      tagsRequest: {
         params: { subject: string; payload: unknown };
         response: unknown;
       };

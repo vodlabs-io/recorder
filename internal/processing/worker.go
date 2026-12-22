@@ -79,16 +79,19 @@ func (s *Service) processAllJobs(ctx context.Context) error {
 }
 
 func (s *Service) queuePendingJobs(ctx context.Context) {
+	defer close(s.queueDone)
 	defer close(s.jobAvailable)
 
 	// Tell worker to process any jobs that were pending at startup
-	s.jobAvailable <- struct{}{}
+	select {
+	case s.jobAvailable <- struct{}{}:
+	case <-ctx.Done():
+	}
 
 	for vod := range s.PendingRecordings {
-		if err := s.enqueueJob(ctx, vod); err != nil {
-			if ctx.Err() != nil {
-				continue // shutting down
-			}
+		// Written even once processing is cancelled, so the next start runs
+		// it: a part's convert job lost here leaves its group without it.
+		if err := s.enqueueJob(context.WithoutCancel(ctx), vod); err != nil {
 			s.logger.Error("Failed to enqueue job", "error", err)
 		}
 		select {

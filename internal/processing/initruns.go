@@ -204,6 +204,7 @@ func (j *job) remuxRun(ctx context.Context, logger *slog.Logger, r initRun) (str
 	if err := j.runFFmpeg(ctx, args, out, logger); err != nil {
 		return "", fmt.Errorf("remux %s: %w", filepath.Base(r.playlist), err)
 	}
+	j.noteUnread(r.playlist)
 	return out, nil
 }
 
@@ -280,6 +281,52 @@ func fragmentTrackIDs(path string) []uint32 {
 	}
 }
 
+// initTracks reads which tracks a part's init segments declare:
+// tracksInitVideo when any declares video, tracksInitAudioOnly when they
+// declare only audio, "" when none can be read.
+func initTracks(inits [][]byte) string {
+	tracks := ""
+	for _, init := range inits {
+		for _, moov := range childBoxes(init, "moov") {
+			for _, trak := range childBoxes(moov, "trak") {
+				for _, mdia := range childBoxes(trak, "mdia") {
+					for _, hdlr := range childBoxes(mdia, "hdlr") {
+						if len(hdlr) < 12 {
+							continue
+						}
+						// The handler type follows version+flags and a reserved word.
+						switch string(hdlr[8:12]) {
+						case "vide":
+							return tracksInitVideo
+						case "soun":
+							tracks = tracksInitAudioOnly
+						}
+					}
+				}
+			}
+		}
+	}
+	return tracks
+}
+
+// playlistInits reads the distinct init segments a playlist in dir names,
+// passing over any it cannot read.
+func playlistInits(dir string, playlist []byte) [][]byte {
+	var inits [][]byte
+	for _, line := range strings.Split(string(playlist), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "#EXT-X-MAP:") {
+			continue
+		}
+		body, err := os.ReadFile(filepath.Join(dir, mapURI(line)))
+		if err != nil || slices.ContainsFunc(inits, func(b []byte) bool { return bytes.Equal(b, body) }) {
+			continue
+		}
+		inits = append(inits, body)
+	}
+	return inits
+}
+
 // childBoxes returns the payloads of the boxes of type typ directly inside b.
 func childBoxes(b []byte, typ string) [][]byte {
 	var out [][]byte
@@ -310,6 +357,42 @@ func mapURI(line string) string {
 	return tagAttr(line, "URI")
 }
 
+// timedSeg is a playlist segment and its EXTINF duration in seconds.
+type timedSeg struct {
+	uri string
+	sec float64
+}
+
+// playlistSegments lists a playlist's segments, nil when it cannot be read.
+func playlistSegments(playlist string) []timedSeg {
+	data, err := os.ReadFile(playlist)
+	if err != nil {
+		return nil
+	}
+	var segs []timedSeg
+	var sec float64
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, "#EXTINF:"); ok {
+			sec = extinf(v)
+		} else if line != "" && !strings.HasPrefix(line, "#") {
+			segs = append(segs, timedSeg{uri: line, sec: sec})
+			sec = 0
+		}
+	}
+	return segs
+}
+
+// extinf reads the duration of an EXTINF value, 0 when it has none.
+func extinf(v string) float64 {
+	v, _, _ = strings.Cut(v, ",")
+	var d float64
+	if _, err := fmt.Sscanf(v, "%g", &d); err != nil || d < 0 {
+		return 0
+	}
+	return d
+}
+
 // playlistDuration sums a playlist's EXTINF durations in seconds.
 func playlistDuration(playlist string) float64 {
 	data, err := os.ReadFile(playlist)
@@ -318,14 +401,8 @@ func playlistDuration(playlist string) float64 {
 	}
 	var total float64
 	for _, line := range strings.Split(string(data), "\n") {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "#EXTINF:")
-		if !ok {
-			continue
-		}
-		v, _, _ := strings.Cut(rest, ",")
-		var d float64
-		if _, err := fmt.Sscanf(v, "%g", &d); err == nil && d > 0 {
-			total += d
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "#EXTINF:"); ok {
+			total += extinf(v)
 		}
 	}
 	return total

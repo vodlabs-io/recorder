@@ -2,6 +2,7 @@ import type {
   PlatformLoginView,
   Activity,
   CloudLinkStatus,
+  ProxyStatus,
   DiskStatus,
   DaemonMeta,
   EncodeProgress,
@@ -13,12 +14,15 @@ import type {
   ServiceState,
   StreamersSnapshot,
   StreamerView,
+  Tag,
+  TagsState,
 } from "../types";
 import {
   CLOUD_ACCOUNT_KEY,
   ENCODE_PENDING_KEY,
   ENCODE_PROGRESS_KEY,
   ENCODE_QUEUE_REV_KEY,
+  TAGS_KEY,
 } from "./subjects";
 
 // AccountDoc mirrors platformauth.Status: the non-secret status of a stored
@@ -138,13 +142,19 @@ export class StreamerState {
       registration: null,
       retention: null,
       cloudLinkStatus: null,
+      proxy: null,
     };
     const docs: StreamerDoc[] = [];
     const statsBySession = new Map<string, RecordingStats>();
     const accounts: PlatformLoginView[] = [];
     const encode: EncodeState = { queueRev: null, pending: 0, progress: null };
+    let tags: Tag[] | null = null;
 
     for (const [key, val] of this.kv) {
+      if (key === TAGS_KEY) {
+        tags = parseTags(val);
+        continue;
+      }
       if (key.startsWith("daemon.")) {
         this.applyDaemonKey(daemon, key, val);
         continue;
@@ -181,13 +191,16 @@ export class StreamerState {
     }
     accounts.sort((a, b) => a.platform.localeCompare(b.platform));
 
+    // While the proxy is on, avatars are left out: a window would load them
+    // from the platform directly.
+    const avatars = !daemon.proxy?.enabled;
     const streamers = docs.map((doc): StreamerView => {
       const sid = doc.active_session_id;
       return {
         platform: doc.platform ?? "",
         username: doc.username ?? "",
         displayName: doc.display_name || undefined,
-        avatarUrl: doc.avatar_url || undefined,
+        avatarUrl: (avatars && doc.avatar_url) || undefined,
         liveStatus: doc.status ?? "unknown",
         monitor: doc.monitor,
         record: doc.record,
@@ -207,7 +220,7 @@ export class StreamerState {
       };
     });
     streamers.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-    return { streamers, daemon, accounts, encode };
+    return { streamers, daemon, accounts, encode, tags };
   }
 
   private applyDaemonKey(meta: DaemonMeta, key: string, val: string): void {
@@ -250,6 +263,13 @@ export class StreamerState {
           meta.registration = JSON.parse(val) as RegistrationState;
         } catch {
           /* ignore malformed registration state */
+        }
+        break;
+      case "daemon.proxy":
+        try {
+          meta.proxy = JSON.parse(val) as ProxyStatus;
+        } catch {
+          /* ignore malformed proxy status */
         }
         break;
       case "daemon.service":
@@ -324,6 +344,24 @@ function parseEncodeProgress(val: string): EncodeProgress | null {
     return raw;
   } catch {
     return null;
+  }
+}
+
+// parseTags reads tags.state. A malformed value reads as no Tags rather than
+// as a daemon without them, so the Tag controls stay put.
+function parseTags(val: string): Tag[] {
+  try {
+    const raw = JSON.parse(val) as Partial<TagsState>;
+    if (!Array.isArray(raw.tags)) return [];
+    return raw.tags
+      .filter((t): t is Tag => typeof t?.name === "string" && t.name !== "")
+      .map((t) => ({
+        name: t.name,
+        color: t.color || undefined,
+        streamers: Array.isArray(t.streamers) ? t.streamers : [],
+      }));
+  } catch {
+    return [];
   }
 }
 

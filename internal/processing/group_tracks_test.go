@@ -36,6 +36,21 @@ func hlsPart(t *testing.T, ffPath, partDir string, seconds int, video bool) {
 	writePart(t, partDir, nil, fmt.Sprintf("#EXTINF:%d.000,", seconds), "000000.ts")
 }
 
+// initWithTracks builds an init segment declaring one track per handler type,
+// numbered from 1.
+func initWithTracks(handlers ...string) []byte {
+	var traks []byte
+	for i, h := range handlers {
+		tkhd := make([]byte, 24)
+		tkhd[15] = byte(i + 1)
+		traks = append(traks, box("trak", boxes(
+			box("tkhd", tkhd),
+			box("mdia", box("hdlr", append(append(make([]byte, 8), h...), make([]byte, 13)...))),
+		))...)
+	}
+	return boxes(box("ftyp", make([]byte, 8)), box("moov", traks))
+}
+
 func TestPartTracks(t *testing.T) {
 	ffPath, err := ffmpeg.Path()
 	if err != nil {
@@ -47,12 +62,20 @@ func TestPartTracks(t *testing.T) {
 	writePart(t, filepath.Join(base, "pt3_live"), map[string][]byte{
 		"init_00.mp4": []byte("init"), "000000.m4s": []byte("frag"),
 	}, `#EXT-X-MAP:URI="init_00.mp4"`, "#EXTINF:2.000,", "000000.m4s")
+	soundOnly, both := initWithTracks("soun"), initWithTracks("soun", "vide")
+	writePart(t, filepath.Join(base, "pt5_live"), map[string][]byte{"init_00.mp4": soundOnly},
+		`#EXT-X-MAP:URI="init_00.mp4"`, "#EXTINF:2.000,", "000000.m4s")
+	writePart(t, filepath.Join(base, "pt6_live"), map[string][]byte{"init_00.mp4": soundOnly, "init_01.mp4": both},
+		`#EXT-X-MAP:URI="init_00.mp4"`, "#EXTINF:2.000,", "000000.m4s",
+		`#EXT-X-MAP:URI="init_01.mp4"`, "#EXTINF:2.000,", "000001.m4s")
 
 	for part, want := range map[string]string{
 		"pt1_live": tracksAudioOnly,
 		"pt2_live": tracksVideo,
-		"pt3_live": "",
+		"pt3_live": "", // its init cannot be read
 		"pt4_live": "", // no such part
+		"pt5_live": tracksInitAudioOnly,
+		"pt6_live": tracksInitVideo,
 	} {
 		if got := partTracks(filepath.Join(base, part, "index.m3u8")); got != want {
 			t.Errorf("partTracks(%s) = %q, want %q", part, got, want)
@@ -134,6 +157,10 @@ func TestVerifyGroupVideoFailsWhenVideoPartsLoseIt(t *testing.T) {
 	}
 	if err := j.verifyGroupVideo(context.Background(), discardLogger(), audio, []partInfo{{name: "pt1_best"}}); err != nil {
 		t.Errorf("parts of unknown tracks: err = %v, want nil", err)
+	}
+	declared := []partInfo{{name: "pt1_best", tracks: tracksInitVideo}}
+	if err := j.verifyGroupVideo(context.Background(), discardLogger(), audio, declared); err != nil {
+		t.Errorf("parts with video only declared: err = %v, want nil", err)
 	}
 	j.vod.Variant = "audio_only"
 	if err := j.verifyGroupVideo(context.Background(), discardLogger(), audio, parts("pt2_live")); err != nil {

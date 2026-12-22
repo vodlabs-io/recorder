@@ -169,14 +169,84 @@ export type DaemonMeta = {
   // Whether this Recorder is signed in to a VodLabs account (rides the
   // daemon.cloud_account KV key); null until the daemon has written it.
   cloudLinkStatus: CloudLinkStatus | null;
+  // The recorder's own proxy (rides the daemon.proxy KV key); null until the
+  // daemon has written it.
+  proxy: ProxyStatus | null;
+};
+
+// ProxyStep is the connection-test step a proxy failed at.
+export type ProxyStep = "credentials" | "server" | "socks" | "login" | "connect" | "tls";
+
+// ProxyStatus mirrors the daemon.proxy KV doc: the SOCKS5 proxy set in
+// Recorder and whether it works.
+export type ProxyStatus = {
+  enabled: boolean;
+  server?: string; // host:port
+  auth?: boolean; // signs in with a username and password
+  state: "off" | "checking" | "ok" | "failing";
+  step?: ProxyStep;
+  error?: string;
+  checked_at?: number; // unix seconds
+  // The relay on 127.0.0.1 that carries the desktop app's own connections
+  // through the proxy, as host:port, or why it isn't running.
+  relay?: string;
+  relay_error?: string;
+  // When a recording was last refused for streaming over WebRTC, which the
+  // proxy can't carry (unix seconds).
+  webrtc_refused_at?: number;
+  // Changes each time the saved setting does, on or off.
+  setting_rev?: number;
+};
+
+// ProxyState is proxy.get's answer. It never carries the password.
+export type ProxyState = {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username?: string;
+  has_password: boolean;
+  // Why a saved username and password can't be read.
+  login_error?: string;
+  // False where the setting can't be used (a container daemon).
+  available: boolean;
+  status: ProxyStatus;
+};
+
+// ProxySettings is what proxy.set saves and proxy.test tries. A null password
+// keeps the saved one; an empty username removes the saved login.
+export type ProxySettings = {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username: string;
+  password: string | null;
+};
+
+export type ProxyField = "host" | "port" | "username" | "password";
+
+// ProxySaveResult is proxy.set's or proxy.forget's outcome: the new state, or
+// what to correct.
+export type ProxySaveResult =
+  | { ok: true; state: ProxyState }
+  | { ok: false; field?: ProxyField; message: string };
+
+export type ProxyTestResult = {
+  ok: boolean;
+  step?: ProxyStep;
+  error?: string;
+  ms: number;
 };
 
 // RegistrationState mirrors the daemon's registration KV doc. A daemon needs an
 // identity before it can ask the API anything, and obtaining one is the single
-// startup step with no fallback — so a first run without a working connection
-// reports itself here rather than looking like an install that does nothing.
+// startup step with no fallback — so a first run without a working connection,
+// or a start whose keychain is still locked, reports itself here rather than
+// looking like an install that does nothing.
 export type RegistrationState = {
   registered: boolean;
+  // Set, with registered false, when the recorder has an identity but can't
+  // read it, as from a keychain that isn't unlocked yet.
+  locked?: boolean;
   // The last failure, so the UI can say why instead of sending the user to the
   // logs. Absent once registered.
   error?: string;
@@ -264,6 +334,37 @@ export type StreamersSnapshot = {
   // Encode queue live state (rides the local-only encode.> KV prefix; never
   // bridged to the Dashboard).
   encode: EncodeState;
+  // How Recorder's proxy leaves the desktop app's own windows; the app adds it.
+  proxyWindows?: ProxyWindows;
+  // Every Tag, from the local-only tags.state key. null until the daemon
+  // publishes it, which a daemon without Tags never does.
+  tags: Tag[] | null;
+};
+
+// ProxyWindows is whether the desktop app's sign-in and page windows can open
+// under Recorder's proxy.
+export type ProxyWindows = {
+  // They can use the proxy here, once Recorder starts with it on.
+  supported: boolean;
+  // Why they can't open now, or null when they can.
+  refused: string | null;
+};
+
+// MARK: Tags
+
+// Tag mirrors vlconfig.Tag: a name of the user's own that groups Streamers.
+// color is empty for gray. Streamers are canonical (lowercase) keys, whether
+// or not the Streamer is tracked.
+export type Tag = {
+  name: string;
+  color?: string;
+  streamers: { platform: string; username: string }[];
+};
+
+// TagsState mirrors vlapi.TagsState, the value at tags.state: every Tag,
+// sorted by name.
+export type TagsState = {
+  tags: Tag[];
 };
 
 // EncodeState is the snapshot's encode section: the queue's revision marker
@@ -556,6 +657,15 @@ export type StartAtLogin = {
   enabled: boolean;
 };
 
+// GoogleSignInState is the desktop app's shared Google sign-in for its
+// platform sign-in windows: whether sharing is on, and whether a signed-in
+// Google account is kept for them. `supported` is false outside the desktop app.
+export type GoogleSignInState = {
+  supported: boolean;
+  shared: boolean;
+  held: boolean;
+};
+
 export type DaemonInfo = {
   version: string;
   // Commit the daemon was built from; empty in a build that was not stamped.
@@ -588,6 +698,8 @@ export type StreamerRef = {
 
 export type AddStreamerParams = StreamerRef & {
   monitor: boolean; // true → add (continuous); false → record_once (one-shot)
+  // Tags the Streamer is given as it is added; missing ones are created.
+  tags?: string[];
 };
 
 // AddStreamerResult mirrors vlapi.AddResponse: the canonical platform/username

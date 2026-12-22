@@ -70,21 +70,33 @@ func scrub(ev *sentry.Event) {
 	for k, v := range ev.Tags {
 		ev.Tags[k] = scrubString(v)
 	}
-	for _, b := range ev.Breadcrumbs {
-		b.Message = scrubString(b.Message)
-		b.Data = scrubMap(b.Data)
+	// The SDK hands every event the scope's own breadcrumb pointers, so events
+	// sent at the same time share them: each event gets scrubbed copies.
+	crumbs := make([]*sentry.Breadcrumb, len(ev.Breadcrumbs))
+	for i, b := range ev.Breadcrumbs {
+		c := *b
+		c.Message = scrubString(b.Message)
+		c.Data = scrubMap(b.Data)
+		crumbs[i] = &c
 	}
+	ev.Breadcrumbs = crumbs
 }
 
+// scrubMap returns a scrubbed copy of m. It never writes to m, which another
+// goroutine may be reading.
 func scrubMap(m map[string]any) map[string]any {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]any, len(m))
 	for k, v := range m {
 		if sensitiveKey(k) {
-			m[k] = removed
+			out[k] = removed
 			continue
 		}
-		m[k] = scrubValue(v)
+		out[k] = scrubValue(v)
 	}
-	return m
+	return out
 }
 
 func scrubValue(v any) any {

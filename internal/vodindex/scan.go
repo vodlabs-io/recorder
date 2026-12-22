@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/vodlabs-io/recorder/internal/diskspace"
 	"github.com/vodlabs-io/recorder/internal/recording"
+	"github.com/vodlabs-io/recorder/internal/retention"
 	"github.com/vodlabs-io/recorder/internal/vodmeta"
 )
 
@@ -394,23 +396,41 @@ func sessionTime(s VOD) time.Time {
 }
 
 // dirContents classifies one folder's entries for the session heuristic.
+//
+// A folder's name alone never settles what it is: a streamer can be called
+// "previews", "pt1_best" or ".luna.", and the output template decides where
+// that name stands. The fields say what a name may be, and scanDir looks inside
+// the folder where it matters.
 type dirContents struct {
-	hasManifest bool
-	hasMetadata bool
-	hasPreviews bool // a previews/ folder, which holds the thumbnails
-	hasParts    bool // raw Parts (pt*), the sign of a Recording
-	legacy      bool // a flat preview sidecar
-	vodFiles    []os.DirEntry
-	thumbs      map[string]bool // flat thumbnails, by video name sans extension
-	subdirs     []string
+	hasManifest  bool
+	hasMetadata  bool
+	hasPreviews  bool // a previews/ folder, which holds the thumbnails
+	hasPartFiles bool // raw Part files, the sign of a Recording
+	legacy       bool // a flat preview sidecar
+	vodFiles     []os.DirEntry
+	thumbs       map[string]bool // flat thumbnails, by video name sans extension
+	subdirs      []string
+	partDirs     []string // named as an HLS Part's folder is; see isPartDir
+	dotDirs      []string // named as a hidden folder is; see isStreamerDir
 }
 
-// partFileRe matches a raw Part file: ptN_… with a media extension.
-var partFileRe = regexp.MustCompile(`^pt\d+.*\.(ts|flv|webm|mp4|m4s|mkv)$`)
+// A Part is named ptN_<quality>: a media file, or for HLS a folder.
+var (
+	partFileRe = regexp.MustCompile(`^pt\d+_.*\.(ts|flv|webm|mp4|m4s|mkv)$`)
+	partDirRe  = regexp.MustCompile(`^pt\d+_`)
+)
+
+// partContentRe matches what the HLS writer puts in a Part's folder: the
+// playlist, the numbered segments and the fMP4 initialisation segments.
+var partContentRe = regexp.MustCompile(`^(index\.m3u8|\d{6,}\.\w+|init_\d+\.\w+)$`)
 
 // previewsDir holds a session's thumbnails and previews, one folder per
 // video: previews/vod1/thumbnail.jpg.
 const previewsDir = "previews"
+
+// maxOwnerReads bounds how many folders isStreamerDir reads in one dot folder
+// before calling it hidden.
+const maxOwnerReads = 32
 
 // legacySidecar matches the flat preview sidecars of recorders up to
 // 0.0.20 other than thumbnails, which are vodN.jpg.
@@ -418,8 +438,7 @@ var legacySidecar = regexp.MustCompile(`^(contact-sheet\.json|.+\.(thumbs\.vtt|s
 
 // readDirContents reads dir and sorts its entries into the parts the session
 // heuristic cares about: a manifest, produced vod*.mp4 files, their thumbnails,
-// and descendable subfolders (pt* raw part dirs and hidden dirs are never
-// sessions).
+// raw Parts, and subfolders by what their names may mean.
 func readDirContents(dir string) (dirContents, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -430,11 +449,15 @@ func readDirContents(dir string) (dirContents, error) {
 		name := e.Name()
 		switch {
 		case e.IsDir():
-			if name == previewsDir {
-				c.hasPreviews = true
-			} else if strings.HasPrefix(name, "pt") {
-				c.hasParts = true
-			} else if !strings.HasPrefix(name, ".") {
+			switch {
+			case name == retention.TrashDirName:
+				// Deleted VODs on their way out.
+			case strings.HasPrefix(name, "."):
+				c.dotDirs = append(c.dotDirs, name)
+			case partDirRe.MatchString(name):
+				c.partDirs = append(c.partDirs, name)
+			default:
+				c.hasPreviews = c.hasPreviews || name == previewsDir
 				c.subdirs = append(c.subdirs, name)
 			}
 		case name == recording.ManifestName:
@@ -448,8 +471,8 @@ func readDirContents(dir string) (dirContents, error) {
 			c.vodFiles = append(c.vodFiles, e)
 		case legacySidecar.MatchString(name):
 			c.legacy = true
-		case strings.HasPrefix(name, "pt") && partFileRe.MatchString(name):
-			c.hasParts = true
+		case partFileRe.MatchString(name):
+			c.hasPartFiles = true
 		case strings.HasSuffix(name, ".jpg"):
 			c.thumbs[strings.TrimSuffix(name, ".jpg")] = true
 		}
@@ -457,9 +480,69 @@ func readDirContents(dir string) (dirContents, error) {
 	return c, nil
 }
 
+// isPartDir reports whether dir, named ptN_…, is an HLS Part rather than the
+// folder of a streamer or a session with such a name: it holds what the HLS
+// writer records.
+func isPartDir(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() && partContentRe.MatchString(e.Name()) {
+			return true
+		}
+	}
+	return false
+}
+
+// isStreamerDir reports whether the dot folder dir is a streamer's rather than
+// a hidden one: the first session found in it names a streamer whose username
+// the folder's name starts with. Hidden folders can hold sessions too (a trash,
+// a snapshot of the archive), but not of a streamer they are named after.
+//
+// The comparison allows for file systems that keep the case a folder was first
+// created with, and for Windows dropping the dot a name ends with.
+func isStreamerDir(dir string) bool {
+	reads := maxOwnerReads
+	name := strings.ToLower(strings.TrimRight(sessionOwner(dir, &reads), ". "))
+	return strings.HasPrefix(name, ".") &&
+		strings.HasPrefix(strings.ToLower(filepath.Base(dir)), name)
+}
+
+// sessionOwner returns the username the first session at or under dir was
+// recorded for, as its manifest or metadata sidecar has it, or "" when reads
+// runs out before one is found.
+func sessionOwner(dir string, reads *int) string {
+	if *reads <= 0 {
+		return ""
+	}
+	*reads--
+	c, err := readDirContents(dir)
+	if err != nil {
+		return ""
+	}
+	if c.hasManifest {
+		if m, err := recording.ReadManifest(dir); err == nil && m.Username != "" {
+			return m.Username
+		}
+	}
+	if c.hasMetadata {
+		if doc, err := vodmeta.Read(dir); err == nil && doc.Username != "" {
+			return doc.Username
+		}
+	}
+	for _, sub := range c.subdirs {
+		if owner := sessionOwner(filepath.Join(dir, sub), reads); owner != "" {
+			return owner
+		}
+	}
+	return ""
+}
+
 // scanDir recursively looks for session folders under dir. A folder containing
 // a manifest or any vod*.mp4 is a session folder; its subtree is not descended
-// further (raw pt* part dirs live inside it).
+// further (raw Parts live inside it).
 func scanDir(root, dir string, depth int, o overlay, seenDir map[string]bool, reuse map[string]VOD, out *[]VOD, raw *[]Unprocessed) {
 	if depth > maxScanDepth || o.suppressed[dir] || seenDir[dir] {
 		return
@@ -484,14 +567,29 @@ func scanDir(root, dir string, depth int, o overlay, seenDir map[string]bool, re
 		*out = append(*out, buildSession(root, dir, c))
 		return
 	}
-	if c.hasParts && depth > 0 {
+	subdirs := c.subdirs
+	var parts []string
+	for _, name := range c.partDirs {
+		if isPartDir(filepath.Join(dir, name)) {
+			parts = append(parts, name)
+		} else {
+			subdirs = append(subdirs, name)
+		}
+	}
+	for _, name := range c.dotDirs {
+		if isStreamerDir(filepath.Join(dir, name)) {
+			subdirs = append(subdirs, name)
+		}
+	}
+	if (c.hasPartFiles || len(parts) > 0) && depth > 0 {
 		// Work the queue knows about is listed as processing by Scan.
 		if _, busy := o.work[dir]; !busy {
-			*raw = append(*raw, Unprocessed{Dir: dir, Root: root, Bytes: treeBytes(dir)})
+			*raw = append(*raw, Unprocessed{Dir: dir, Root: root, Bytes: recordingBytes(dir, parts)})
 		}
-		return
 	}
-	for _, sub := range c.subdirs {
+	// Also below a raw Recording: whatever made this folder look like one must
+	// not hide the VODs under it.
+	for _, sub := range subdirs {
 		scanDir(root, filepath.Join(dir, sub), depth+1, o, seenDir, reuse, out, raw)
 	}
 }
@@ -652,10 +750,14 @@ func clearMissing(s *VOD) {
 	}
 }
 
-// treeBytes totals the files under dir.
-func treeBytes(dir string) int64 {
+// recordingBytes totals a raw Recording: the files in dir and in the Parts
+// named by parts, but not in other folders, which are scanned on their own.
+func recordingBytes(dir string, parts []string) int64 {
 	var n int64
-	_ = filepath.WalkDir(dir, func(_ string, e os.DirEntry, err error) error {
+	_ = filepath.WalkDir(dir, func(p string, e os.DirEntry, err error) error {
+		if err == nil && e.IsDir() && filepath.Dir(p) == dir && !slices.Contains(parts, e.Name()) {
+			return filepath.SkipDir
+		}
 		if err == nil && e.Type().IsRegular() {
 			if info, err := e.Info(); err == nil {
 				n += info.Size()

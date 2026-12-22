@@ -3,6 +3,7 @@ import { DaemonSession } from "@shared/daemon/session"
 import {
   Subjects,
   BUG_REPORT_TIMEOUT_MS,
+  PROXY_TEST_TIMEOUT_MS,
   STORAGE_RECHECK_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
   RETENTION_TIMEOUT_MS,
@@ -29,6 +30,7 @@ import type {
   PlatformInfo,
   QuitPrompt,
   StartAtLogin,
+  GoogleSignInState,
   StorageRecheck,
   StreamersSnapshot,
   UpdateState,
@@ -36,10 +38,15 @@ import type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxySettings,
+  ProxyState,
+  ProxyTestResult,
 } from "@shared/types"
+import { proxySaveResult } from "@shared/daemon/proxy"
 import type { DaemonClient } from "./client"
 import { retentionMethods, type RetentionMethods } from "./retention-methods"
 import { sharingMethods, type SharingMethods } from "./sharing-methods"
+import { tagsMethods, type TagsMethods } from "./tags-methods"
 import { mediaUrls, type MediaUrls } from "./media-urls"
 
 // A few requests make the daemon wait on a remote answer before it can reply,
@@ -114,7 +121,7 @@ const APP_UPDATE_UNAVAILABLE: UpdateState["app"] = {
 
 // The cleanup, sign-in and Sharing calls are mixed in by the constructor.
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export interface WebDaemonClient extends RetentionMethods, SharingMethods {}
+export interface WebDaemonClient extends RetentionMethods, SharingMethods, TagsMethods {}
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class WebDaemonClient implements DaemonClient {
@@ -134,6 +141,8 @@ export class WebDaemonClient implements DaemonClient {
     // Recordings live on the daemon's machine; the daemon serves them.
     browserMedia: true,
     inPagePlayer: true,
+    // The proxy is set in the desktop app, whose own connections it covers.
+    proxySettings: false,
   }
 
   private readonly session: DaemonSession
@@ -154,6 +163,7 @@ export class WebDaemonClient implements DaemonClient {
       sharingMethods((subject, payload) =>
         this.session.request(subject, payload ?? {}, SHARING_TIMEOUT_MS),
       ),
+      tagsMethods((subject, payload) => this.session.request(subject, payload ?? {})),
     )
     this.urls = webUrls(opts.base)
     this.session = new DaemonSession({
@@ -248,6 +258,14 @@ export class WebDaemonClient implements DaemonClient {
   sendBugReport = (req: BugReportRequest) =>
     this.session.request<BugReportResult>(Subjects.reportsBug, req, BUG_REPORT_TIMEOUT_MS)
 
+  getProxy = () => this.session.request<ProxyState>(Subjects.proxyGet)
+  setProxy = (s: ProxySettings) =>
+    proxySaveResult(() => this.session.request<ProxyState>(Subjects.proxySet, s))
+  testProxy = (s: ProxySettings | null) =>
+    this.session.request<ProxyTestResult>(Subjects.proxyTest, { settings: s }, PROXY_TEST_TIMEOUT_MS)
+  forgetProxyLogin = () =>
+    proxySaveResult(() => this.session.request<ProxyState>(Subjects.proxyForget))
+
   // Platform logins. The browser can't open a native webview to read another
   // site's cookies (webviewLogin capability is false), so platformLogin is
   // unavailable here — the Accounts UI shows the paste path instead.
@@ -269,6 +287,15 @@ export class WebDaemonClient implements DaemonClient {
   signOutPlatform = async (platform: string) => {
     await this.session.request(Subjects.platformLoginRemove, { platform })
   }
+
+  // Sign-in windows, and so the Google sign-in they share, are the desktop
+  // app's alone.
+  getGoogleSignIn = () =>
+    Promise.resolve<GoogleSignInState>({ supported: false, shared: false, held: false })
+  setGoogleSignInShared = () =>
+    Promise.resolve<GoogleSignInState>({ supported: false, shared: false, held: false })
+  forgetGoogleSignIn = () =>
+    Promise.resolve<GoogleSignInState>({ supported: false, shared: false, held: false })
 
   listVodsPage = (offset: number, limit: number, rescan = false) =>
     this.session.request<VODListPage>(Subjects.vodsList, { offset, limit, rescan })
@@ -361,10 +388,10 @@ export class WebDaemonClient implements DaemonClient {
     return this.connection
   }
 
-  addStreamer = ({ monitor, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
+  addStreamer = ({ monitor, tags, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
     this.session.request<AddStreamerResult>(
       monitor ? Subjects.streamerAdd : Subjects.streamerRecordOnce,
-      refPayload(ref),
+      { ...refPayload(ref), ...(tags?.length ? { tags } : {}) },
       CLOUD_ROUNDTRIP_TIMEOUT_MS,
     )
   removeStreamer = (ref: Parameters<DaemonClient["removeStreamer"]>[0]) =>

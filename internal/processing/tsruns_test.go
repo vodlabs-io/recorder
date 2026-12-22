@@ -6,37 +6,34 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/vodlabs-io/recorder/internal/ffmpeg"
 )
 
-// tsSegments encodes six seconds of test video as 2s MPEG-TS segments, each
-// recording starting its clock afresh as a restarted encoder would.
+// tsSegments encodes six seconds of test video as three 2s MPEG-TS segments,
+// each opening on a key frame, with a clock that runs on from one to the next.
 func tsSegments(t *testing.T, ffPath string) [][]byte {
 	t.Helper()
 	dir := t.TempDir()
-	args := []string{"-hide_banner", "-v", "error",
-		"-f", "lavfi", "-i", "testsrc=size=320x240:rate=10", "-t", "6",
-		"-c:v", "libx264", "-g", "20", "-pix_fmt", "yuv420p",
-		"-f", "hls", "-hls_time", "2", "-hls_list_size", "0",
-		"-hls_segment_filename", filepath.Join(dir, "s%03d.ts"),
-		"-y", filepath.Join(dir, "index.m3u8")}
-	if b, err := exec.CommandContext(t.Context(), ffPath, args...).CombinedOutput(); err != nil {
-		t.Skipf("bundled ffmpeg cannot synthesise test media: %v: %s", err, b)
-	}
-	names, _ := filepath.Glob(filepath.Join(dir, "s*.ts"))
 	var segs [][]byte
-	for _, n := range names {
-		b, err := os.ReadFile(n)
+	for i := range 3 {
+		name := filepath.Join(dir, fmt.Sprintf("s%03d.ts", i))
+		args := []string{"-hide_banner", "-v", "error",
+			"-f", "lavfi", "-i", "testsrc=size=320x240:rate=10", "-t", "2",
+			"-c:v", "libx264", "-g", "20", "-bf", "0", "-pix_fmt", "yuv420p",
+			"-output_ts_offset", strconv.Itoa(2 * i),
+			"-f", "mpegts", "-y", name}
+		if b, err := exec.CommandContext(t.Context(), ffPath, args...).CombinedOutput(); err != nil {
+			t.Skipf("bundled ffmpeg cannot synthesise test media: %v: %s", err, b)
+		}
+		b, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		segs = append(segs, b)
-	}
-	if len(segs) < 3 {
-		t.Fatalf("want at least 3 segments, got %d", len(segs))
 	}
 	return segs
 }
@@ -44,6 +41,12 @@ func tsSegments(t *testing.T, ffPath string) [][]byte {
 // writeTSPart lays the segments out as one hls writer part, in order, with no
 // discontinuity tag: the origin restarted its encoder without saying so.
 func writeTSPart(t *testing.T, partDir string, runs ...[][]byte) {
+	t.Helper()
+	writeTSPartTagged(t, partDir, "2.000", runs...)
+}
+
+// writeTSPartTagged is writeTSPart with every segment's EXTINF set to extinf.
+func writeTSPartTagged(t *testing.T, partDir, extinf string, runs ...[][]byte) {
 	t.Helper()
 	files := map[string][]byte{}
 	var lines []string
@@ -53,7 +56,7 @@ func writeTSPart(t *testing.T, partDir string, runs ...[][]byte) {
 			name := fmt.Sprintf("%06d.ts", seq)
 			seq++
 			files[name] = s
-			lines = append(lines, "#EXTINF:2.000,", name)
+			lines = append(lines, "#EXTINF:"+extinf+",", name)
 		}
 	}
 	writePart(t, partDir, files, lines...)
@@ -117,6 +120,9 @@ func TestConcatGroupKeepsTheLengthAcrossAClockRestart(t *testing.T) {
 	if err := j.concatGroup(context.Background(), discardLogger(), j.groupInputPaths(), out); err != nil {
 		t.Fatalf("concatGroup: %v", err)
 	}
+	if j.unreadSec != 0 || j.lastRun.stopped {
+		t.Errorf("unread %gs, stopped %v; want every listed segment read", j.unreadSec, j.lastRun.stopped)
+	}
 	probe, err := ffmpeg.Probe(context.Background(), discardLogger(), out)
 	if err != nil {
 		t.Fatal(err)
@@ -127,6 +133,62 @@ func TestConcatGroupKeepsTheLengthAcrossAClockRestart(t *testing.T) {
 	left, _ := filepath.Glob(filepath.Join(partDir, "*.run*"))
 	if len(left) != 0 {
 		t.Errorf("intermediates left behind: %v", left)
+	}
+}
+
+// TestConcatGroupLaysPartsEndToEndByTheirTimestamps pins the Bigo case: a part
+// whose EXTINF tags fall short of its timestamps had the next part laid over its
+// tail, and the muxer squeezed the overlap into a burst lasting milliseconds.
+func TestConcatGroupLaysPartsEndToEndByTheirTimestamps(t *testing.T) {
+	ffPath, err := ffmpeg.Path()
+	if err != nil {
+		t.Skipf("no bundled ffmpeg: %v", err)
+	}
+	ffprobe, err := ffmpeg.ProbePath()
+	if err != nil {
+		t.Skipf("no bundled ffprobe: %v", err)
+	}
+	segs := tsSegments(t, ffPath)
+	base := t.TempDir()
+	// 6s of media per part, tagged as 3s.
+	writeTSPartTagged(t, filepath.Join(base, "pt1_720p"), "1.000", segs)
+	writeTSPartTagged(t, filepath.Join(base, "pt2_720p"), "1.000", segs)
+
+	j := &job{groupInputs: []string{"pt1_720p", "pt2_720p"}, groupOutput: "vod.mp4"}
+	j.vod.WriterName = "hlswriter"
+	j.vod.BaseOutDir = base
+	j.vod.Variant = "best"
+	out := filepath.Join(base, "vod.mp4")
+	if err := j.concatGroup(context.Background(), discardLogger(), j.groupInputPaths(), out); err != nil {
+		t.Fatalf("concatGroup: %v", err)
+	}
+	if j.unreadSec != 0 || j.lastRun.stopped {
+		t.Errorf("unread %gs, stopped %v; want every listed segment read", j.unreadSec, j.lastRun.stopped)
+	}
+	probe, err := ffmpeg.Probe(context.Background(), discardLogger(), out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probe.Duration < 11.5 || probe.Duration > 13 {
+		t.Errorf("output %.1fs, want ~12s", probe.Duration)
+	}
+
+	// At 10 fps every frame is 100ms after the one before it.
+	b, err := exec.CommandContext(t.Context(), ffprobe, "-v", "error", "-select_streams", "v",
+		"-show_entries", "packet=dts_time", "-of", "csv=p=0", out).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prev float64
+	for i, f := range strings.Fields(string(b)) {
+		var dts float64
+		if _, err := fmt.Sscanf(f, "%g", &dts); err != nil {
+			t.Fatalf("packet %d: dts %q", i, f)
+		}
+		if i > 0 && dts-prev < 0.05 {
+			t.Fatalf("frame %d at %.3fs follows the one before by %.0fms", i, dts, (dts-prev)*1000)
+		}
+		prev = dts
 	}
 }
 

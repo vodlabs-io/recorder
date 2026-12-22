@@ -90,6 +90,7 @@ function snapshot(over: {
       registration: null,
       retention: null,
       cloudLinkStatus: null,
+      proxy: null,
       ...over.daemon,
     },
   };
@@ -311,6 +312,16 @@ describe("attention", () => {
     expect(clock).not.toContain("⚠ Can't reach the VodLabs service");
     expect(clock).not.toContain("⚠ New streamers aren't being checked yet");
     expect(routeOf("clock is wrong", { snapshot: snapshot({ daemon: { service: skewed } }) })).toBe("#/dashboard");
+  });
+
+  test("tells an identity that can't be read from one never registered", () => {
+    const registration = { registered: false, updated_at: "" };
+    expect(labels({ snapshot: snapshot({ daemon: { registration } }) })).toContain(
+      "⚠ Can't register with the VodLabs service",
+    );
+    const locked = labels({ snapshot: snapshot({ daemon: { registration: { ...registration, locked: true } } }) });
+    expect(locked).toContain("⚠ Can't read this recorder's identity");
+    expect(locked).not.toContain("⚠ Can't register with the VodLabs service");
   });
 
   test("offers an update, and the install once it is ready", () => {

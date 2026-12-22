@@ -1,0 +1,109 @@
+diff --git a/package/src/native/win/nativeWrapper.cpp b/package/src/native/win/nativeWrapper.cpp
+index 17c943f4..8c85852d 100644
+--- a/package/src/native/win/nativeWrapper.cpp
++++ b/package/src/native/win/nativeWrapper.cpp
+@@ -427,6 +427,31 @@ using namespace Microsoft::WRL;
+ 
+ // Ensure the exported functions have appropriate visibility
+ #define ELECTROBUN_EXPORT __declspec(dllexport)
++
++// Optional webview event handler that takes ownership of the event strings.
++static std::atomic<WebviewEventHandler> g_ownedWebviewEventHandler{nullptr};
++
++extern "C" ELECTROBUN_EXPORT void setOwnedWebviewEventHandler(WebviewEventHandler handler) {
++    g_ownedWebviewEventHandler.store(handler);
++}
++
++// Frees a string this library allocated and handed over: an owned webview
++// event's name and detail, or a string an export returned. The library links
++// its own CRT (/MT), so a caller's free() would use the wrong heap.
++extern "C" ELECTROBUN_EXPORT void freeNativeString(char* str) {
++    free(str);
++}
++
++// Sends a webview event as heap copies of name and detail. A registered owned
++// handler receives them and must release both with freeNativeString; without
++// one they go to the view's handler and are never freed.
++static void sendWebviewEvent(WebviewEventHandler viewHandler, uint32_t webviewId,
++                             const char* name, const char* detail) {
++    if (!viewHandler) return;
++    WebviewEventHandler owned = g_ownedWebviewEventHandler.load();
++    (owned ? owned : viewHandler)(webviewId, _strdup(name), _strdup(detail ? detail : ""));
++}
++
+ #define WM_EXECUTE_SYNC_BLOCK (WM_USER + 1)
+ #define WM_EXECUTE_ASYNC_BLOCK (WM_USER + 2)
+ #define WM_DEVTOOLS_CREATE (WM_USER + 3)
+@@ -1407,8 +1432,7 @@ public:
+                 std::string eventData = "{\"url\":\"" + escapedUrl +
+                                        "\",\"isCmdClick\":true,\"modifierFlags\":0}";
+                 printf("[CEF OnBeforeBrowse] Firing new-window-open: %s\n", eventData.c_str());
+-                // Use strdup to create persistent copies for the FFI callback
+-                webview_event_handler_(webview_id_, _strdup("new-window-open"), _strdup(eventData.c_str()));
++                sendWebviewEvent(webview_event_handler_, webview_id_, "new-window-open", eventData.c_str());
+                 return true;  // Cancel navigation
+             } else {
+                 printf("[CEF OnBeforeBrowse] Debounced - too soon after last ctrl+click\n");
+@@ -1435,7 +1459,7 @@ public:
+             }
+             std::string eventData = "{\"url\":\"" + escapedUrl + "\",\"allowed\":" +
+                                    (shouldAllow ? "true" : "false") + "}";
+-            webview_event_handler_(webview_id_, _strdup("will-navigate"), _strdup(eventData.c_str()));
++            sendWebviewEvent(webview_event_handler_, webview_id_, "will-navigate", eventData.c_str());
+         }
+ 
+         return !shouldAllow;  // Return true to cancel navigation
+@@ -2902,7 +2926,7 @@ void ElectrobunLoadHandler::OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr
+     // This ensures preload scripts are in the HTML before parsing, guaranteeing execution order
+     if (frame->IsMain() && webview_event_handler_) {
+         std::string url = frame->GetURL().ToString();
+-        webview_event_handler_(webview_id_, _strdup("did-commit-navigation"), _strdup(url.c_str()));
++        sendWebviewEvent(webview_event_handler_, webview_id_, "did-commit-navigation", url.c_str());
+     }
+ }
+ 
+@@ -2910,7 +2934,7 @@ void ElectrobunLoadHandler::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<C
+     // Fire did-navigate event
+     if (frame->IsMain() && webview_event_handler_) {
+         std::string url = frame->GetURL().ToString();
+-        webview_event_handler_(webview_id_, _strdup("did-navigate"), _strdup(url.c_str()));
++        sendWebviewEvent(webview_event_handler_, webview_id_, "did-navigate", url.c_str());
+     }
+ 
+     // Call load end callback for deferred operations (like transparency)
+@@ -7905,7 +7929,7 @@ static std::shared_ptr<WebView2View> createWebView2View(uint32_t webviewId,
+                                                 std::string eventData = "{\"url\":\"" + escapedUrl +
+                                                                        "\",\"isCmdClick\":true,\"modifierFlags\":0}";
+                                                 printf("[WebView2 NavigationStarting] Firing new-window-open: %s\n", eventData.c_str());
+-                                                capturedHandler(capturedWebviewId, _strdup("new-window-open"), _strdup(eventData.c_str()));
++                                                sendWebviewEvent(capturedHandler, capturedWebviewId, "new-window-open", eventData.c_str());
+ 
+                                                 args->put_Cancel(TRUE);
+                                                 return S_OK;
+@@ -7937,7 +7961,7 @@ static std::shared_ptr<WebView2View> createWebView2View(uint32_t webviewId,
+                                             }
+                                             std::string eventData = "{\"url\":\"" + escapedUrl + "\",\"allowed\":" +
+                                                                    (shouldAllow ? "true" : "false") + "}";
+-                                            capturedHandler(capturedWebviewId, _strdup("will-navigate"), _strdup(eventData.c_str()));
++                                            sendWebviewEvent(capturedHandler, capturedWebviewId, "will-navigate", eventData.c_str());
+                                         }
+ 
+                                         // Cancel navigation if not allowed
+@@ -7979,7 +8003,7 @@ static std::shared_ptr<WebView2View> createWebView2View(uint32_t webviewId,
+                                                 }
+                                             }
+                                             std::string eventData = "{\"url\":\"" + escapedUrl + "\"}";
+-                                            capturedHandler(capturedWebviewId, _strdup("did-commit-navigation"), _strdup(eventData.c_str()));
++                                            sendWebviewEvent(capturedHandler, capturedWebviewId, "did-commit-navigation", eventData.c_str());
+                                         }
+ 
+                                         return S_OK;
+@@ -8024,7 +8048,7 @@ static std::shared_ptr<WebView2View> createWebView2View(uint32_t webviewId,
+                                                 }
+                                             }
+                                             std::string eventData = "{\"url\":\"" + escapedUrl + "\"}";
+-                                            capturedHandler(capturedWebviewId, _strdup("did-navigate"), _strdup(eventData.c_str()));
++                                            sendWebviewEvent(capturedHandler, capturedWebviewId, "did-navigate", eventData.c_str());
+                                         }
+ 
+                                         return S_OK;

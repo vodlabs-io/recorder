@@ -11,6 +11,23 @@ type AppConfig struct {
 	Web        WebConfig          `koanf:"web"`
 	// ErrorReports is the user's answer to sending error reports.
 	ErrorReports ErrorReportsConfig `koanf:"error_reports"`
+	// Proxy is the recorder's own proxy.
+	Proxy ProxyConfig `koanf:"proxy"`
+}
+
+// ProxyConfig is the [proxy] section: a SOCKS5 server that carries every
+// connection the recorder makes to anything but this machine. Its username
+// and password are kept in the OS credential store, not here.
+type ProxyConfig struct {
+	Enabled bool   `koanf:"enabled"`
+	Host    string `koanf:"host"`
+	Port    int    `koanf:"port"`
+	// Auth is whether the credential store holds a username and password for
+	// it.
+	Auth bool `koanf:"auth"`
+	// RelayPort is the loopback port the desktop app's own connections reach
+	// the proxy through.
+	RelayPort int `koanf:"relay_port"`
 }
 
 // ErrorReportsConfig is the [error_reports] section. Enabled is nil until the
@@ -119,9 +136,9 @@ type SessionConfig struct {
 	Variant     string       `koanf:"variant"`
 	// OutputTemplate is the directory layout, relative to DownloadDir, into which
 	// a session's files are written. It supports placeholders like {platform},
-	// {username} and {datetime} (see renderOutputDir). Empty falls back to
-	// DefaultOutputTemplate. Can be overridden per streamer with an
-	// output_template rule.
+	// {username} and {datetime} (see renderOutputDir). Empty, or a full path
+	// (see ValidateOutputTemplate), falls back to DefaultOutputTemplate. Can be
+	// overridden per streamer with an output_template rule.
 	OutputTemplate string `koanf:"output_template"`
 	// SplitSize sets the maximum raw bytes per VOD file (e.g. "2GB"). When a
 	// Part reaches this limit, a new Part is started and processing produces

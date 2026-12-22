@@ -577,8 +577,8 @@ func thumbCacheKey(s vodindex.VOD) string {
 }
 
 // vodTrashDirName is the per-root folder a session is moved into before it is
-// erased. It is dot-prefixed so the scanner never descends into it or mistakes
-// its contents for sessions (see vodindex.readDirContents).
+// erased. The scanner skips it by name, so its contents are never listed (see
+// vodindex.readDirContents).
 const vodTrashDirName = retention.TrashDirName
 
 // CancelMoves retires queued moves so they stop retrying, for one streamer or
