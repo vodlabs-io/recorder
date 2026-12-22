@@ -205,6 +205,8 @@ func TestComplaint(t *testing.T) {
 			"[mov,mp4,m4a,3gp,3g2,mj2] Invalid NAL unit size (1835 > 1020)."},
 		{"[in#0/concat @ 0x55d0e1f2a3b4] Error during demuxing: Invalid data found when processing input",
 			"[in#0/concat] Error during demuxing: Invalid data found when processing input"},
+		{"[in#0/concat @ 0000023a37b26680] Error during demuxing: Invalid data found when processing input",
+			"[in#0/concat] Error during demuxing: Invalid data found when processing input"},
 		{"[concat @ 0x55d0e1f2a3b4] Impossible to open '/media/someone/Recordings/a/pt3_high/index.m3u8'",
 			"[concat] Impossible to open 'index.m3u8'"},
 		{`C:\Users\Some One\Videos\a\pt1_high\000012.m4s: Invalid data found when processing input`,
@@ -313,6 +315,9 @@ func TestConcatGroupJoinsPastADamagedFragment(t *testing.T) {
 	if err := j.concatGroup(context.Background(), discardLogger(), j.groupInputPaths(), out); err != nil {
 		t.Fatalf("concatGroup: %v", err)
 	}
+	if j.unreadSec != 0 || j.lastRun.stopped {
+		t.Errorf("unread %gs, stopped %v; want every listed segment read", j.unreadSec, j.lastRun.stopped)
+	}
 	probe, err := ffmpeg.Probe(context.Background(), discardLogger(), out)
 	if err != nil {
 		t.Fatal(err)
@@ -345,6 +350,9 @@ func TestConcatGroupSkipsAPartWithNoSegments(t *testing.T) {
 	out := filepath.Join(base, "vod.mp4")
 	if err := j.concatGroup(context.Background(), discardLogger(), j.groupInputPaths(), out); err != nil {
 		t.Fatalf("concatGroup: %v", err)
+	}
+	if j.unreadSec != 0 || j.lastRun.stopped {
+		t.Errorf("unread %gs, stopped %v; want every listed segment read", j.unreadSec, j.lastRun.stopped)
 	}
 	probe, err := ffmpeg.Probe(context.Background(), discardLogger(), out)
 	if err != nil {
