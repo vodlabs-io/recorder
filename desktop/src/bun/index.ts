@@ -85,6 +85,7 @@ import { applyWindowIcon } from "./win-window-icon";
 import { disableWindowTabbing } from "./macos-window-tabbing";
 import { acquireSingleInstanceLock } from "./single-instance";
 import {
+  cannotReadLogins,
   closeLoginWindows,
   refreshPlatformLogin,
   runPlatformLogin,
@@ -1035,6 +1036,11 @@ async function refreshAllLogins(): Promise<void> {
       await refreshOneLogin(l.platform);
     }
   } catch (err) {
+    if (cannotReadLogins(err)) {
+      // The user's to fix, and asked again on the next sweep.
+      console.warn("platform login refresh skipped:", err.message);
+      return;
+    }
     console.error("platform login refresh sweep failed:", err);
   }
 }

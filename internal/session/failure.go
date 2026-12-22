@@ -33,7 +33,7 @@ func failureCause(err error, status streamer.LiveStatus) string {
 		return "no-variant"
 	}
 	switch status {
-	case streamer.StatusRestricted, streamer.StatusInvalid,
+	case streamer.StatusRestricted, streamer.StatusAuthRequired, streamer.StatusInvalid,
 		streamer.StatusUnavailable, streamer.StatusDefunct:
 		return "status-" + string(status)
 	}

@@ -5,12 +5,18 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/recording"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
 )
+
+// hostOS is the system whose folder naming rules session folders follow; tests
+// set it to check another system's.
+var hostOS = runtime.GOOS
 
 // datetimeLayout is the {datetime} placeholder's layout. The VOD Archive reads
 // a session folder named this way back as the session's start.
@@ -72,6 +78,9 @@ func renderOutputDir(tmpl, platform, username, sessionID string, t time.Time) st
 //   - A folder that already exists, such as two Streamers starting in the
 //     same second under {platform}/{datetime}, is never joined: the session
 //     ID is added to the name.
+//
+// The path returned is the one a listing of the download folder shows (see
+// recording.DirOnDisk), as the VOD Archive finds a session's work by it.
 func sessionDir(downloadDir, tmpl, platform, username, sessionID string, t time.Time) (string, error) {
 	tmpl = outputTemplate(tmpl)
 	rel := filepath.Clean(renderOutputDir(tmpl, platform, username, sessionID, t))
@@ -85,7 +94,7 @@ func sessionDir(downloadDir, tmpl, platform, username, sessionID string, t time.
 			dir += "_" + stamp
 		}
 	}
-	return claimDir(dir, sessionID)
+	return claimDir(recording.DirOnDisk(hostOS, downloadDir, dir), sessionID)
 }
 
 // namesSessionsApart reports whether tmpl gives every session of a Streamer a

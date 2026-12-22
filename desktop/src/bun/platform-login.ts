@@ -9,10 +9,11 @@
 // — the React webview cannot read another site's cookies.
 
 import { Session } from "electrobun/main";
+import { DaemonError } from "../../../shared/daemon/connection";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import { Subjects } from "../../../shared/daemon/subjects";
 import type { PlatformInfo, LoginFlow, StorageCookie } from "../../../shared/types";
-import { COOKIE_PREFIX, withLoginView } from "./browser-context";
+import { COOKIE_PREFIX, SITE_DATA, withLoginView, withPartitionCookies } from "./browser-context";
 import { lendGoogleSignIn, returnGoogleSignIn } from "./google-sign-in";
 import { enableLoginPopups } from "./login-popups";
 import { createPartitionedWindow } from "./partitioned-window";
@@ -296,23 +297,53 @@ async function daemonLogin(
   platform: string,
 ): Promise<StoredLogin | null> {
   try {
-    const logins = await session.request<StoredLogin[] | null>(
-      Subjects.platformLoginList,
-    );
-    return (logins ?? []).find((l) => l.platform === platform) ?? null;
+    return await askDaemonLogin(session, platform);
   } catch {
     return null;
   }
 }
 
-// wipePartition clears the login partition's web data. clearStorageData alone
-// doesn't reliably clear cookies, so this also clears the cookie jar
-// explicitly, then removes any survivors one by one. Returns whether the jar
-// ended up empty.
-function wipePartition(partition: string): boolean {
+async function askDaemonLogin(
+  session: DaemonSession,
+  platform: string,
+): Promise<StoredLogin | null> {
+  const logins = await session.request<StoredLogin[] | null>(
+    Subjects.platformLoginList,
+  );
+  return (logins ?? []).find((l) => l.platform === platform) ?? null;
+}
+
+// cannotReadLogins reports whether the daemon answered that it holds logins it
+// can't read: locked until the user unlocks their keychain, or unreadable until
+// they sign in again. The message says which, and what to do.
+export function cannotReadLogins(err: unknown): err is DaemonError {
+  return (
+    err instanceof DaemonError &&
+    (err.code === "logins_locked" || err.code === "logins_unreadable")
+  );
+}
+
+// wipePartition clears the login partition's web data. The data can only be
+// reached through one of the partition's live webviews (on Windows, clearing
+// without one does nothing and the jar reads empty), so its hidden view is
+// opened for it. Returns whether the jar ended up empty; a view that can't be
+// opened leaves the data in place.
+async function wipePartition(partition: string): Promise<boolean> {
+  try {
+    return await withPartitionCookies(partition, () => clearPartition(partition));
+  } catch (err) {
+    console.error(`platform login: no view to wipe with (${partition})`, err);
+    return false;
+  }
+}
+
+// clearPartition is wipePartition's work, run while a webview of the partition
+// is live. clearStorageData alone doesn't reliably clear cookies, so this also
+// clears the cookie jar explicitly, then removes any survivors one by one.
+function clearPartition(partition: string): boolean {
   const s = Session.fromPartition(partition);
   try {
-    s.clearStorageData("all");
+    s.clearStorageData(SITE_DATA);
   } catch (err) {
     console.error(`platform login: clearStorageData failed (${partition})`, err);
   }
@@ -344,7 +375,8 @@ function wipePartition(partition: string): boolean {
 // runPlatformLogin opens the platform's login page in an isolated webview,
 // watches for a completed sign-in, captures the cookies, and stores them on the
 // daemon. Resolves true once a login was captured, false if the user closed the
-// window first.
+// window first. Rejects without opening the window while the daemon's stored
+// logins are locked: it couldn't store this one either.
 export async function runPlatformLogin(
   session: DaemonSession,
   platform: string,
@@ -363,8 +395,13 @@ export async function runPlatformLogin(
   // session would be captured at once as the account they just signed out of.
   // With an expired login ("Sign in again"), a session left in the window is
   // the one the platform turned away.
-  if (!(await daemonLogin(session, platform))?.healthy) {
-    wipePartition(partition);
+  const stored = await askDaemonLogin(session, platform).catch((err) => {
+    // Unreadable ones don't stop a sign-in: it replaces them.
+    if (cannotReadLogins(err) && err.code === "logins_locked") throw err;
+    return null;
+  });
+  if (!stored?.healthy) {
+    await wipePartition(partition);
   }
   // With sharing on, the window starts signed in to Google.
   await lendGoogleSignIn(platform, login, partition);
@@ -640,5 +677,5 @@ export async function signOutPlatform(
   platform: string,
 ): Promise<void> {
   await session.request(Subjects.platformLoginRemove, { platform });
-  wipePartition(partitionFor(platform));
+  await wipePartition(partitionFor(platform));
 }

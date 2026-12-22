@@ -199,7 +199,9 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		inBytes += pathSize(in)
 		sec := playlistDuration(read)
 		wantSec += sec
-		parts = append(parts, partInfo{name: filepath.Base(in), sec: sec, tracks: partTracks(playlist)})
+		parts = append(parts, partInfo{
+			name: filepath.Base(in), sec: sec, tracks: partTracks(playlist), playlist: playlist,
+		})
 		partRuns, err := initRuns(read)
 		if err != nil {
 			return fmt.Errorf("split part %s at init segments: %w", filepath.Base(in), err)
@@ -232,8 +234,10 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		logger.Info("Init segment changes within the group; remuxing each run",
 			"output", filepath.Base(outPath), "runs", len(runs))
 	}
+	var playlists []string // the ones the join itself reads
 	for _, r := range runs {
 		if !remux || r.init == nil {
+			playlists = append(playlists, r.playlist)
 			listed = append(listed, playlistInput(logger, r.playlist))
 			continue
 		}
@@ -261,6 +265,7 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 	if err := j.runFFmpeg(ctx, j.concatArgs(concatFilePath, outPath, hevc), outPath, logger); err != nil {
 		return err
 	}
+	j.noteUnread(playlists...)
 	if err := j.verifyGroupLength(ctx, logger, inBytes, wantSec, outPath, parts); err != nil {
 		return err
 	}
@@ -299,9 +304,10 @@ func playlistInput(logger *slog.Logger, playlist string) concatInput {
 }
 
 // verifyGroupLength fails a group whose output kept far less than its inputs
-// held. ffmpeg stops at a demux error it cannot get past, writes what it had and
-// exits 0. The short output is removed and the error returns before
-// deleteGroupInputs, so the parts are kept. inBytes is the inputs' size on disk,
+// held, or lost more than lostSlackSec where ffmpeg stopped reading. ffmpeg
+// stops at a demux error it cannot get past, writes what it had and exits 0.
+// The short output is removed and the error returns before deleteGroupInputs,
+// so the parts are kept. inBytes is the inputs' size on disk,
 // wantSec their playlist duration (0 when unknown), and parts describe them for
 // the report.
 func (j *job) verifyGroupLength(
@@ -311,15 +317,24 @@ func (j *job) verifyGroupLength(
 	if fi, err := os.Stat(outPath); err == nil {
 		outBytes = fi.Size()
 	}
+	run := j.lastRun
+	if j.unreadSec > 0 {
+		run = j.stopRun
+	}
+	stopped := run.stopped || j.unreadSec > 0
 	var gotSec float64
-	if wantSec > 0 {
+	if wantSec > 0 || stopped {
 		if probe, err := ffmpeg.Probe(ctx, logger, outPath); err == nil || errors.Is(err, ffmpeg.ErrNoVideo) {
 			gotSec = probe.Duration
 		} else {
 			wantSec = 0 // no ffprobe in this build: judge by bytes alone
 		}
 	}
-	if !groupTooShort(inBytes, outBytes, wantSec, gotSec) {
+	var lostSec float64
+	if stopped {
+		lostSec = stopLostSec(inBytes, outBytes, wantSec, gotSec, j.unreadSec)
+	}
+	if !groupTooShort(inBytes, outBytes, wantSec, gotSec) && lostSec <= lostSlackSec {
 		return nil
 	}
 
@@ -327,15 +342,80 @@ func (j *job) verifyGroupLength(
 		"output", filepath.Base(outPath),
 		"input_bytes", inBytes, "output_bytes", outBytes,
 		"input_sec", wantSec, "output_sec", gotSec,
+		"unread_sec", j.unreadSec,
 		"parts", describeParts(parts),
+		"fragments", describeFragments(parts),
 		"ffmpeg_said", j.ffmpegSaid,
+		"ffmpeg_notes", run.notes,
+		"last_segment", run.segment,
+		"last_segment_boxes", segmentBoxes(j.vod.BaseOutDir, run.segment),
 		"non_monotonic_dts", j.ffmpegNonMonotonic,
 		"first_non_monotonic", j.ffmpegFirstNonMono)
 	if err := os.Remove(outPath); err != nil && !os.IsNotExist(err) {
 		logger.Warn("Failed to remove short output", "error", err)
 	}
+	if lostSec > lostSlackSec {
+		return fmt.Errorf("group %s came out short: ffmpeg stopped reading its parts, losing about %.0fs; its parts are kept",
+			filepath.Base(outPath), lostSec)
+	}
 	return fmt.Errorf("group %s came out short (%d of %d bytes, %.0f of %.0fs); its parts are kept",
 		filepath.Base(outPath), outBytes, inBytes, gotSec, wantSec)
+}
+
+// lostSlackSec is how much media a join may lose before its group fails.
+const lostSlackSec = 10
+
+// stopLostSec estimates how much media a join lost where ffmpeg stopped
+// reading. What it left unread is exact and comes first: the output's length
+// can hide a loss, since gaps in the recording make it longer than the
+// playlists' total. Where the unread media is unknown, it is the playlists'
+// total the output falls short of or, for parts that are one file each, the
+// missing bytes timed at the output's bitrate, allowing 1% for the container.
+func stopLostSec(inBytes, outBytes int64, wantSec, gotSec, unreadSec float64) float64 {
+	switch {
+	case unreadSec > 0:
+		return unreadSec
+	case wantSec > 0:
+		return wantSec - gotSec
+	case outBytes > 0:
+		return gotSec * (float64(inBytes)*0.99/float64(outBytes) - 1)
+	}
+	return 0
+}
+
+// noteUnread adds the media the latest ffmpeg run left unread of the
+// playlists it was given, in the order it read them.
+func (j *job) noteUnread(playlists ...string) {
+	sec := unreadSec(playlists, j.lastRun)
+	if sec > 0 {
+		j.unreadSec += sec
+		j.stopRun = j.lastRun
+	}
+}
+
+// unreadSec sums the durations of the listed segments a run left unread.
+// ffmpeg opens every segment in turn, so one that is not the last listed is
+// where it stopped, whether or not it logged an error. That segment counts as
+// unread. It is 0 when the segment is not among the playlists'.
+func unreadSec(playlists []string, run ffmpegRun) float64 {
+	var sec float64
+	found, after := false, 0
+	for _, p := range playlists {
+		part := filepath.Base(filepath.Dir(p))
+		for _, s := range playlistSegments(p) {
+			if found {
+				after++
+			}
+			found = found || part+"/"+s.uri == run.segment
+			if found {
+				sec += s.sec
+			}
+		}
+	}
+	if !found || (after == 0 && !run.stopped) {
+		return 0
+	}
+	return sec
 }
 
 // groupTooShort reports whether a stream-copied output lost most of its input.
@@ -417,22 +497,31 @@ type partInfo struct {
 	name string
 	// sec is the part's playlist duration, 0 when unknown.
 	sec float64
-	// tracks is tracksVideo or tracksAudioOnly, "" when unknown.
+	// tracks is one of the tracks constants, "" when unknown.
 	tracks string
+	// playlist is an HLS part's playlist, "" for a part that is one file.
+	playlist string
 }
 
 const (
 	tracksVideo     = "video"
 	tracksAudioOnly = "audio-only"
+	// What an fMP4 part's init segments declare. A declared track may hold no
+	// samples, so a part is not known to carry video by its init alone.
+	tracksInitVideo     = "video by its init"
+	tracksInitAudioOnly = "audio-only by its init"
 )
 
-// partTracks reads which tracks an HLS part carries from the program table of
-// its first MPEG-TS segment, "" when that cannot be read (fragmented MP4
-// segments, a missing file).
+// partTracks reads which tracks an HLS part carries: from its init segments
+// when its segments are fragmented MP4, else from the program table of its
+// first MPEG-TS segment. It returns "" when that cannot be read.
 func partTracks(playlist string) string {
 	data, err := os.ReadFile(playlist)
-	if err != nil || bytes.Contains(data, []byte("#EXT-X-MAP")) {
+	if err != nil {
 		return ""
+	}
+	if bytes.Contains(data, []byte("#EXT-X-MAP:")) {
+		return initTracks(playlistInits(filepath.Dir(playlist), data))
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)

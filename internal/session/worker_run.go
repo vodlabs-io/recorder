@@ -49,20 +49,25 @@ var restrictedKeepsStream = map[string]bool{
 	"tiktok": true,
 }
 
-// recordsThroughRestricted reports whether a session on platform records on
-// with held, the stream it already has, once its streamer reads restricted. It
-// keeps trying that stream until the streamer goes offline or comes back with
-// fresh URLs.
-func recordsThroughRestricted(platform string, held *stream.Stream) bool {
-	return held != nil && restrictedKeepsStream[platform]
+// recordsThrough reports whether a session on platform records on with held,
+// the stream it already has, once its streamer reads status, which gives no
+// stream URL. It keeps trying that stream until the streamer goes offline or
+// comes back with fresh URLs. auth_required says the broadcast is live and only
+// the platform login was turned away, so it does on every platform.
+func recordsThrough(status streamer.LiveStatus, platform string, held *stream.Stream) bool {
+	if held == nil {
+		return false
+	}
+	return status == streamer.StatusAuthRequired ||
+		(status == streamer.StatusRestricted && restrictedKeepsStream[platform])
 }
 
 // asksFreshURL reports whether the attempt after a hole asks for freshly signed
-// stream URLs first. A room read restricted gives a check no URL to sign, so
-// none is asked for while it reads so: the status that opens it again arrives
-// unasked.
+// stream URLs first. A room read restricted, or closed to the login, gives a
+// check no URL to sign, so none is asked for while it reads so: the status that
+// opens it again arrives unasked.
 func asksFreshURL(status streamer.LiveStatus, refreshAfterPart, lastWasEmpty bool, gap time.Duration) bool {
-	if status == streamer.StatusRestricted {
+	if status == streamer.StatusRestricted || status == streamer.StatusAuthRequired {
 		return false
 	}
 	return refreshAfterPart || lastWasEmpty || gap >= stallTimeout
@@ -76,7 +81,8 @@ const unmonitoredStallLimit = 3 * time.Minute
 
 // endsUnmonitored reports whether a session that has recorded nothing for gap
 // should end because nothing here can see its streamer's status: its platform is
-// never monitored, or tells nobody but a signed-in viewer and hasLogin is false.
+// never monitored, or tells nobody but a signed-in viewer and hasLogin, whether
+// a login the platform accepts is stored, is false.
 func endsUnmonitored(platform string, hasLogin bool, gap time.Duration) bool {
 	if gap < unmonitoredStallLimit {
 		return false
@@ -144,11 +150,15 @@ func (w *worker) Run(ctx context.Context) error {
 				// to record, and unlike a transient failure there is no point
 				// retrying.
 				return errors.New("streamer account is unavailable")
-			case streamer.StatusRestricted:
-				if !recordsThroughRestricted(w.strKey.Platform, w.selectedStream) {
+			case streamer.StatusRestricted, streamer.StatusAuthRequired:
+				if !recordsThrough(str.Status, w.strKey.Platform, w.selectedStream) {
+					if str.Status == streamer.StatusAuthRequired {
+						return errors.New("stream needs a platform login")
+					}
 					return errors.New("stream is restricted")
 				}
-				w.logger.Info("Stream is restricted; recording on with the stream the session holds")
+				w.logger.Info("No stream URL while the streamer reads so; recording on with the stream the session holds",
+					"status", str.Status)
 				state = streamLagging
 			case streamer.StatusOffline:
 				state = streamerOffline
@@ -210,7 +220,12 @@ func (w *worker) Run(ctx context.Context) error {
 				// and usually resumes within seconds. A lag is a hole in the
 				// recording, so the gap since the last byte is what decides.
 				gap := w.dataGap(sessionStart)
-				hasLogin := w.cookies != nil && w.cookies.Has(w.strKey.Platform)
+				var status streamer.LiveStatus
+				if cur := w.str.Load(); cur != nil {
+					status = cur.Status
+				}
+				hasLogin := w.cookies != nil && w.cookies.Has(w.strKey.Platform) &&
+					status != streamer.StatusAuthRequired
 				if endsUnmonitored(w.strKey.Platform, hasLogin, gap) {
 					w.logger.Info("No data for too long on a platform nothing monitors; treating the stream as ended",
 						"idle", gap.Round(time.Second))
@@ -231,10 +246,6 @@ func (w *worker) Run(ctx context.Context) error {
 				// honouring can never succeed: ask for a freshly signed one and
 				// wait for it here. Some platforms sign a URL for only a few
 				// tens of seconds, so the reply is applied and recorded immediately.
-				var status streamer.LiveStatus
-				if cur := w.str.Load(); cur != nil {
-					status = cur.Status
-				}
 				needsFreshURL := asksFreshURL(status, refreshAfterPart, w.lastRecordingWasEmpty(), gap)
 				if needsFreshURL && refreshedAtAttempt != w.recAttempts {
 					w.requestFreshStreams()

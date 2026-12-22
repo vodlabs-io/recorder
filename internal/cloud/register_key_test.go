@@ -18,6 +18,7 @@ import (
 // client holds it, and keeps the private half locally.
 func TestRegisterGeneratesItsOwnKey(t *testing.T) {
 	keyring.MockInit()
+	tempHome(t)
 	const nonce = "challenge-nonce"
 	var sent []string // every header value the service received
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

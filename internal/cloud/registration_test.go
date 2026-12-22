@@ -44,7 +44,7 @@ func TestRetryRegistrationStopsOnContextCancel(t *testing.T) {
 	cancel()
 
 	done := make(chan bool, 1)
-	go func() { done <- c.retryRegistration(ctx) }()
+	go func() { done <- c.retryRegistration(ctx, errNoIdentity) }()
 
 	select {
 	case registered := <-done:

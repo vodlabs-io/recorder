@@ -826,6 +826,12 @@ export async function withLoginView<T>(
   }
 }
 
+// SITE_DATA names each kind of web data to clear from a partition. The SDK's
+// "all" clears none of them: the native side matches only these names.
+export const SITE_DATA: Parameters<
+  ReturnType<typeof Session.fromPartition>["clearStorageData"]
+>[0] = ["cookies", "localStorage", "sessionStorage", "indexedDB", "cache"];
+
 // How long withPartitionCookies waits for a view busy with a signed fetch.
 const PARTITION_ACQUIRE_MS = 5000;
 

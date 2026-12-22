@@ -98,6 +98,45 @@ func TestHandlerLimitsEachCallSite(t *testing.T) {
 	}
 }
 
+// Events sent at the same time carry the same breadcrumbs, so scrubbing one
+// must not write to what the others are reading (RECORDER-2V).
+func TestConcurrentErrorsShareBreadcrumbs(t *testing.T) {
+	ft := setup(t, true)
+	sentry.CurrentHub().Scope().ClearBreadcrumbs()
+	t.Cleanup(func() { sentry.CurrentHub().Scope().ClearBreadcrumbs() })
+	log := slog.New(Handler(slog.DiscardHandler))
+	for i := range 50 {
+		log.Info("crumb", "i", i, "url", "https://cdn.example/live.flv?token=abc", "cookie_count", 3)
+	}
+
+	const senders = 16
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range senders {
+		wg.Go(func() {
+			<-start
+			log.Error("failed", CauseKey, fmt.Sprint(i), "error", errors.New("boom"))
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	got := ft.taken()
+	if len(got) != senders {
+		t.Fatalf("sent %d events, want %d", len(got), senders)
+	}
+	for _, ev := range got {
+		if len(ev.Breadcrumbs) != 50 {
+			t.Fatalf("event has %d breadcrumbs, want 50", len(ev.Breadcrumbs))
+		}
+		for _, b := range ev.Breadcrumbs {
+			if b.Data["url"] != "https://cdn.example/live.flv?[removed]" || b.Data["cookie_count"] != removed {
+				t.Fatalf("breadcrumb data = %v, want it scrubbed", b.Data)
+			}
+		}
+	}
+}
+
 func TestHandlerGroupsByCause(t *testing.T) {
 	ft := setup(t, true)
 	log := slog.New(Handler(slog.DiscardHandler))

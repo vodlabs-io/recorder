@@ -235,6 +235,9 @@ func TestConcatGroupJoinsAcrossAnInitRotation(t *testing.T) {
 	if err := j.concatGroup(context.Background(), discardLogger(), j.groupInputPaths(), out); err != nil {
 		t.Fatalf("concatGroup: %v", err)
 	}
+	if j.unreadSec != 0 || j.lastRun.stopped {
+		t.Errorf("unread %gs, stopped %v; want every listed segment read", j.unreadSec, j.lastRun.stopped)
+	}
 
 	probe, err := ffmpeg.Probe(context.Background(), discardLogger(), out)
 	if err != nil {

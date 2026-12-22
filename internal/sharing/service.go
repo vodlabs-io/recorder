@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -87,6 +88,10 @@ type Service struct {
 	calls    []time.Time // share calls in the last hour
 	backoff  time.Time   // no calls before this, after a 429
 	poke     chan struct{}
+
+	unreachable []string           // Storage folders the last disk sample couldn't reach
+	lostFolder  bool               // a folder went out of reach during this pass
+	stopHashing context.CancelFunc // ends this pass's hashing early
 }
 
 // New loads Sharing's settings and index from opts.Dir.
@@ -132,6 +137,41 @@ func (s *Service) Poke() {
 	case s.poke <- struct{}{}:
 	default:
 	}
+}
+
+// SetUnreachable says which Storage folders can't be reached now. Their VODs
+// stop being shared: a folder newly out of reach ends the hashing under way,
+// and the next pass, which runs at once, withdraws its VODs first.
+func (s *Service) SetUnreachable(folders []string) {
+	clean := diskFolders(folders)
+	s.mu.Lock()
+	lost := false
+	for _, f := range clean {
+		if !slices.Contains(s.unreachable, f) {
+			lost = true
+		}
+	}
+	changed := !slices.Equal(clean, s.unreachable)
+	s.unreachable = clean
+	if lost {
+		s.lostFolder = true
+		if s.stopHashing != nil {
+			s.stopHashing()
+		}
+	}
+	s.mu.Unlock()
+	if changed {
+		s.Poke()
+	}
+}
+
+func diskFolders(folders []string) []string {
+	out := make([]string, 0, len(folders))
+	for _, f := range folders {
+		out = append(out, filepath.Clean(f))
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
 }
 
 // Settings returns the user's choices.
@@ -242,10 +282,23 @@ func (s *Service) Pass(ctx context.Context) error {
 	if res.Scanning && len(res.Sessions) == 0 {
 		return nil // the archive's first scan hasn't finished
 	}
+	s.mu.Lock()
+	offline := append(append([]string(nil), res.UnavailableRoots...), s.unreachable...)
+	s.lostFolder = false
+	s.mu.Unlock()
+
+	// VODs in a folder out of reach are withdrawn before anything else: they
+	// can't be watched, and hashing may take minutes.
+	if err := s.withdrawOffline(ctx, offline, rules); err != nil {
+		return s.noteErr(err)
+	}
 
 	var cands []candidate
 	var report []VODShare
 	for _, v := range res.Sessions {
+		if onOffline(v.Dir, offline) {
+			continue
+		}
 		c, reason := evaluate(v, settings, rules, s.opts.HasLogin)
 		if reason != "" {
 			if reason != ReasonNotReady {
@@ -257,7 +310,22 @@ func (s *Service) Pass(ctx context.Context) error {
 	}
 	sort.SliceStable(cands, func(i, j int) bool { return vodTime(cands[i].vod).After(vodTime(cands[j].vod)) })
 
-	ready := s.hashAll(ctx, cands, settings)
+	hashCtx, stop := context.WithCancel(ctx)
+	s.mu.Lock()
+	s.stopHashing = stop
+	if s.lostFolder {
+		stop()
+	}
+	s.mu.Unlock()
+	ready := s.hashAll(hashCtx, cands, settings)
+	s.mu.Lock()
+	s.stopHashing = nil
+	lost := s.lostFolder
+	s.mu.Unlock()
+	stop()
+	if lost {
+		return nil // the pass SetUnreachable asked for withdraws that folder's VODs
+	}
 	entries := map[string]candidate{}
 	copies := map[string]bool{}
 	for _, c := range ready {
@@ -273,7 +341,7 @@ func (s *Service) Pass(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	err = s.sync(ctx, entries, res.UnavailableRoots, rules)
+	err = s.sync(ctx, entries, rules)
 	s.mu.Lock()
 	hashed := map[string]bool{}
 	for _, c := range entries {
@@ -400,18 +468,75 @@ func (s *Service) storeHash(path string, h FileHash) (fileEntry, error) {
 
 // sync brings the backend's copy of the index in line with entries: a full
 // sync when one is due, otherwise what changed, then the digest.
-func (s *Service) sync(ctx context.Context, entries map[string]candidate, offline []string, rules Rules) error {
+func (s *Service) sync(ctx context.Context, entries map[string]candidate, rules Rules) error {
 	s.mu.Lock()
 	full := s.st.Generation == 0 || s.st.NeedFull || s.now().Sub(s.st.FullAt) > fullEvery
 	s.mu.Unlock()
-	if full {
-		return s.fullSync(ctx, entries, offline, rules)
+	if !full {
+		return s.incrementalSync(ctx, entries, rules)
 	}
-	return s.incrementalSync(ctx, entries, offline, rules)
+	err := s.fullSync(ctx, entries, rules)
+	if s.behind(err) {
+		// The backend still holds VODs from an earlier copy of this index, of
+		// the same generation or a later one: a full sync past it drops them.
+		err = s.fullSync(ctx, entries, rules)
+	}
+	s.mu.Lock()
+	need := s.st.NeedFull
+	s.mu.Unlock()
+	if err == nil && need {
+		s.log.Warn("The backend disagrees with this Recorder's share index after a full sync")
+	}
+	return err
 }
 
-// onOffline says whether dir is on a Storage root that can't be reached now:
-// its VODs stay shared (offline) rather than withdrawn.
+// behind says whether a full sync ended with the backend holding more than
+// this Recorder reported, or ahead of its generation.
+func (s *Service) behind(err error) bool {
+	var apiErr *cloud.APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.Status == http.StatusConflict && apiErr.Code == "stale_generation"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return err == nil && s.st.NeedFull
+}
+
+// withdrawOffline withdraws the shared VODs in folders that can't be reached
+// now. They are shared again once their folder is back.
+func (s *Service) withdrawOffline(ctx context.Context, offline []string, rules Rules) error {
+	if len(offline) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	gen := s.st.Generation
+	var gone []string
+	for id, r := range s.st.Reported {
+		if r.Dir != "" && onOffline(r.Dir, offline) {
+			gone = append(gone, id)
+		}
+	}
+	s.mu.Unlock()
+	if gen == 0 || len(gone) == 0 {
+		return nil
+	}
+	sort.Strings(gone)
+	for _, batch := range batches(gone, rules.maxRemoves()) {
+		if _, err := s.call(ctx, syncRequest{Sharing: true, Generation: gen, Remove: batch}); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		for _, id := range batch {
+			delete(s.st.Reported, id)
+		}
+		_ = s.saveLocked()
+		s.mu.Unlock()
+	}
+	s.log.Info("Stopped sharing VODs in a folder that can't be reached", "vods", len(gone))
+	return nil
+}
+
+// onOffline says whether dir is in one of the offline folders.
 func onOffline(dir string, offline []string) bool {
 	for _, root := range offline {
 		root = filepath.Clean(root)
@@ -434,22 +559,12 @@ func batches[T any](items []T, n int) [][]T {
 	return append(out, items)
 }
 
-func (s *Service) fullSync(ctx context.Context, entries map[string]candidate, offline []string, rules Rules) error {
+func (s *Service) fullSync(ctx context.Context, entries map[string]candidate, rules Rules) error {
 	s.mu.Lock()
 	gen := s.st.Generation + 1
-	var keep []shareVOD // VODs on an offline root, sent as they were
-	for id, r := range s.st.Reported {
-		if _, ok := entries[id]; ok || !r.held() || !onOffline(r.Dir, offline) {
-			continue
-		}
-		var v shareVOD
-		if json.Unmarshal(r.Entry, &v) == nil && v.ID == id {
-			keep = append(keep, v)
-		}
-	}
 	s.mu.Unlock()
 
-	upserts := keep
+	var upserts []shareVOD
 	for _, id := range sortedKeys(entries) {
 		upserts = append(upserts, entries[id].entry)
 	}
@@ -477,13 +592,10 @@ func (s *Service) fullSync(ctx context.Context, entries map[string]candidate, of
 	}
 	err = s.saveLocked()
 	s.mu.Unlock()
-	if resp.NeedFull {
-		s.log.Warn("The backend disagrees with this Recorder's share index after a full sync")
-	}
 	return err
 }
 
-func (s *Service) incrementalSync(ctx context.Context, entries map[string]candidate, offline []string, rules Rules) error {
+func (s *Service) incrementalSync(ctx context.Context, entries map[string]candidate, rules Rules) error {
 	s.mu.Lock()
 	gen := s.st.Generation
 	var upserts []shareVOD
@@ -495,8 +607,8 @@ func (s *Service) incrementalSync(ctx context.Context, entries map[string]candid
 		upserts = append(upserts, c.entry)
 	}
 	var removes []string
-	for id, r := range s.st.Reported {
-		if _, ok := entries[id]; ok || onOffline(r.Dir, offline) {
+	for id := range s.st.Reported {
+		if _, ok := entries[id]; ok {
 			continue
 		}
 		removes = append(removes, id)
@@ -577,9 +689,8 @@ func (s *Service) record(next map[string]reported, batch []shareVOD, resp syncRe
 		if !ok {
 			continue
 		}
-		raw, _ := json.Marshal(v)
 		r := reported{Platform: v.Platform, Username: v.Username, Fingerprint: v.fingerprint(),
-			Status: o.Status, Reason: o.Reason, Need: o.Need, Entry: raw}
+			Status: o.Status, Reason: o.Reason, Need: o.Need}
 		for _, f := range v.Files {
 			r.Size += f.Size
 		}

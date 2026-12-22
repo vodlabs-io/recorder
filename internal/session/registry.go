@@ -309,13 +309,14 @@ func (r *Registry) IsRecording(key streamer.StreamerKey) bool {
 }
 
 // sessionFailureLevel is Warn for a session the streamer's own status ended (a
-// private show, a banned account), which is an outcome rather than a fault.
+// private show, a login turned away, a banned account), which is an outcome
+// rather than a fault.
 func sessionFailureLevel(err error, status streamer.LiveStatus) slog.Level {
 	if errors.Is(err, vlerror.ErrWriteFailed) {
 		return slog.LevelError
 	}
 	switch status {
-	case streamer.StatusRestricted, streamer.StatusInvalid,
+	case streamer.StatusRestricted, streamer.StatusAuthRequired, streamer.StatusInvalid,
 		streamer.StatusUnavailable, streamer.StatusDefunct:
 		return slog.LevelWarn
 	}
@@ -367,7 +368,7 @@ func (r *Registry) runWorker(ctx context.Context, worker *worker) {
 		switch strStatus {
 		case streamer.StatusInvalid, streamer.StatusUnavailable, streamer.StatusDefunct:
 			r.store.SetSessionState(bgCtx, worker.strKey, worker.SessionID, recording.SessionInvalid)
-		case streamer.StatusRestricted:
+		case streamer.StatusRestricted, streamer.StatusAuthRequired:
 			r.store.SetSessionState(bgCtx, worker.strKey, worker.SessionID, recording.SessionRestricted)
 		default:
 			r.store.SetSessionState(bgCtx, worker.strKey, worker.SessionID, recording.SessionFailed)
@@ -532,7 +533,10 @@ func (r *Registry) openResume(dir string) {
 		r.logger.Warn("Some session checkpoints could not be read", "error", err)
 	}
 	r.resume = store
+	downloadDir := r.sessionCfg().DownloadDir
 	for _, cp := range cps {
+		// A checkpoint may spell its folder another way than the disk does.
+		cp.BaseOutDir = recording.DirOnDisk(hostOS, downloadDir, cp.BaseOutDir)
 		if cp.InterruptedAt.IsZero() {
 			cp = r.recoverCrashed(cp)
 		}

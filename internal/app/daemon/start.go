@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -183,9 +184,15 @@ func (a *App) start(ctx context.Context) (err error) {
 		a.appCfg.Cloud,
 		a.appCfg.Scraper,
 		a.pages,
+		// A container has no keychain its identity could be locked in.
+		!vlconfig.RunningInContainer() && a.streamerDB.Any(ctx),
 		a.onVersionChecked)
 	if err != nil {
 		return fmt.Errorf("failed to initialize cloud client: %w", err)
+	}
+
+	if err := a.procSvc.AlignQueuedDirs(ctx, runtime.GOOS, a.appCfg.Session.DownloadDir); err != nil {
+		a.log.Warn("Failed to align queued recordings with their folders on disk", "error", err)
 	}
 
 	// After the cloud client, which a finished Recording's callback reads, and
