@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -231,4 +232,190 @@ func TestDemuxedVideoWithItsOwnSoundIsPassedThrough(t *testing.T) {
 			t.Fatalf("segment %d = %q, want the video alone", i, tags)
 		}
 	}
+}
+
+// joinOrder records what the join hands over as one readable sequence: an init
+// as its map URI and its tracks' timescales, a segment as its fragments.
+type joinOrder struct {
+	t   *testing.T
+	got []string
+}
+
+func (o *joinOrder) Init(m Map, body []byte) error {
+	var scales []uint32
+	for _, b := range findBoxes(body, "moov", "trak", "mdia", "mdhd") {
+		at, err := fullBoxField(body, b, 8, 16, 4)
+		if err != nil {
+			o.t.Fatal(err)
+		}
+		scales = append(scales, binary.BigEndian.Uint32(body[at:]))
+	}
+	o.got = append(o.got, fmt.Sprintf("init %s %v", m.URI, scales))
+	return nil
+}
+
+func (o *joinOrder) Segment(_ Segment, body []byte) error {
+	o.got = append(o.got, strings.Join(mdatTags(body), " "))
+	return nil
+}
+
+func (o *joinOrder) Finish(error) error { return nil }
+
+// joinSteps drives a merger the way the two renditions' ingests do. Every
+// segment lasts 2 seconds from the second it is given.
+type joinSteps struct {
+	t *testing.T
+	m *demuxMerger
+}
+
+func newJoinSteps(t *testing.T) (joinSteps, *joinOrder) {
+	t.Helper()
+	sink := &joinOrder{t: t}
+	return joinSteps{t, &demuxMerger{
+		sink: sink, logger: slog.New(slog.DiscardHandler), stopAudio: func() {}, maxPending: maxPendingVideo,
+	}}, sink
+}
+
+func (j joinSteps) ok(err error) {
+	j.t.Helper()
+	if err != nil {
+		j.t.Fatal(err)
+	}
+}
+
+func (j joinSteps) videoInit(uri string, body []byte) {
+	j.t.Helper()
+	j.ok(videoTrack{j.m}.Init(Map{URI: uri}, body))
+}
+
+func (j joinSteps) audioInit(body []byte) {
+	j.t.Helper()
+	j.ok(audioTrack{j.m}.Init(Map{URI: "audio"}, body))
+}
+
+func (j joinSteps) video(tag string, scale uint32, at float64) {
+	j.t.Helper()
+	body := testFragment(1, uint64(at*float64(scale)), tag)
+	j.ok(videoTrack{j.m}.Segment(Segment{URI: tag, Duration: 2, IsFMP4: true}, body))
+}
+
+func (j joinSteps) audio(tag string, scale uint32, at float64) {
+	j.t.Helper()
+	body := testFragment(1, uint64(at*float64(scale)), tag)
+	j.ok(audioTrack{j.m}.Segment(Segment{URI: tag, Duration: 2, IsFMP4: true}, body))
+}
+
+func (o *joinOrder) assert(want ...string) {
+	o.t.Helper()
+	if !slices.Equal(o.got, want) {
+		o.t.Fatalf("handed over:\n got %q\nwant %q", o.got, want)
+	}
+}
+
+// TestWaitingVideoKeepsItsInit pins that a video segment waiting for its audio
+// goes out under the init it arrived under, ahead of an init that came later.
+func TestWaitingVideoKeepsItsInit(t *testing.T) {
+	j, sink := newJoinSteps(t)
+	j.audioInit(testInit(1, 48000, "soun"))
+	j.videoInit("A", testInit(1, 90000, "vide"))
+	j.video("v0", 90000, 10)
+	// Another track id, so the audio track's id in the joined stream moves too.
+	j.videoInit("B", testInit(4, 30000, "vide"))
+	j.video("v1", 30000, 12)
+	sink.assert()
+	j.audio("a0", 48000, 10)
+	j.audio("a1", 48000, 12)
+	sink.assert(
+		"init A [90000 48000]", "1:v0 2:a0",
+		"init B [30000 48000]", "1:v1 5:a1",
+	)
+}
+
+// TestWaitingVideoKeepsItsInitAtTheEnd pins the same for the segments handed
+// over once both renditions have stopped, whose audio never came.
+func TestWaitingVideoKeepsItsInitAtTheEnd(t *testing.T) {
+	j, sink := newJoinSteps(t)
+	j.audioInit(testInit(1, 48000, "soun"))
+	j.videoInit("A", testInit(1, 90000, "vide"))
+	j.video("v0", 90000, 10)
+	j.videoInit("B", testInit(1, 30000, "vide"))
+	j.video("v1", 30000, 12)
+	j.ok(j.m.flush())
+	sink.assert(
+		"init A [90000 48000]", "1:v0",
+		"init B [30000 48000]", "1:v1",
+	)
+}
+
+// TestWaitingAudioKeepsItsInit pins that audio fragments waiting for their
+// video are joined under the audio init they arrived under, not a later one.
+func TestWaitingAudioKeepsItsInit(t *testing.T) {
+	j, sink := newJoinSteps(t)
+	j.videoInit("A", testInit(1, 90000, "vide"))
+	j.audioInit(testInit(1, 48000, "soun"))
+	j.audio("a0", 48000, 10)
+	j.audioInit(testInit(1, 44100, "soun"))
+	j.audio("a1", 44100, 12)
+	sink.assert()
+	j.video("v0", 90000, 10)
+	j.video("v1", 90000, 12)
+	sink.assert(
+		"init A [90000 48000]", "1:v0 2:a0",
+		"init A [90000 44100]", "1:v1 2:a1",
+	)
+}
+
+// TestAudioInitChangeInsideAVideoSegment pins that one joined segment never
+// mixes audio of two inits: the fragments under the later one go with the next
+// video segment.
+func TestAudioInitChangeInsideAVideoSegment(t *testing.T) {
+	j, sink := newJoinSteps(t)
+	j.videoInit("A", testInit(1, 90000, "vide"))
+	j.audioInit(testInit(1, 48000, "soun"))
+	j.audio("a0", 48000, 9)
+	j.audioInit(testInit(1, 44100, "soun"))
+	j.audio("a1", 44100, 11)
+	j.audio("a2", 44100, 13)
+	j.video("v0", 90000, 10)
+	j.video("v1", 90000, 12)
+	sink.assert(
+		"init A [90000 48000]", "1:v0 2:a0",
+		"init A [90000 44100]", "1:v1 2:a1 2:a2",
+	)
+}
+
+// TestAudioFromBeforeTheVideoPicksNoInit pins that audio dropped for playing
+// before the first video segment does not choose the audio init it goes out
+// under.
+func TestAudioFromBeforeTheVideoPicksNoInit(t *testing.T) {
+	j, sink := newJoinSteps(t)
+	j.videoInit("A", testInit(1, 90000, "vide"))
+	j.audioInit(testInit(1, 48000, "soun"))
+	j.audio("a0", 48000, 4)
+	j.audioInit(testInit(1, 44100, "soun"))
+	j.audio("a1", 44100, 10)
+	j.video("v0", 90000, 10)
+	sink.assert("init A [90000 44100]", "1:v0 2:a1")
+}
+
+// TestPassingThroughKeepsEachInit pins that when joining stops, the segments
+// still waiting go out under the video inits they arrived under, and the init
+// that stopped it comes after them.
+func TestPassingThroughKeepsEachInit(t *testing.T) {
+	j, sink := newJoinSteps(t)
+	j.audioInit(testInit(1, 48000, "soun"))
+	j.videoInit("A", testInit(1, 90000, "vide"))
+	j.video("v0", 90000, 10)
+	j.videoInit("B", testInit(1, 30000, "vide"))
+	j.video("v1", 30000, 12)
+	j.video("v2", 30000, 14)
+	sink.assert()
+	// This one carries its own sound, so the separate audio is not needed.
+	j.videoInit("C", testInit(1, 60000, "soun"))
+	j.video("v3", 60000, 16)
+	sink.assert(
+		"init A [90000]", "1:v0",
+		"init B [30000]", "1:v1", "1:v2",
+		"init C [60000]", "1:v3",
+	)
 }

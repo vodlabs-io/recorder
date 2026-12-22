@@ -119,12 +119,12 @@ type demuxMerger struct {
 	// or is encrypted. The video then goes to the Sink as it is.
 	passthrough bool
 
-	videoInit, audioInit []byte
-	videoMapURI          string
-	videoScale           uint32
-	audioScale           uint32
-	// initDirty is set when either init changed since the joined one was sent.
-	initDirty bool
+	// videoInit and audioInit are the latest inits to arrive, nil before the
+	// first. Segments already waiting go out under their own.
+	videoInit, audioInit *trackInit
+	// sentVideo and sentAudio are the inits the last one sent was made from.
+	// sentAudio is nil while the audio has not been joined.
+	sentVideo, sentAudio *trackInit
 	// audioID is the audio track's id in the joined stream, zero until a joined
 	// init has been sent.
 	audioID uint32
@@ -139,12 +139,23 @@ type demuxMerger struct {
 	err error
 }
 
+// trackInit is one rendition's initialisation segment.
+type trackInit struct {
+	// mapURI is set for the video's, which the joined init is named after.
+	mapURI string
+	body   []byte
+	scale  uint32
+}
+
 // pendingSegment is a fetched segment waiting to be joined, timed in seconds
 // on its track's decode clock. start is NaN when the segment carries no
 // decode time.
 type pendingSegment struct {
-	seg        Segment
-	body       []byte
+	seg  Segment
+	body []byte
+	// init is the init the segment arrived under, the one that decodes it. Nil
+	// when it arrived without one.
+	init       *trackInit
 	start, end float64
 }
 
@@ -160,25 +171,36 @@ func (m *demuxMerger) passVideoThrough(reason string) error {
 	m.passthrough = true
 	m.stopAudio()
 	m.logger.Warn("Recording the video rendition without its separate audio", "reason", reason)
-	if m.videoInit != nil {
-		if err := m.sink.Init(Map{URI: m.videoMapURI}, m.videoInit); err != nil {
-			return err
+	// The init sent last may declare the audio track, so the video's own goes
+	// out even when it has not changed.
+	var sent *trackInit
+	sendInit := func(init *trackInit) error {
+		if init == nil || init == sent {
+			return nil
 		}
+		sent = init
+		return m.sink.Init(Map{URI: init.mapURI}, init.body)
 	}
 	for _, v := range m.video {
+		if err := sendInit(v.init); err != nil {
+			return err
+		}
 		if err := m.sink.Segment(v.seg, v.body); err != nil {
 			return err
 		}
+	}
+	if err := sendInit(m.videoInit); err != nil {
+		return err
 	}
 	m.video = nil
 	m.audio = nil
 	return nil
 }
 
-func timed(seg Segment, body []byte, scale uint32) pendingSegment {
-	p := pendingSegment{seg: seg, body: body, start: math.NaN(), end: math.NaN()}
-	if t, ok := fragmentStart(body); ok && scale > 0 {
-		p.start = float64(t) / float64(scale)
+func timed(seg Segment, body []byte, init *trackInit) pendingSegment {
+	p := pendingSegment{seg: seg, body: body, init: init, start: math.NaN(), end: math.NaN()}
+	if t, ok := fragmentStart(body); ok && init != nil && init.scale > 0 {
+		p.start = float64(t) / float64(init.scale)
 		p.end = p.start + seg.Duration
 	}
 	return p
@@ -193,7 +215,7 @@ func (m *demuxMerger) videoInitSeg(mp Map, body []byte) error {
 	if m.passthrough {
 		return m.fail(m.sink.Init(mp, body))
 	}
-	m.videoInit, m.videoMapURI = body, mp.URI
+	m.videoInit = &trackInit{mapURI: mp.URI, body: body}
 	if initHasSound(body) {
 		return m.fail(m.passVideoThrough("the video rendition carries its own audio"))
 	}
@@ -201,8 +223,7 @@ func (m *demuxMerger) videoInitSeg(mp Map, body []byte) error {
 	if err != nil {
 		return m.fail(m.passVideoThrough(err.Error()))
 	}
-	m.videoScale = scale
-	m.initDirty = true
+	m.videoInit.scale = scale
 	return nil
 }
 
@@ -217,13 +238,13 @@ func (m *demuxMerger) videoSegment(seg Segment, body []byte) error {
 	}
 	switch {
 	case !seg.IsFMP4:
-		m.video = append(m.video, pendingSegment{seg: seg, body: body})
+		m.video = append(m.video, pendingSegment{seg: seg, body: body, init: m.videoInit})
 		return m.fail(m.passVideoThrough("the video rendition is not fragmented MP4"))
 	case seg.Key != nil:
-		m.video = append(m.video, pendingSegment{seg: seg, body: body})
+		m.video = append(m.video, pendingSegment{seg: seg, body: body, init: m.videoInit})
 		return m.fail(m.passVideoThrough("the video rendition is encrypted"))
 	}
-	m.video = append(m.video, timed(seg, body, m.videoScale))
+	m.video = append(m.video, timed(seg, body, m.videoInit))
 	return m.fail(m.drain(false))
 }
 
@@ -237,8 +258,7 @@ func (m *demuxMerger) audioInitSeg(_ Map, body []byte) error {
 	if err != nil {
 		return m.fail(m.passVideoThrough("audio init: " + err.Error()))
 	}
-	m.audioInit, m.audioScale = body, scale
-	m.initDirty = true
+	m.audioInit = &trackInit{body: body, scale: scale}
 	return nil
 }
 
@@ -251,7 +271,7 @@ func (m *demuxMerger) audioSegment(seg Segment, body []byte) error {
 	if !seg.IsFMP4 || seg.Key != nil {
 		return m.fail(m.passVideoThrough("the audio rendition is not plain fragmented MP4"))
 	}
-	p := timed(seg, body, m.audioScale)
+	p := timed(seg, body, m.audioInit)
 	m.audio = append(m.audio, p)
 	if len(m.audio) > maxPendingAudio {
 		m.audio = m.audio[1:]
@@ -283,27 +303,38 @@ func (m *demuxMerger) fail(err error) error {
 // drain hands the Sink every waiting video segment the audio has caught up
 // with, joined with that audio. final hands over the rest regardless.
 func (m *demuxMerger) drain(final bool) error {
-	for len(m.video) > 0 && m.videoInit != nil {
+	for len(m.video) > 0 && m.video[0].init != nil {
 		v := m.video[0]
 		covered := m.audioInit != nil && !math.IsNaN(v.end) && m.audioEnd >= v.end-audioSlack
 		if !final && !covered && !math.IsNaN(v.end) && len(m.video) <= m.maxPending {
 			return nil
 		}
 
-		if m.initDirty {
-			init, id := m.videoInit, uint32(0)
-			if m.audioInit != nil {
-				merged, audioID, err := mergeInits(m.videoInit, m.audioInit)
+		// Audio from before the first video segment: nothing to play it against.
+		// An untimed segment compares false and is kept.
+		for !m.started && len(m.audio) > 0 && m.audio[0].end <= v.start {
+			m.audio = m.audio[1:]
+		}
+
+		// A joined segment goes out under one init, so the audio fragment next
+		// in line decides which audio init that is.
+		audioInit := m.audioInit
+		if len(m.audio) > 0 {
+			audioInit = m.audio[0].init
+		}
+		if v.init != m.sentVideo || audioInit != m.sentAudio {
+			init, id := v.init.body, uint32(0)
+			if audioInit != nil {
+				merged, audioID, err := mergeInits(v.init.body, audioInit.body)
 				if err != nil {
 					return m.passVideoThrough("join inits: " + err.Error())
 				}
 				init, id = merged, audioID
 			}
-			if err := m.sink.Init(Map{URI: m.videoMapURI}, init); err != nil {
+			if err := m.sink.Init(Map{URI: v.init.mapURI}, init); err != nil {
 				return err
 			}
-			m.audioID = id
-			m.initDirty = false
+			m.sentVideo, m.sentAudio, m.audioID = v.init, audioInit, id
 		}
 
 		body := v.body
@@ -311,15 +342,15 @@ func (m *demuxMerger) drain(final bool) error {
 			body = append([]byte(nil), v.body...)
 			for len(m.audio) > 0 {
 				a := m.audio[0]
+				if a.init != m.sentAudio {
+					// It needs an init of its own: left for the next video
+					// segment, which goes out under that one.
+					break
+				}
 				if !math.IsNaN(a.start) && !math.IsNaN(v.end) && a.start >= v.end-audioSlack {
 					break
 				}
 				m.audio = m.audio[1:]
-				if !m.started && !math.IsNaN(a.end) && !math.IsNaN(v.start) && a.end <= v.start {
-					// Audio from before the first video segment: nothing to
-					// play it against.
-					continue
-				}
 				frag, err := retrackFragments(a.body, m.audioID)
 				if err != nil {
 					m.logger.Warn("Dropping an unreadable audio segment", "error", err, "segment_url", a.seg.URI)
