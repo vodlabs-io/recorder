@@ -142,7 +142,7 @@ export function SettingsFiles() {
                   picker is disabled because it would pick a host path the
                   container can't write. A path that isn't writable in the
                   container is rejected on save. See the Docker guide
-                  (docs/docker.md in the recorder repository).
+                  (vodlabs.io/docs/docker).
                 </SettingsHint>
               )}
             </SettingsRow>

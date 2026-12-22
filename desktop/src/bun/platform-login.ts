@@ -8,7 +8,7 @@
 // NATS and are NEVER sent to the vodlabs cloud. Only the bun process can do this
 // — the React webview cannot read another site's cookies.
 
-import { Session } from "electrobun/main";
+import { Session, type Cookie } from "electrobun/main";
 import { DaemonError } from "../../../shared/daemon/connection";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import { Subjects } from "../../../shared/daemon/subjects";
@@ -76,10 +76,19 @@ const openLoginWindows = new Set<() => void>();
 // Platforms with a background refresh in flight, and when each last ran.
 const refreshesInFlight = new Set<string>();
 const lastRefreshAt = new Map<string, number>();
-// The captured_at of each stored login a refresh found logged out. Refreshing
-// it again only reloads the platform's page for nothing, so refreshes skip it
-// until a new login (a different captured_at) replaces it.
-const loggedOutLogins = new Map<string, number>();
+// How many refreshes in a row must find a login's session cookie gone before
+// the login counts as logged out. The login window can miss a cookie it still
+// holds, and an Expired the user has to act on must not rest on one look.
+const LOGGED_OUT_AFTER = 2;
+// How often a logged-out login is looked at again. Each look reloads the
+// platform's page, for nothing while the session stays gone.
+const LOGGED_OUT_RECHECK_MS = 60 * 60 * 1000;
+// The stored logins whose session cookie the last refreshes found gone: how
+// many in a row, when the last one was, and when the daemon was told the login
+// is logged out, if it was. It holds for one login only: a new one has a
+// different captured_at.
+type MissingSession = { capturedAt: number; times: number; at: number; toldAt?: number };
+const missingSessions = new Map<string, MissingSession>();
 // Platforms whose stored login a refresh found no descriptor for, so the skip
 // is logged once until a descriptor comes back.
 const noDescriptorWarned = new Set<string>();
@@ -129,16 +138,25 @@ export function hostAllowed(domains: string[] | undefined, cookieDomain?: string
   });
 }
 
-// captureCookies reads the login partition's cookies and returns them in the
-// daemon's shape, or null when the user isn't signed in yet (no session cookie).
-function captureCookies(login: LoginFlow, partition: string): DaemonCookie[] | null {
-  const keep = Session.fromPartition(partition)
-    .cookies.get({})
-    .filter((c) => hostAllowed(login.cookie_domains, c.domain))
-    // Never persist the browser-context executor's transient result cookies:
-    // a refresh racing a signed fetch must not capture them into the stored
-    // login jar.
-    .filter((c) => !c.name.startsWith(COOKIE_PREFIX));
+// readPartitionCookies returns every cookie of the login partition, whatever its
+// site. A read the native side could not make is an empty list, the same as a
+// partition with no cookies.
+function readPartitionCookies(partition: string): Cookie[] {
+  return (
+    Session.fromPartition(partition)
+      .cookies.get({})
+      // Never persist the browser-context executor's transient result cookies:
+      // a refresh racing a signed fetch must not capture them into the stored
+      // login jar.
+      .filter((c) => !c.name.startsWith(COOKIE_PREFIX))
+  );
+}
+
+// captureCookies picks the login's cookies out of the partition's and returns
+// them in the daemon's shape, or null when the user isn't signed in yet (no
+// session cookie).
+function captureCookies(login: LoginFlow, cookies: Cookie[]): DaemonCookie[] | null {
+  const keep = cookies.filter((c) => hostAllowed(login.cookie_domains, c.domain));
 
   // "Signed in" is decided on the jar we would actually store, not on
   // everything the partition holds. A sign-in that spans two domains leaves
@@ -288,7 +306,15 @@ async function daemonHasLogin(
 }
 
 // StoredLogin is the part of the daemon's non-secret login status read here.
-type StoredLogin = { platform: string; captured_at: number; healthy: boolean };
+type StoredLogin = {
+  platform: string;
+  captured_at: number;
+  healthy: boolean;
+  // When a check, or a refresh, last judged the login (unix seconds).
+  last_checked_at?: number;
+  // The login was pasted as a Cookie header. Absent from an older daemon.
+  pasted?: boolean;
+};
 
 // daemonLogin returns the daemon's stored login status for the platform, or
 // null when it holds none (or cannot be asked).
@@ -470,9 +496,9 @@ export async function runPlatformLogin(
       }
       // A sign-in is detected when a session cookie is present, or (fallback)
       // the post-login URL matches the descriptor's success pattern.
-      let cookies = captureCookies(login, partition);
+      let cookies = captureCookies(login, readPartitionCookies(partition));
       if (!cookies && successRe?.test(url)) {
-        cookies = captureCookies(login, partition);
+        cookies = captureCookies(login, readPartitionCookies(partition));
       }
       if (!cookies || cookies.length === 0) return;
 
@@ -487,7 +513,7 @@ export async function runPlatformLogin(
           // A page that signed out during the settle (a platform ends a session
           // it no longer accepts once its page loads) leaves nothing to store:
           // the window stays open for the user to sign in.
-          const fresh = captureCookies(login, partition);
+          const fresh = captureCookies(login, readPartitionCookies(partition));
           if (!fresh) {
             capturePending = false;
             return;
@@ -528,7 +554,7 @@ export function closeLoginWindows(): void {
   for (const close of [...openLoginWindows]) close();
 }
 
-export type RefreshResult = "refreshed" | "logged_out" | "skipped" | "failed";
+export type RefreshResult = "refreshed" | "unconfirmed" | "logged_out" | "skipped" | "failed";
 
 // refreshPlatformLogin silently reloads the platform's page in the pooled
 // hidden login webview (withLoginView) and re-stores the captured jar on the
@@ -540,16 +566,20 @@ export type RefreshResult = "refreshed" | "logged_out" | "skipped" | "failed";
 // Outcomes:
 //   "refreshed"  — fresh jar captured and stored (platformlogin.set also nudges
 //                  the daemon's walled streamers, closing the unlock loop);
-//   "logged_out" — the page loaded but the session cookie is gone: the platform
-//                  ended the session. This is the ONE unambiguous logged-out
-//                  signal TikTok gives us, so it flips the Accounts row to
-//                  "Expired" via platformlogin.health;
-//   "skipped"    — interactive login open, refresh already running, ran too
-//                  recently, the login was already found logged out, the
-//                  daemon's platform list offers the platform no login, or the
-//                  shared login view was busy with a signed fetch;
-//   "failed"     — the page never loaded (offline, platform down). Changes
-//                  nothing: a network failure is not a login failure.
+//   "unconfirmed" — the page loaded but the session cookie is gone. Changes
+//                  nothing until LOGGED_OUT_AFTER refreshes in a row say so;
+//   "logged_out" — they did: the platform ended the session. This is the ONE
+//                  logged-out signal TikTok gives us, so it flips the Accounts
+//                  row to "Expired" via platformlogin.health. A later refresh
+//                  that finds the session again takes that back;
+//   "skipped"    — the login was pasted, so the login window never held it;
+//                  interactive login open, refresh already running, ran too
+//                  recently, the login was found logged out a short while ago,
+//                  the daemon's platform list offers the platform no login, or
+//                  the shared login view was busy with a signed fetch;
+//   "failed"     — the page never loaded (offline, platform down) or the
+//                  window's cookies could not be read. Changes nothing:
+//                  neither is a login failure.
 //
 // PRIVACY: like the interactive path, captured cookies go ONLY to the local
 // daemon over local NATS. Nothing here talks to the vodlabs cloud.
@@ -568,7 +598,12 @@ export async function refreshPlatformLogin(
   // a sign-out would capture the not-yet-wiped partition and re-store the login
   // the user just removed.
   const stored = await daemonLogin(session, platform);
-  if (!stored || loggedOutLogins.get(platform) === stored.captured_at) {
+  // A pasted login lives only in the daemon. The window holds no session for it,
+  // or that of an earlier sign-in, which must not replace what the user pasted.
+  if (!stored || stored.pasted) return "skipped";
+  let missing = missingSessions.get(platform);
+  if (missing && missing.capturedAt !== stored.captured_at) missing = undefined;
+  if (missing?.toldAt !== undefined && Date.now() - missing.at < LOGGED_OUT_RECHECK_MS) {
     return "skipped";
   }
 
@@ -634,23 +669,52 @@ export async function refreshPlatformLogin(
         // re-store (or health-flag) a login that no longer exists.
         if (!(await daemonHasLogin(session, platform))) return "skipped";
 
-        const cookies = captureCookies(login, partition);
+        const held = readPartitionCookies(partition);
+        if (held.length === 0) {
+          // The page that just loaded leaves cookies of its own, signed in or
+          // not, so an empty jar is one that could not be read.
+          console.warn(`login refresh (${platform}): the login window's cookies read empty`);
+          return "failed";
+        }
+        const cookies = captureCookies(login, held);
         try {
           if (cookies && cookies.length > 0) {
             // PRIVACY: cookies go ONLY to the local daemon over local NATS.
             await session.request(Subjects.platformLoginSet, { platform, cookies });
             keepSessionCookies(login, partition);
+            // The daemon keeps the health of a login stored again, so an
+            // Expired this refresh reported is its own to take back. One a
+            // signed-in check gave since is not.
+            if (
+              missing?.toldAt !== undefined &&
+              (stored.last_checked_at ?? 0) * 1000 <= missing.toldAt
+            ) {
+              await session.request(Subjects.platformLoginHealth, { platform, healthy: true });
+            }
+            missingSessions.delete(platform);
             return "refreshed";
           }
-          // The page loaded but the session cookie is gone from the jar the
-          // platform itself just rewrote — the session is dead. Tell the daemon
-          // so the Accounts UI shows "Expired — sign in again".
-          await session.request(Subjects.platformLoginHealth, {
-            platform,
-            healthy: false,
+          // The page loaded and the session cookie is gone from the jar the
+          // platform itself just rewrote.
+          const times = (missing?.times ?? 0) + 1;
+          let toldAt = missing?.toldAt;
+          if (times < LOGGED_OUT_AFTER) {
+            // PRIVACY: a count only, never cookie names or values.
+            console.warn(
+              `login refresh (${platform}): no session cookie among the login window's ${held.length}`,
+            );
+          } else if (toldAt === undefined) {
+            // Tell the daemon, so the Accounts UI shows "Expired — sign in again".
+            await session.request(Subjects.platformLoginHealth, { platform, healthy: false });
+            toldAt = Date.now();
+          }
+          missingSessions.set(platform, {
+            capturedAt: stored.captured_at,
+            times,
+            at: Date.now(),
+            toldAt,
           });
-          loggedOutLogins.set(platform, stored.captured_at);
-          return "logged_out";
+          return times < LOGGED_OUT_AFTER ? "unconfirmed" : "logged_out";
         } catch (err) {
           console.error(`login refresh (${platform}): daemon request failed`, err);
           return "failed";

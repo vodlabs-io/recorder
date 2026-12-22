@@ -245,7 +245,7 @@ export function About() {
           <CardContent className="space-y-3">
             <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
               <LinkOut href="https://vodlabs.io">Website</LinkOut>
-              <LinkOut href="https://vodlabs.io/docs">Documentation</LinkOut>
+              <LinkOut href="https://vodlabs.io/docs/">Documentation</LinkOut>
               <LinkOut href="https://github.com/vodlabs-io/recorder">Source code</LinkOut>
               <LinkOut href="https://vodlabs.io/privacy">Privacy</LinkOut>
               <LinkOut href="https://github.com/vodlabs-io/recorder/blob/main/LICENSE">

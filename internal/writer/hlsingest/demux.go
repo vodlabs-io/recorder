@@ -44,6 +44,7 @@ const audioGrace = 5 * time.Second
 // pairs it with, handing the Sink one joined stream. It returns when the video
 // ends, or when the audio fails; the audio is not re-resolved by RefreshURL.
 func (o *ingest) runDemuxed(ctx context.Context, videoURL, audioURL string) error {
+	stopped := ctx.Err
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	audioCtx, stopAudio := context.WithCancel(ctx)
@@ -88,7 +89,13 @@ func (o *ingest) runDemuxed(ctx context.Context, videoURL, audioURL string) erro
 		audioErr = <-audioDone
 	}
 
-	flushErr := m.flush()
+	var flushErr error
+	if !o.cfg.retainedOrigin || stopped() == nil {
+		// Video still waiting for its audio goes out without it. An ingest that
+		// was stopped on an Origin that keeps the Broadcast leaves both to the
+		// next one.
+		flushErr = m.flush()
+	}
 	switch {
 	case videoErr != nil:
 		return videoErr
@@ -134,6 +141,8 @@ type demuxMerger struct {
 	// audioEnd is where the latest audio fragment ends, in seconds.
 	audioEnd float64
 	started  bool
+	// audioURI names the last audio segment joined to the video.
+	audioURI string
 
 	// err is a Sink failure, returned from every call after it.
 	err error
@@ -315,6 +324,7 @@ func (m *demuxMerger) drain(final bool) error {
 					break
 				}
 				m.audio = m.audio[1:]
+				m.audioURI = a.seg.URI
 				if !m.started && !math.IsNaN(a.end) && !math.IsNaN(v.start) && a.end <= v.start {
 					// Audio from before the first video segment: nothing to
 					// play it against.
@@ -328,6 +338,7 @@ func (m *demuxMerger) drain(final bool) error {
 				body = append(body, frag...)
 			}
 		}
+		v.seg.AudioURI = m.audioURI
 		if err := m.sink.Segment(v.seg, body); err != nil {
 			return err
 		}

@@ -136,7 +136,7 @@ release:
     name: recorder
   # The CLI installers, served from releases/latest/download/ like every other
   # artifact, which is where the vodlabs.io/install.sh and install.ps1
-  # redirects point. See docs/install.md.
+  # redirects point. See https://vodlabs.io/docs/install/.
   extra_files:
     - glob: ./scripts/install.sh
     - glob: ./scripts/install.ps1

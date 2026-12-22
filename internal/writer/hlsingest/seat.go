@@ -48,13 +48,19 @@ type instagramSeat struct{ *instagram.Seat }
 
 func (s instagramSeat) master() string { return s.MasterURL }
 
-// retained implements retainedSeat: an Instagram broadcast keeps every segment
+// place implements retainedSeat: an Instagram broadcast keeps every segment
 // until it ends.
-func (s instagramSeat) retained() bool { return true }
+func (s instagramSeat) place(segment, audio string) string { return s.Place(segment, audio) }
 
 // retainedSeat is a seat on an Origin that keeps every segment of the Broadcast,
-// so a fetch that fails can be tried again at leisure.
-type retainedSeat interface{ retained() bool }
+// so a fetch that fails can be tried again at leisure, and an ingest that starts
+// again can read on from where the one before it stopped.
+type retainedSeat interface {
+	// place names how far a recording has got once it holds the segment at this
+	// URL, joined with the audio rendition's up to the one at audio (empty when
+	// none is). openSeat takes it to carry on from there.
+	place(segment, audio string) string
+}
 
 // isSeatURL reports whether u names a broadcast recorded through a seat.
 func isSeatURL(u string) bool {
@@ -64,10 +70,11 @@ func isSeatURL(u string) bool {
 
 // openSeat takes a seat on the broadcast u names. login signs a Fansly seat's
 // channel reads, a CameraPrive seat's room reads, or an FC2 Live seat's channel
-// reads and control socket, in as the recorder's user.
-func openSeat(ctx context.Context, u string, client *http.Client, userAgent string, login map[string]string, logger *slog.Logger) (seat, error) {
+// reads and control socket, in as the recorder's user. after is the place an
+// earlier recording got to, for a retainedSeat to carry on from.
+func openSeat(ctx context.Context, u string, client *http.Client, userAgent string, login map[string]string, after string, logger *slog.Logger) (seat, error) {
 	if instagram.IsURL(u) {
-		s, err := instagram.Open(ctx, u, client, userAgent, logger)
+		s, err := instagram.Open(ctx, u, client, userAgent, after, logger)
 		if err != nil {
 			return nil, err
 		}

@@ -117,8 +117,9 @@ type Config struct {
 	SegmentRename *stream.SegmentRename
 	// Tail is the Session's memory of the segments it recorded last. Segments
 	// at the start of this ingest that it already holds are skipped, so a part
-	// starting at the live edge does not repeat the end of the part before it.
-	// Nil records every segment.
+	// starting at the live edge does not repeat the end of the part before it. On
+	// an Origin that keeps the whole Broadcast, the ingest starts after the last
+	// one instead. Nil records every segment.
 	Tail *Tail
 	// retainedOrigin is set for an Origin whose seat keeps every segment of the
 	// Broadcast (see retainedSeat): a failed fetch costs nothing but a later retry,
@@ -175,6 +176,10 @@ type Segment struct {
 	IsFMP4 bool
 	// Key is the encryption in effect, nil when the segment is unencrypted.
 	Key *Key
+	// AudioURI is the URL of the last segment of a separate audio rendition
+	// handed over so far, in this Segment or one before it. Empty when none has
+	// been.
+	AudioURI string
 }
 
 // Sink receives what one ingest reads, in playlist order.
@@ -226,7 +231,7 @@ func Run(
 	// Fansly channel's playlist is granted per seat: take one for this ingest
 	// and hold it while the playlist is read.
 	if isSeatURL(cfg.URL) {
-		seat, oerr := openSeat(ctx, cfg.URL, client, o.userAgent(), cfg.SeatLogin, logger)
+		seat, oerr := openSeat(ctx, cfg.URL, client, o.userAgent(), cfg.SeatLogin, cfg.Tail.Place(), logger)
 		if seatEnded(oerr) {
 			return nil
 		}
@@ -254,7 +259,10 @@ func Run(
 		o.client = seat.Client(client)
 		o.cfg.URL = seat.master()
 		if r, ok := seat.(retainedSeat); ok {
-			o.cfg.retainedOrigin = r.retained()
+			o.cfg.retainedOrigin = true
+			if cfg.Tail != nil {
+				o.sink = placeSink{Sink: sink, place: r.place, tail: cfg.Tail}
+			}
 		}
 	}
 

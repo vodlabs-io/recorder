@@ -98,6 +98,33 @@ func (c *Carryover) SeedHLSTail(hashes []string) {
 	}
 }
 
+// HLSPlace returns how far into its broadcast the HLS writer has got, for a
+// Session to keep across a restart. Empty unless the origin keeps the whole
+// broadcast (see hlsingest.Tail).
+func (c *Carryover) HLSPlace() string {
+	if c == nil {
+		return ""
+	}
+	return c.hlsTail.Place()
+}
+
+// SeedHLSPlace has the next Part go on from place, as HLSPlace returned it.
+func (c *Carryover) SeedHLSPlace(place string) {
+	if c == nil {
+		return
+	}
+	c.hlsTail.SetPlace(place)
+}
+
+// OnHLSPlace has save called with the new place after each segment that moves
+// it. Set it before a Part records.
+func (c *Carryover) OnHLSPlace(save func(place string)) {
+	if c == nil {
+		return
+	}
+	c.hlsTail.OnPlace(save)
+}
+
 // Close releases anything still held open. Safe on a nil Carryover, so a
 // Session that ended before building one can call it unconditionally.
 func (c *Carryover) Close() {

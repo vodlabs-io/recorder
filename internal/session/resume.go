@@ -93,6 +93,9 @@ type checkpoint struct {
 	// HLSTail names the segments the session recorded last (see
 	// hlsingest.Tail), so the part a resume starts does not repeat them.
 	HLSTail []string `json:"hls_tail,omitempty"`
+	// HLSPlace is how far into the broadcast the session had got, on an origin
+	// that keeps all of it. The part in progress keeps its own (see place.go).
+	HLSPlace string `json:"hls_place,omitempty"`
 	// InterruptedAt is when the session stopped, zero while it records.
 	InterruptedAt time.Time `json:"interrupted_at,omitzero"`
 	Reason        string    `json:"reason,omitempty"`
@@ -191,36 +194,24 @@ func (s *resumeStore) path(sessionID string) string {
 	return filepath.Join(s.dir, sessionID+".json")
 }
 
-// save atomically writes cp to its file.
+// save atomically writes cp to its file, which then holds the session's place in
+// the broadcast.
 func (s *resumeStore) save(cp *checkpoint) error {
 	cp.Version = checkpointVersion
 	data, err := json.Marshal(cp)
 	if err != nil {
 		return fmt.Errorf("marshal checkpoint: %w", err)
 	}
-	tmp, err := os.CreateTemp(s.dir, ".checkpoint-*")
-	if err != nil {
-		return fmt.Errorf("create checkpoint: %w", err)
+	if err := replaceFile(s.path(cp.SessionID), data); err != nil {
+		return fmt.Errorf("save checkpoint: %w", err)
 	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return fmt.Errorf("write checkpoint: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return fmt.Errorf("close checkpoint: %w", err)
-	}
-	if err := os.Rename(tmpName, s.path(cp.SessionID)); err != nil {
-		os.Remove(tmpName)
-		return fmt.Errorf("rename checkpoint into place: %w", err)
-	}
+	removePlace(s.dir, cp.SessionID)
 	return nil
 }
 
 // remove deletes a session's checkpoint file.
 func (s *resumeStore) remove(sessionID string) {
+	removePlace(s.dir, sessionID)
 	// One left behind is finished again at the next start, which processing's
 	// idempotent jobs make harmless.
 	_ = os.Remove(s.path(sessionID))

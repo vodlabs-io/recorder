@@ -50,6 +50,15 @@ type setLoginHealthRequest struct {
 	Healthy  bool   `json:"healthy"`
 }
 
+// loginStatus is one entry of platformlogin.list.
+type loginStatus struct {
+	platformauth.Status
+	// Pasted reports a login stored from a raw Cookie header. The desktop's
+	// login window never held its session, so a refresh there can neither renew
+	// it nor tell whether the platform ended it.
+	Pasted bool `json:"pasted,omitempty"`
+}
+
 func (s *Service) handlePlatformLoginSet(req micro.Request) {
 	if s.cookies == nil {
 		respond(req, fail(errInternal, "cookie store unavailable"))
@@ -296,7 +305,24 @@ func (s *Service) handlePlatformLoginList(req micro.Request) {
 		respond(req, failLogins("failed to list logins", err))
 		return
 	}
-	respond(req, OK(list))
+	logins := make([]loginStatus, 0, len(list))
+	for _, st := range list {
+		sess, ok := s.cookies.Get(st.Platform)
+		logins = append(logins, loginStatus{Status: st, Pasted: ok && isPasted(sess.Cookies)})
+	}
+	respond(req, OK(logins))
+}
+
+// isPasted reports whether a jar came from a raw Cookie header, which names no
+// cookie's domain. The desktop's sign-in window captures one for every cookie,
+// and a renewed token can add a cookie with one to a pasted jar.
+func isPasted(cookies []platformauth.Cookie) bool {
+	for _, c := range cookies {
+		if c.Domain == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // failLogins is the reply to a request the login store failed. Logins that are

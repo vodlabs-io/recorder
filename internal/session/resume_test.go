@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -518,6 +519,74 @@ func TestCheckpointCarriesHLSTail(t *testing.T) {
 	r.restore(cp)
 	if got := r.carryover.HLSTail(); len(got) != 2 || got[0] != "h1" || got[1] != "h2" {
 		t.Fatalf("restored tail = %v", got)
+	}
+}
+
+// The checkpoint carries the session's place in a broadcast its origin keeps
+// whole, and a finished session leaves nothing of it.
+func TestCheckpointCarriesHLSPlace(t *testing.T) {
+	r, _ := resumeRegistry(t)
+	w := r.dormantWorker(heldCheckpoint(t))
+	defer w.closeLog()
+	w.carryover.SeedHLSPlace("at 7")
+	if err := r.resume.save(w.checkpoint(nil)); err != nil {
+		t.Fatal(err)
+	}
+	_, cps, err := openResumeStore(r.resume.dir)
+	if err != nil || len(cps) != 1 {
+		t.Fatalf("reopen: %d checkpoints, %v", len(cps), err)
+	}
+	resumed := r.dormantWorker(cps[0])
+	defer resumed.closeLog()
+	if got := resumed.carryover.HLSPlace(); got != "at 7" {
+		t.Fatalf("restored place = %q", got)
+	}
+
+	placeSaver(r.resume.dir, w.SessionID, w.logger)("at 8")
+	r.resume.remove(w.SessionID)
+	if left, _ := os.ReadDir(r.resume.dir); len(left) != 0 {
+		t.Fatalf("a finished session left %v", left)
+	}
+}
+
+// A recorder that stops without warning resumes from the last segment its part
+// recorded, or from the part's start when it held too little to keep.
+func TestCrashedPartGoesOnFromItsPlace(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		bytes int
+		want  string
+	}{
+		{"part kept", 200 << 10, "at 9"},
+		{"part too small to keep", 1 << 10, "at 7"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r, _ := resumeRegistry(t)
+			cp := heldCheckpoint(t)
+			cp.InterruptedAt, cp.Reason, cp.HLSPlace = time.Time{}, "", "at 7"
+			dir := filepath.Join(cp.BaseOutDir, "pt2_best")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "000000.m4s"), make([]byte, tt.bytes), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cp.Current = &currentPart{Stem: "pt2_best", Path: dir, Index: 2, Start: time.Now().Add(-time.Minute)}
+			if err := r.resume.save(cp); err != nil {
+				t.Fatal(err)
+			}
+			save := placeSaver(r.resume.dir, cp.SessionID, slog.New(slog.DiscardHandler))
+			save("at 8")
+			save("at 9")
+
+			// Opened twice, as by a recorder that stops again before resuming.
+			for range 2 {
+				r.openResume(r.resume.dir)
+				if got := r.resume.peek(resumeKey); got == nil || got.HLSPlace != tt.want {
+					t.Fatalf("recovered = %+v, want the place %q", got, tt.want)
+				}
+			}
+		})
 	}
 }
 

@@ -286,6 +286,7 @@ func (w *worker) Run(ctx context.Context) error {
 				Start:             w.output.CurrentPart.StartTime,
 				AfterConfigChange: w.afterConfigChange,
 			})
+			startPlace := w.carryover.HLSPlace()
 			// One channel per part, so no increment outlives the part that
 			// earned it.
 			progressCh := make(chan int64, progressBufSize)
@@ -351,6 +352,8 @@ func (w *worker) Run(ctx context.Context) error {
 				} else {
 					w.logger.Info("No data recorded for part", "part_index", w.output.PartIndex)
 				}
+				// What it held is still to record.
+				w.carryover.SeedHLSPlace(startPlace)
 				if err := w.deleteEmptyPart(); err != nil {
 					w.logger.Warn("Failed to delete empty part", "error", err)
 				}

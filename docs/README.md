@@ -1,22 +1,21 @@
 # VodLabs Recorder user guide
 
-- [Installing](install.md): the desktop app and the `vod` command-line tool,
-  and the first-launch warnings on each system.
-- [Running in Docker](docker.md): the recorder on a server or NAS, with its
-  Web UI in the browser.
-- [Getting started](getting-started.md): add a streamer, and find your
-  recordings.
-- [Supported platforms](platforms.md)
-- [Signing in to platforms](platform-sign-in.md): record streams that need an
-  account.
-- [Command-line reference](cli.md): every `vod` command.
-- [Using the recorder from an AI agent or a script](agents.md)
-- [Configuration](configuration.md): settings, the config files, and where
-  everything is stored.
-- [Troubleshooting](troubleshooting.md)
-- [FAQ](faq.md)
+The user guide is at **<https://vodlabs.io/docs/>**. The files here only point to
+its pages, so that older links keep working.
 
-How the recorder works with the VodLabs service:
+- [Installing](https://vodlabs.io/docs/install/)
+- [Running in Docker](https://vodlabs.io/docs/docker/)
+- [Getting started](https://vodlabs.io/docs/getting-started/)
+- [Supported platforms](https://vodlabs.io/docs/platforms/)
+- [Signing in to platforms](https://vodlabs.io/docs/platform-sign-in/)
+- [Command-line reference](https://vodlabs.io/docs/cli/)
+- [Using the recorder from an AI agent or a script](https://vodlabs.io/docs/agents/)
+- [Configuration](https://vodlabs.io/docs/configuration/)
+- [Troubleshooting](https://vodlabs.io/docs/troubleshooting/)
+- [FAQ](https://vodlabs.io/docs/faq/)
+- [What the recorder sends to VodLabs](https://vodlabs.io/docs/data/)
+- [Architecture](https://vodlabs.io/docs/architecture/)
 
-- [What the recorder sends to VodLabs](data.md)
-- [Architecture](architecture.md)
+Spotted a mistake in the guide?
+[Open an issue](https://github.com/vodlabs-io/recorder/issues/new/choose). If a pull request
+here changes something the guide describes, say so in it.

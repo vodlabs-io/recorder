@@ -219,7 +219,10 @@ mock.module("./partitioned-window", () => ({
       (handlers.get(event) ?? []).forEach((handler) => handler(e));
     const w: FakeWindow = {
       closed: false,
-      navigate: (url) => fire("did-navigate", { data: { detail: url } }),
+      navigate: (url) => {
+        fire("did-navigate", { data: { detail: url } });
+        fire("dom-ready", { data: { detail: url } });
+      },
     };
     if (!opts.hidden) windows.push(w);
     liveViews.set(partition, (liveViews.get(partition) ?? 0) + 1);
@@ -361,6 +364,166 @@ describe("runPlatformLogin", () => {
 // The app closes a login's hidden webview when nothing uses it, so signing out
 // has none open: the wipe opens one, or the next sign-in would be captured at
 // once as the account just signed out of (GitHub #200, #258).
+// What a refresh found is remembered per login and by time, so each test gets a
+// login of its own, on a later day than the last.
+let refreshLogins = 0;
+
+// refreshDaemon answers what a background refresh asks the daemon about its
+// Twitch login, and keeps what the refresh tells it.
+function refreshDaemon(login: { pasted?: boolean } = {}) {
+  const state = { healthy: true, last_checked_at: 0, captured_at: ++refreshLogins * 1000 };
+  const told: string[] = [];
+  const session = {
+    request: async (subject: string, payload?: unknown) => {
+      if (subject === Subjects.platforms) {
+        return [
+          {
+            name: "twitch",
+            login: {
+              url: "https://www.twitch.tv/login",
+              cookie_domains: ["twitch.tv"],
+              session_cookie: "auth-token",
+            },
+          },
+        ];
+      }
+      if (subject === Subjects.platformLoginList) {
+        return [{ platform: "twitch", ...state, ...login }];
+      }
+      if (subject === Subjects.platformLoginSet) {
+        told.push("stored");
+        state.captured_at++;
+        return {};
+      }
+      if (subject === Subjects.platformLoginHealth) {
+        state.healthy = (payload as { healthy: boolean }).healthy;
+        state.last_checked_at = Math.floor(Date.now() / 1000);
+        told.push(state.healthy ? "healthy" : "expired");
+        return true;
+      }
+      throw new Error(`unexpected request ${subject}`);
+    },
+  } as unknown as DaemonSession;
+  return { session, state, told };
+}
+
+describe("refreshPlatformLogin", () => {
+  const signedIn = () => [twitchCookie("auth-token", "t"), twitchCookie("unique_id", "u")];
+  const signedOut = () => [twitchCookie("unique_id", "u")];
+  // What Date.now() reads. Only sweep moves it.
+  let now = 0;
+
+  // sweep runs one background refresh, sweepMs after the one before it.
+  async function sweep(session: DaemonSession, sweepMs = 10 * 60 * 1000): Promise<string> {
+    now += sweepMs;
+    const done = refreshPlatformLogin(session, "twitch");
+    for (let i = 0; i < 12; i++) await advance(1000);
+    return done;
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    closeBrowserContexts();
+    liveViews.clear();
+    jars.clear();
+    windows.length = 0;
+    now = Date.UTC(2027, 0, 1 + refreshLogins);
+    spyOn(Date, "now").mockImplementation(() => now);
+    spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    (console.warn as unknown as { mockRestore?: () => void }).mockRestore?.();
+    (Date.now as unknown as { mockRestore?: () => void }).mockRestore?.();
+    jest.useRealTimers();
+  });
+
+  test("a cookie read that comes back empty says nothing about the login", async () => {
+    const { session, told } = refreshDaemon();
+
+    for (let i = 0; i < 4; i++) expect(await sweep(session)).toBe("failed");
+    expect(told).toEqual([]);
+
+    jars.set("persist:twitch", signedIn());
+    expect(await sweep(session)).toBe("refreshed");
+    expect(told).toEqual(["stored"]);
+  });
+
+  test("one refresh without the session cookie doesn't expire the login", async () => {
+    const { session, told } = refreshDaemon();
+
+    jars.set("persist:twitch", signedOut());
+    expect(await sweep(session)).toBe("unconfirmed");
+    jars.set("persist:twitch", signedIn());
+    expect(await sweep(session)).toBe("refreshed");
+    jars.set("persist:twitch", signedOut());
+    expect(await sweep(session)).toBe("unconfirmed");
+
+    expect(told).toEqual(["stored"]);
+  });
+
+  test("a second refresh in a row without it does, and the page is then left alone", async () => {
+    const { session, told } = refreshDaemon();
+    jars.set("persist:twitch", signedOut());
+
+    expect(await sweep(session)).toBe("unconfirmed");
+    expect(await sweep(session)).toBe("logged_out");
+    expect(await sweep(session)).toBe("skipped");
+
+    expect(told).toEqual(["expired"]);
+  });
+
+  test("a new sign-in starts the count again", async () => {
+    const { session, state, told } = refreshDaemon();
+    jars.set("persist:twitch", signedOut());
+
+    expect(await sweep(session)).toBe("unconfirmed");
+    state.captured_at += 100;
+    expect(await sweep(session)).toBe("unconfirmed");
+
+    expect(told).toEqual([]);
+  });
+
+  test("an expired login recovers when its session is found again", async () => {
+    const { session, state, told } = refreshDaemon();
+    jars.set("persist:twitch", signedOut());
+    await sweep(session);
+    expect(await sweep(session)).toBe("logged_out");
+
+    jars.set("persist:twitch", signedIn());
+    expect(await sweep(session, 60 * 60 * 1000)).toBe("refreshed");
+
+    expect(told).toEqual(["expired", "stored", "healthy"]);
+    expect(state.healthy).toBe(true);
+  });
+
+  test("a login a signed-in check has turned away since stays expired", async () => {
+    const { session, state, told } = refreshDaemon();
+    jars.set("persist:twitch", signedOut());
+    await sweep(session);
+    expect(await sweep(session)).toBe("logged_out");
+    state.last_checked_at = Math.floor(Date.now() / 1000) + 60;
+    expect(await sweep(session, 60 * 60 * 1000)).toBe("logged_out");
+
+    jars.set("persist:twitch", signedIn());
+    expect(await sweep(session, 60 * 60 * 1000)).toBe("refreshed");
+
+    expect(told).toEqual(["expired", "stored"]);
+    expect(state.healthy).toBe(false);
+  });
+
+  test("leaves a pasted login alone, whatever the login window holds", async () => {
+    const { session, told } = refreshDaemon({ pasted: true });
+
+    jars.set("persist:twitch", signedOut());
+    expect(await sweep(session)).toBe("skipped");
+    // Another account's session, from a sign-in the paste replaced.
+    jars.set("persist:twitch", signedIn());
+    expect(await sweep(session)).toBe("skipped");
+
+    expect(told).toEqual([]);
+  });
+});
+
 describe("signOutPlatform", () => {
   beforeEach(() => {
     jest.useFakeTimers();
