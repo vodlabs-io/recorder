@@ -17,6 +17,7 @@ func TestSessionFailureLevel(t *testing.T) {
 		want   slog.Level
 	}{
 		{errors.New("stream is restricted"), streamer.StatusRestricted, slog.LevelWarn},
+		{errors.New("stream needs a platform login"), streamer.StatusAuthRequired, slog.LevelWarn},
 		{errors.New("streamer account is unavailable"), streamer.StatusDefunct, slog.LevelWarn},
 		{errors.New("status is unknown"), streamer.StatusUnknown, slog.LevelError},
 		{fmt.Errorf("part: %w", vlerror.ErrWriteFailed), streamer.StatusRestricted, slog.LevelError},
@@ -40,6 +41,7 @@ func TestFailureCause(t *testing.T) {
 		{fmt.Errorf("%w: %w", errNoVariant, errors.New("vp9")), streamer.StatusLive, "no-variant"},
 		{fmt.Errorf("part: %w", vlerror.ErrWriteFailed), streamer.StatusRestricted, "write-failed"},
 		{errors.New("stream is restricted"), streamer.StatusRestricted, "status-restricted"},
+		{errors.New("stream needs a platform login"), streamer.StatusAuthRequired, "status-auth_required"},
 		{errors.New("status is unknown"), streamer.StatusUnknown, "other"},
 	}
 	for _, c := range cases {
