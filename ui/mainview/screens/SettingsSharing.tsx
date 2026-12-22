@@ -37,7 +37,7 @@ import { platformDisplayName } from "@/data/supported-platforms"
 import { formatBytes } from "@/lib/utils"
 
 // What Sharing sends and keeps, in the Recorder's own docs.
-const DATA_DOC_URL = "https://github.com/vodlabs-io/recorder/blob/main/docs/data.md#sharing"
+const DATA_DOC_URL = "https://vodlabs.io/docs/data/#sharing"
 
 // How many VODs the list shows before "Show more".
 const PAGE = 100

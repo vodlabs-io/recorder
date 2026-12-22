@@ -31,7 +31,7 @@ func checkContainerDir(dir string) error {
 		"Give that user the folder mounted at %s, e.g. on the host:\n"+
 		"  sudo chown -R %d:%d <host folder>\n"+
 		"or run the container as the folder's owner with user: \"<uid>:<gid>\" "+
-		"(PUID/PGID in the compose file's .env). See docs/docker.md",
+		"(PUID/PGID in the compose file's .env). See https://vodlabs.io/docs/docker/",
 		dir, uid, gid, err, dir, uid, gid)
 }
 

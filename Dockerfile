@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 # The VodLabs Recorder daemon with its Web UI, for a server or NAS with no
-# desktop. See docs/docker.md.
+# desktop. See https://vodlabs.io/docs/docker/.
 #
 # Base images are pinned by digest; Dependabot refreshes the digests.
 
@@ -91,7 +91,7 @@ LABEL org.opencontainers.image.title="VodLabs Recorder" \
       org.opencontainers.image.description="Records live streams; the daemon with its Web UI" \
       org.opencontainers.image.source="https://github.com/vodlabs-io/recorder" \
       org.opencontainers.image.url="https://vodlabs.io" \
-      org.opencontainers.image.documentation="https://github.com/vodlabs-io/recorder/blob/main/docs/docker.md" \
+      org.opencontainers.image.documentation="https://vodlabs.io/docs/docker/" \
       org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}"

@@ -20,7 +20,7 @@ import { formEdited, formFrom, nextForm, type ProxyForm } from "@/lib/proxy-form
 import { looksLikeProxyLink, parseProxyLink } from "@/lib/proxy-link"
 import { appStore } from "@/state/app-state"
 
-const DOCS_URL = "https://github.com/vodlabs-io/recorder/blob/main/docs/configuration.md#proxy"
+const DOCS_URL = "https://vodlabs.io/docs/configuration/#proxy"
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
