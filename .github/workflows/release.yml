@@ -44,9 +44,8 @@ jobs:
       # Creates the Sentry release; those steps are skipped while unset.
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
     steps:
-      # A tag push publishes, so check before anything is built.
-      # macOS builds are never published unsigned; Windows ones are, with a
-      # warning, until the Artifact Signing account is set up.
+      # A tag push publishes, so check before anything is built: neither macOS
+      # nor Windows builds are published unsigned.
       - name: Require signing configuration
         if: github.event_name == 'push'
         run: |
@@ -56,9 +55,12 @@ jobs:
               exit 1
             fi
           done
-          if [ -z "$WINDOWS_SIGN_ACCOUNT" ]; then
-            echo "::warning::WINDOWS_SIGN_ACCOUNT is not set; publishing unsigned vod.exe and vlrecd.exe"
-          fi
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID WINDOWS_SIGN_ENDPOINT WINDOWS_SIGN_ACCOUNT WINDOWS_SIGN_PROFILE; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Variable $name is not set; refusing to publish unsigned Windows builds"
+              exit 1
+            fi
+          done
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -338,13 +340,14 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
-      # Without the configuration the Windows app builds unsigned, with a
-      # warning on tag pushes. Signing happens inside the build, in the
-      # postBuild hook.
-      - name: Warn about an unsigned Windows build
+      # Tag pushes never build the Windows app unsigned; manual runs always do.
+      # Signing happens inside the build, in the postBuild hook.
+      - name: Refuse an unsigned Windows build
         if: runner.os == 'Windows' && github.event_name == 'push' && env.WINDOWS_SIGN_ACCOUNT == ''
         shell: bash
-        run: echo "::warning::WINDOWS_SIGN_ACCOUNT is not set; publishing an unsigned Windows build"
+        run: |
+          echo "::error::Variable WINDOWS_SIGN_ACCOUNT is not set; refusing to publish an unsigned Windows build"
+          exit 1
 
       - name: Set up Windows signing
         id: winsigning

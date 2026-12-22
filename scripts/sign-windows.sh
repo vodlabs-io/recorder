@@ -10,8 +10,8 @@
 #   WINDOWS_SIGN_ENDPOINT   account endpoint host, e.g. eus.codesigning.azure.net
 #   WINDOWS_SIGN_ACCOUNT    Artifact Signing account name
 #   WINDOWS_SIGN_PROFILE    certificate profile name
-# Without WINDOWS_SIGN_ACCOUNT it signs nothing, and the release workflow
-# warns that it's publishing unsigned Windows builds.
+# Without WINDOWS_SIGN_ACCOUNT it signs nothing; the release workflow refuses to
+# publish then.
 #
 # Usage: sign-windows.sh FILE...
 set -euo pipefail
