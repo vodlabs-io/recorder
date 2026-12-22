@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from
 import { Session } from "electrobun/main";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import { Subjects } from "../../../shared/daemon/subjects";
-import { COOKIE_PREFIX } from "./browser-context";
+import { closeBrowserContexts, COOKIE_PREFIX } from "./browser-context";
 import {
   hostAllowed,
   keepSessionCookies,
   refreshPlatformLogin,
   runPlatformLogin,
+  signOutPlatform,
   storageCookieScript,
 } from "./platform-login";
 
@@ -163,7 +164,12 @@ type FakeCookie = {
 type FakeWindow = { closed: boolean; navigate(url: string): void };
 
 const jars = new Map<string, FakeCookie[]>();
+// The sign-in windows opened, and how many live webviews each partition has,
+// the app's hidden ones included.
 const windows: FakeWindow[] = [];
+const liveViews = new Map<string, number>();
+// The partitions holding a session in local storage.
+const localStorages = new Set<string>();
 const twitchJar = (): FakeCookie[] => jars.get("persist:twitch") ?? [];
 const twitchCookie = (name: string, value: string): FakeCookie => ({
   name,
@@ -175,9 +181,15 @@ Object.assign(Session, {
   fromPartition: (partition: string) => ({
     cookies: {
       get: () => jars.get(partition) ?? [],
-      clear: () => jars.set(partition, []),
-      remove: (_url: string, name: string) =>
-        jars.set(partition, (jars.get(partition) ?? []).filter((c) => c.name !== name)),
+      // Like the native side: clearing and removing reach a partition only
+      // through one of its live webviews, and say nothing when there is none.
+      clear: () => {
+        if (liveViews.get(partition)) jars.set(partition, []);
+      },
+      remove: (_url: string, name: string) => {
+        if (!liveViews.get(partition)) return;
+        jars.set(partition, (jars.get(partition) ?? []).filter((c) => c.name !== name));
+      },
       set: (cookie: FakeCookie) => {
         const jar = jars.get(partition) ?? [];
         const same = (c: FakeCookie) => c.name === cookie.name && c.domain === cookie.domain;
@@ -188,12 +200,17 @@ Object.assign(Session, {
         return true;
       },
     },
-    clearStorageData: () => {},
+    // The native side matches these names one by one: "all" is none of them.
+    clearStorageData: (types: string[] | "all") => {
+      if (!liveViews.get(partition) || types === "all") return;
+      if (types.includes("cookies")) jars.set(partition, []);
+      if (types.includes("localStorage")) localStorages.delete(partition);
+    },
   }),
 });
 
 mock.module("./partitioned-window", () => ({
-  createPartitionedWindow: () => {
+  createPartitionedWindow: (opts: { hidden?: boolean }, partition: string) => {
     const handlers = new Map<string, ((e: unknown) => void)[]>();
     const on = (event: string, handler: (e: unknown) => void) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
@@ -203,10 +220,18 @@ mock.module("./partitioned-window", () => ({
       closed: false,
       navigate: (url) => fire("did-navigate", { data: { detail: url } }),
     };
-    windows.push(w);
+    if (!opts.hidden) windows.push(w);
+    liveViews.set(partition, (liveViews.get(partition) ?? 0) + 1);
+    const close = () => {
+      if (w.closed) return;
+      w.closed = true;
+      liveViews.set(partition, (liveViews.get(partition) ?? 0) - 1);
+    };
+    const loadURL = (url: string) => queueMicrotask(() => w.navigate(url));
+    loadURL("about:blank");
     return {
-      win: { on, close: () => (w.closed = true) },
-      view: { on, executeJavascript: () => {}, remove: () => {} },
+      win: { on, close },
+      view: { on, executeJavascript: () => {}, remove: () => {}, loadURL },
     };
   },
 }));
@@ -237,6 +262,7 @@ function signInDaemon(stored: { healthy: boolean } | null) {
         sets.push(payload);
         return {};
       }
+      if (subject === Subjects.platformLoginRemove) return {};
       throw new Error(`unexpected request ${subject}`);
     },
   } as unknown as DaemonSession;
@@ -252,6 +278,8 @@ async function advance(ms: number): Promise<void> {
 describe("runPlatformLogin", () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    closeBrowserContexts();
+    liveViews.clear();
     jars.clear();
     windows.length = 0;
   });
@@ -308,6 +336,62 @@ describe("runPlatformLogin", () => {
       expect.objectContaining({
         cookies: [expect.objectContaining({ name: "auth-token", value: "new" })],
         sign_in: true,
+      }),
+    ]);
+  });
+});
+
+// The app closes a login's hidden webview when nothing uses it, so signing out
+// has none open: the wipe opens one, or the next sign-in would be captured at
+// once as the account just signed out of (GitHub #200, #258).
+describe("signOutPlatform", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    closeBrowserContexts();
+    liveViews.clear();
+    jars.clear();
+    windows.length = 0;
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("clears the login's web data when no webview of its partition is open", async () => {
+    jars.set("persist:twitch", [twitchCookie("auth-token", "old")]);
+    localStorages.add("persist:twitch");
+    const { session } = signInDaemon(null);
+    expect(liveViews.get("persist:twitch") ?? 0).toBe(0);
+
+    const done = signOutPlatform(session, "twitch");
+    await advance(0);
+    await advance(3000);
+    await done;
+
+    expect(twitchJar()).toEqual([]);
+    expect(localStorages.has("persist:twitch")).toBe(false);
+    expect(windows).toEqual([]);
+  });
+
+  test("the next sign-in waits for the user", async () => {
+    jars.set("persist:twitch", [twitchCookie("auth-token", "old")]);
+    const { session, sets } = signInDaemon(null);
+    const signedOut = signOutPlatform(session, "twitch");
+    await advance(3000);
+    await signedOut;
+
+    const done = runPlatformLogin(session, "twitch");
+    await advance(3000);
+    windows[0].navigate("https://www.twitch.tv/login");
+    await advance(5000);
+    expect(sets).toEqual([]);
+
+    jars.set("persist:twitch", [twitchCookie("auth-token", "other-account")]);
+    windows[0].navigate("https://www.twitch.tv/");
+    await advance(3000);
+    expect(await done).toBe(true);
+    expect(sets).toEqual([
+      expect.objectContaining({
+        cookies: [expect.objectContaining({ name: "auth-token", value: "other-account" })],
       }),
     ]);
   });

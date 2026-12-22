@@ -22,7 +22,7 @@ import { Session, Updater, type Cookie } from "electrobun/main";
 import { mkdirSync } from "fs";
 import { join } from "path";
 import type { GoogleSignInState, LoginFlow } from "../../../shared/types";
-import { withPartitionCookies } from "./browser-context";
+import { SITE_DATA, withPartitionCookies } from "./browser-context";
 
 // The partition that keeps the Google sign-in between sign-in windows. No page
 // is ever loaded in it.
@@ -283,7 +283,7 @@ async function forget(state: State): Promise<State> {
   await reach(GOOGLE_PARTITION, () => {
     const s = Session.fromPartition(GOOGLE_PARTITION);
     try {
-      s.clearStorageData("all");
+      s.clearStorageData(SITE_DATA);
     } catch (err) {
       console.error("google sign-in: clearStorageData failed", err);
     }
