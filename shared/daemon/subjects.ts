@@ -181,10 +181,10 @@ export const RETENTION_TIMEOUT_MS = 65_000;
 // the "daemon.>" watch.
 export const RETENTION_STATUS_KEY = "daemon.retention";
 
-// The KV key holding whether the daemon has obtained its client identity yet
-// (RegistrationState JSON). Only ever false before a daemon's first successful
-// registration; it keeps a first run that cannot reach the API from looking
-// like a broken install. Rides the "daemon.>" watch.
+// The KV key holding whether the daemon has its client identity yet
+// (RegistrationState JSON). False before a daemon's first successful
+// registration, and while a stored identity can't be read; it keeps either from
+// looking like a broken install. Rides the "daemon.>" watch.
 export const REGISTRATION_KEY = "daemon.registration";
 
 // Encode-queue KV keys (local-only "encode.>" prefix — mirrored to LOCAL

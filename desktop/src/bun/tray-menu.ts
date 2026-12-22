@@ -132,7 +132,12 @@ function attentionRows({
   if (daemon.blocked) {
     add("Blocked from the VodLabs service", DASHBOARD);
   } else if (daemon.registration && !daemon.registration.registered) {
-    add("Can't register with the VodLabs service", DASHBOARD);
+    add(
+      daemon.registration.locked
+        ? "Can't read this recorder's identity"
+        : "Can't register with the VodLabs service",
+      DASHBOARD,
+    );
   } else if (daemon.service?.clock_skew_sec) {
     add("This computer's clock is wrong", DASHBOARD);
   } else if (daemon.service && !daemon.service.reachable) {

@@ -30,7 +30,10 @@ To keep everything somewhere else, set `VLREC_CONFIG_DIR` and
 
 The recorder's identity with the VodLabs service, a key it generated for
 itself, is kept in your system keychain, or in `~/.vodlabs-creds.json` where
-there is no keychain. So is the username and password of a
+there is no keychain. `~/.vodlabs-identity-store` records which, so that a
+recorder started while the keychain is locked
+[waits for it](troubleshooting.md#this-recorder-cant-read-its-saved-identity).
+Also kept in the keychain is the username and password of a
 [proxy](#proxy) you set, which has no fallback file.
 
 ## config.toml

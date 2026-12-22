@@ -239,10 +239,14 @@ export type ProxyTestResult = {
 
 // RegistrationState mirrors the daemon's registration KV doc. A daemon needs an
 // identity before it can ask the API anything, and obtaining one is the single
-// startup step with no fallback — so a first run without a working connection
-// reports itself here rather than looking like an install that does nothing.
+// startup step with no fallback — so a first run without a working connection,
+// or a start whose keychain is still locked, reports itself here rather than
+// looking like an install that does nothing.
 export type RegistrationState = {
   registered: boolean;
+  // Set, with registered false, when the recorder has an identity but can't
+  // read it, as from a keychain that isn't unlocked yet.
+  locked?: boolean;
   // The last failure, so the UI can say why instead of sending the user to the
   // logs. Absent once registered.
   error?: string;
