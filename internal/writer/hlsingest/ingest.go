@@ -515,11 +515,10 @@ func (o *ingest) run(ctx context.Context, playlistURL string) error {
 		pre := o.prefetch(ctx, o.unseenURLs(media.Segments, playlistURL, seen), fetchBudget)
 		// The EXT-X-KEY in effect, carried down the playlist: the parser
 		// attaches a tag to the one segment after it, but it applies until
-		// the next.
+		// the next. Segments ahead of the first tag are unencrypted, and
+		// media.Keys does not say where that is: it holds the first tag
+		// wherever it appears, which its segment carries too.
 		var effKey *m3u8.Key
-		if len(media.Keys) > 0 {
-			effKey = &media.Keys[len(media.Keys)-1]
-		}
 		for _, seg := range media.Segments {
 			if seg == nil || seg.URI == "" {
 				continue
