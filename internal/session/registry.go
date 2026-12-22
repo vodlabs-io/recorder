@@ -532,7 +532,10 @@ func (r *Registry) openResume(dir string) {
 		r.logger.Warn("Some session checkpoints could not be read", "error", err)
 	}
 	r.resume = store
+	downloadDir := r.sessionCfg().DownloadDir
 	for _, cp := range cps {
+		// A checkpoint may spell its folder another way than the disk does.
+		cp.BaseOutDir = recording.DirOnDisk(hostOS, downloadDir, cp.BaseOutDir)
 		if cp.InterruptedAt.IsZero() {
 			cp = r.recoverCrashed(cp)
 		}

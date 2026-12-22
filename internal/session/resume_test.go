@@ -553,3 +553,30 @@ func TestCrashedHLSPartSeedsTheTail(t *testing.T) {
 		t.Fatalf("tail after crash = %v", got)
 	}
 }
+
+// A checkpoint kept under "luna." is held under the folder Windows lists, so
+// the VOD Archive leaves the session alone while it waits.
+func TestOpenResumeAlignsTheFolderWithTheDisk(t *testing.T) {
+	onWindows(t)
+	r, _ := resumeRegistry(t)
+	onDisk := filepath.Join(r.cfg.DownloadDir, "twitch", "luna", "S1")
+	if err := os.MkdirAll(onDisk, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cp := heldCheckpoint(t)
+	cp.Username = "luna."
+	cp.BaseOutDir = filepath.Join(r.cfg.DownloadDir, "twitch", "luna.", "S1")
+	if err := r.resume.save(cp); err != nil {
+		t.Fatal(err)
+	}
+
+	r.openResume(r.resume.dir)
+	if got := r.ActiveSessionDirs(); len(got) != 1 || got[0] != onDisk {
+		t.Errorf("ActiveSessionDirs = %q, want %q", got, onDisk)
+	}
+	str := liveState(cp.LiveStart)
+	str.Username = "luna."
+	if got := r.takeResumable(str); got == nil || got.BaseOutDir != onDisk {
+		t.Errorf("takeResumable = %+v, want the session in %q", got, onDisk)
+	}
+}

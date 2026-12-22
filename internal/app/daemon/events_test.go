@@ -173,3 +173,26 @@ func TestResolveArchiveDirFallbackRelDir(t *testing.T) {
 		t.Errorf("relDir = %q, want %q", gotRel, want)
 	}
 }
+
+// A session moves to the folder Windows can create, whichever layout names it.
+func TestArchiveRelDirOnWindows(t *testing.T) {
+	luna := streamer.StreamerKey{Platform: "tiktok", Username: "luna."}
+	root := t.TempDir()
+	want := filepath.Join("tiktok", "luna", "S1")
+	for name, tc := range map[string]struct {
+		dir    string
+		inside bool
+	}{
+		"recorded folder":            {filepath.Join(root, "tiktok", "luna", "S1"), true},
+		"folder of an older session": {filepath.Join(root, "tiktok", "luna.", "S1"), true},
+		"fallback layout":            {filepath.Join(t.TempDir(), "S1"), false},
+	} {
+		got, inside := archiveRelDir("windows", luna, root, tc.dir)
+		if got != want || inside != tc.inside {
+			t.Errorf("%s: archiveRelDir = %q, %v; want %q, %v", name, got, inside, want, tc.inside)
+		}
+	}
+	if got, _ := archiveRelDir("linux", luna, root, filepath.Join(root, "tiktok", "luna.", "S1")); got != filepath.Join("tiktok", "luna.", "S1") {
+		t.Errorf("archiveRelDir(linux) = %q, want the name kept", got)
+	}
+}

@@ -215,6 +215,91 @@ func TestSessionDirLeavesAnOlderSharedFolderAlone(t *testing.T) {
 	}
 }
 
+// The folder a session reports is the one a listing of the download folder
+// shows, on whatever system the test runs.
+func TestSessionDirMatchesTheListing(t *testing.T) {
+	now := time.Date(2026, 12, 21, 20, 0, 0, 0, time.FixedZone("+0100", 60*60))
+	for _, username := range []string{"luna", "luna.", "luna..", "luna ", ".luna.", "..."} {
+		for _, tmpl := range []string{"", "{platform}/{username}", "{datetime}/{username}"} {
+			root := t.TempDir()
+			dir, err := sessionDir(root, tmpl, "tiktok", username, "S1", now)
+			if err != nil {
+				t.Errorf("sessionDir(%q, %q): %v", tmpl, username, err)
+				continue
+			}
+			if listed := deepestDir(t, root); listed != dir {
+				t.Errorf("sessionDir(%q, %q) = %q, listed as %q", tmpl, username, dir, listed)
+			}
+		}
+	}
+}
+
+func TestSessionDirDropsWhatWindowsDrops(t *testing.T) {
+	onWindows(t)
+	now := time.Date(2026, 12, 21, 20, 0, 0, 0, time.FixedZone("+0100", 60*60))
+	const stamp = "2026-12-21_20-00-00+0100"
+	for _, tt := range []struct{ tmpl, username, want string }{
+		{"", "luna.", "tiktok/luna/" + stamp},
+		{"", "luna. .", "tiktok/luna/" + stamp},
+		{"", ".luna", "tiktok/.luna/" + stamp},
+		{"", "...", "tiktok/" + stamp},
+		{"{datetime}/{username}", "luna.", stamp + "/luna"},
+		{"{username}./{session_id}", "luna", "luna/S1"},
+		// The start time ends the name, so the dot stays.
+		{"{platform}/{username}", "luna.", "tiktok/luna._" + stamp},
+	} {
+		root := t.TempDir()
+		dir, err := sessionDir(root, tt.tmpl, "tiktok", tt.username, "S1", now)
+		if err != nil {
+			t.Errorf("sessionDir(%q, %q): %v", tt.tmpl, tt.username, err)
+			continue
+		}
+		wantDir(t, root, dir, tt.want)
+	}
+}
+
+// "luna" and "luna." are two Streamers with one folder on Windows, and may
+// start recording in the same second.
+func TestSessionDirKeepsStreamersSharingAFolderApart(t *testing.T) {
+	onWindows(t)
+	root := t.TempDir()
+	now := time.Date(2026, 12, 21, 20, 0, 0, 0, time.FixedZone("+0100", 60*60))
+	luna, err := sessionDir(root, "", "tiktok", "luna", "S1", now)
+	if err != nil {
+		t.Fatalf("luna: %v", err)
+	}
+	lunaDot, err := sessionDir(root, "", "tiktok", "luna.", "S2", now)
+	if err != nil {
+		t.Fatalf("luna.: %v", err)
+	}
+	wantDir(t, root, luna, "tiktok/luna/2026-12-21_20-00-00+0100")
+	wantDir(t, root, lunaDot, "tiktok/luna/2026-12-21_20-00-00+0100_S2")
+}
+
+// onWindows makes session folders follow Windows' naming rules for one test.
+func onWindows(t *testing.T) {
+	t.Helper()
+	was := hostOS
+	hostOS = "windows"
+	t.Cleanup(func() { hostOS = was })
+}
+
+// deepestDir follows the only folder in each folder down from root, by the
+// names the listings give.
+func deepestDir(t *testing.T, root string) string {
+	t.Helper()
+	for {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) == 0 {
+			return root
+		}
+		root = filepath.Join(root, entries[0].Name())
+	}
+}
+
 func TestNamesSessionsApart(t *testing.T) {
 	for tmpl, want := range map[string]bool{
 		vlconfig.DefaultOutputTemplate:                true,
