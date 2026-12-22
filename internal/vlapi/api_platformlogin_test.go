@@ -279,6 +279,69 @@ func TestAccountLoginFlow(t *testing.T) {
 	}
 }
 
+// TestAccountLoginListPasted asserts platformlogin.list tells a login pasted as
+// a Cookie header from one the desktop's sign-in window captured: only the
+// second can be refreshed there.
+func TestAccountLoginListPasted(t *testing.T) {
+	keyring.MockInit()
+	nc, kv := newTestNATSKV(t)
+	store := platformauth.NewStore(platformauth.WithFilePath(filepath.Join(t.TempDir(), "cookies.json")))
+	logger, _ := vllog.NewFileLogger(vlconfig.LoggerConfig{Mode: "off", Level: "error"}, "test")
+	if _, err := Init(nc, vlconfig.AppConfig{}, nil, nil, nil, nil, logger,
+		testSignals(), make(chan streamer.StreamerRef, 1), kv, nil, StreamerFuncs{}, store, nil); err != nil {
+		t.Fatalf("vlapi init: %v", err)
+	}
+	pasted := func() bool {
+		t.Helper()
+		list, err := Request[any, []loginStatus](nc, "platformlogin.list", nil)
+		if err != nil {
+			t.Fatalf("list: %v", err)
+		}
+		if len(*list) != 1 || (*list)[0].Platform != "tiktok" {
+			t.Fatalf("unexpected list: %+v", *list)
+		}
+		return (*list)[0].Pasted
+	}
+
+	if _, err := Request[setLoginRequest, platformauth.Status](nc, "platformlogin.set", setLoginRequest{
+		Platform: "tiktok", CookieHeader: "sessionid=abc; sid_tt=def", SignIn: true,
+	}); err != nil {
+		t.Fatalf("paste: %v", err)
+	}
+	if !pasted() {
+		t.Error("a pasted login is not listed as pasted")
+	}
+
+	if _, err := Request[setLoginRequest, platformauth.Status](nc, "platformlogin.set", setLoginRequest{
+		Platform: "tiktok", SignIn: true,
+		Cookies: []platformauth.Cookie{{Name: "sessionid", Value: "xyz", Domain: ".tiktok.com", Path: "/"}},
+	}); err != nil {
+		t.Fatalf("window sign-in: %v", err)
+	}
+	if pasted() {
+		t.Error("a login the sign-in window captured is listed as pasted")
+	}
+}
+
+func TestIsPasted(t *testing.T) {
+	bare := platformauth.Cookie{Name: "refresh", Value: "a"}
+	sited := platformauth.Cookie{Name: "access", Value: "b", Domain: ".swag.live"}
+	for _, tc := range []struct {
+		name    string
+		cookies []platformauth.Cookie
+		want    bool
+	}{
+		{"pasted", []platformauth.Cookie{bare}, true},
+		{"pasted, with a renewed token added", []platformauth.Cookie{bare, sited}, true},
+		{"captured in the window", []platformauth.Cookie{sited}, false},
+		{"empty", nil, false},
+	} {
+		if got := isPasted(tc.cookies); got != tc.want {
+			t.Errorf("%s: isPasted = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestAccountLoginHealth drives platformlogin.health — the desktop background
 // refresh's "the platform ended the session" report — and asserts it flips both
 // the stored login and the Accounts KV doc to unhealthy.
