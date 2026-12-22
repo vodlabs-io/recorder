@@ -80,6 +80,12 @@ const (
 // screen, and the daemon reads the store at every signed-in check.
 const LockedRetry = 2 * time.Minute
 
+// keychainTimeout bounds a keychain call. A locked keychain asks the user to
+// unlock it, and with no one to answer the call never returns.
+const keychainTimeout = 10 * time.Second
+
+var errKeychainTimeout = errors.New("it didn't answer")
+
 var (
 	// ErrLocked means logins are stored, but the key that opens them can't be
 	// read right now: a daemon started at boot runs before the user's keychain
@@ -247,6 +253,16 @@ type Store struct {
 	// lockedErr is the ErrLocked the last read ended in, repeated until retryAt.
 	lockedErr error
 	retryAt   time.Time
+	// asked is the keychain call that outlasted keychainTimeout, nil when none
+	// is still open.
+	asked chan keychainAnswer
+}
+
+// keychainAnswer is what a keychain call returned. For a write, key is the key
+// written.
+type keychainAnswer struct {
+	key string
+	err error
 }
 
 // keyringAPI is the slice of go-keyring the store uses.
@@ -662,7 +678,7 @@ func (s *Store) readKey(source keySource) ([]byte, error) {
 // keychainKey returns the key in the OS keychain: nil when the keychain has
 // none, or the platform has no keychain, and an error when it can't tell.
 func (s *Store) keychainKey() ([]byte, error) {
-	b64, err := s.keychain().Get(keyringCookieService, keyEncKeyItem)
+	b64, err := s.getKeychainItem()
 	if errors.Is(err, keyring.ErrNotFound) || errors.Is(err, keyring.ErrUnsupportedPlatform) {
 		return nil, nil
 	}
@@ -689,8 +705,7 @@ func (s *Store) newKeychainKey() []byte {
 	if _, err := rand.Read(key); err != nil {
 		return nil
 	}
-	if err := s.keychain().Set(keyringCookieService, keyEncKeyItem,
-		base64.StdEncoding.EncodeToString(key)); err != nil {
+	if err := s.setKeychainItem(base64.StdEncoding.EncodeToString(key)); err != nil {
 		return nil
 	}
 	// A key the keychain accepts but doesn't give back would lock the jar for
@@ -699,6 +714,55 @@ func (s *Store) newKeychainKey() []byte {
 		return nil
 	}
 	return key
+}
+
+// getKeychainItem reads the keychain entry within keychainTimeout. While an
+// earlier call is still open it fails at once, so a locked keychain shows the
+// user one unlock prompt, and that call's answer is used when it comes.
+func (s *Store) getKeychainItem() (string, error) {
+	if s.asked != nil {
+		select {
+		case a := <-s.asked:
+			s.asked = nil
+			if a.err == nil {
+				return a.key, nil
+			}
+			// It may have failed long ago: ask again.
+		default:
+			return "", errKeychainTimeout
+		}
+	}
+	kr := s.keychain()
+	return s.askKeychain(func() (string, error) {
+		return kr.Get(keyringCookieService, keyEncKeyItem)
+	})
+}
+
+// setKeychainItem writes the keychain entry within keychainTimeout. It is only
+// called once getKeychainItem has had an answer, so no other call is open.
+func (s *Store) setKeychainItem(key string) error {
+	kr := s.keychain()
+	_, err := s.askKeychain(func() (string, error) {
+		return key, kr.Set(keyringCookieService, keyEncKeyItem, key)
+	})
+	return err
+}
+
+// askKeychain runs one keychain call, and leaves it open in s.asked when it
+// takes longer than keychainTimeout.
+func (s *Store) askKeychain(call func() (string, error)) (string, error) {
+	ch := make(chan keychainAnswer, 1)
+	go func() {
+		key, err := call()
+		ch <- keychainAnswer{key, err}
+	}()
+	select {
+	case a := <-ch:
+		return a.key, a.err
+	case <-time.After(keychainTimeout):
+		s.asked = ch
+		return "", errKeychainTimeout
+	}
 }
 
 func (s *Store) keychain() keyringAPI {

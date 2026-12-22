@@ -7,7 +7,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/zalando/go-keyring"
@@ -292,3 +294,137 @@ type forgetfulKeyring struct{}
 
 func (forgetfulKeyring) Get(string, string) (string, error) { return "", keyring.ErrNotFound }
 func (forgetfulKeyring) Set(string, string, string) error   { return nil }
+
+// promptingKeyring is a locked keychain that asks the user to unlock it: every
+// call waits until answer is closed.
+type promptingKeyring struct {
+	*fakeKeyring
+	answer  chan struct{}
+	prompts atomic.Int32
+}
+
+func (k *promptingKeyring) Get(service, user string) (string, error) {
+	k.prompts.Add(1)
+	<-k.answer
+	return k.fakeKeyring.Get(service, user)
+}
+
+func (k *promptingKeyring) Set(service, user, password string) error {
+	k.prompts.Add(1)
+	<-k.answer
+	return k.fakeKeyring.Set(service, user, password)
+}
+
+// An unlock prompt nobody answers must not hang the daemon: the logins are
+// locked until it is answered, and the user is asked only once.
+func TestStore_UnlockPromptUnanswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		kr := &fakeKeyring{}
+		if err := startStore(t, dir, kr).Set(testSession); err != nil {
+			t.Fatal(err)
+		}
+
+		pk := &promptingKeyring{fakeKeyring: kr, answer: make(chan struct{})}
+		s := startStore(t, dir, pk)
+		start := time.Now()
+		if _, err := s.TryList(); !errors.Is(err, ErrLocked) {
+			t.Fatalf("TryList error = %v, want ErrLocked", err)
+		}
+		if waited := time.Since(start); waited != keychainTimeout {
+			t.Errorf("the first read waited %v, want %v", waited, keychainTimeout)
+		}
+
+		start = time.Now()
+		if _, err := s.TryList(); !errors.Is(err, ErrLocked) {
+			t.Errorf("second TryList error = %v, want ErrLocked", err)
+		}
+		if err := s.Set(testSession); !errors.Is(err, ErrLocked) {
+			t.Errorf("Set error = %v, want ErrLocked", err)
+		}
+		if waited := time.Since(start); waited != 0 {
+			t.Errorf("reads behind an open prompt waited %v", waited)
+		}
+
+		close(pk.answer)
+		synctest.Wait()
+		if list, err := s.TryList(); err != nil || len(list) != 1 {
+			t.Errorf("TryList after the prompt was answered = %+v, %v; want the login", list, err)
+		}
+		if n := pk.prompts.Load(); n != 1 {
+			t.Errorf("the user was prompted %d times, want once", n)
+		}
+	})
+}
+
+// A prompt that ends without unlocking the keychain says nothing about what the
+// keychain does now, so the next read asks it again.
+func TestStore_UnlockPromptDismissedLate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		kr := &fakeKeyring{}
+		if err := startStore(t, dir, kr).Set(testSession); err != nil {
+			t.Fatal(err)
+		}
+		kr.locked = true
+		pk := &promptingKeyring{fakeKeyring: kr, answer: make(chan struct{})}
+		s := startStore(t, dir, pk)
+		if _, err := s.TryList(); !errors.Is(err, ErrLocked) {
+			t.Fatalf("TryList error = %v, want ErrLocked", err)
+		}
+		close(pk.answer)
+		synctest.Wait()
+
+		kr.locked = false
+		if list, err := s.TryList(); err != nil || len(list) != 1 {
+			t.Errorf("TryList after the keychain unlocked = %+v, %v; want the login", list, err)
+		}
+	})
+}
+
+// The first sign-in on a host with nobody to answer the prompt is stored under
+// a key kept outside the keychain.
+func TestStore_FirstSignInPromptUnanswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		pk := &promptingKeyring{fakeKeyring: &fakeKeyring{}, answer: make(chan struct{})}
+		if err := startStore(t, dir, pk).Set(testSession); err != nil {
+			t.Fatal(err)
+		}
+		if !startStore(t, dir, pk).Has("tiktok") {
+			t.Error("login lost")
+		}
+		if n := pk.prompts.Load(); n != 1 {
+			t.Errorf("the user was prompted %d times, want once", n)
+		}
+		close(pk.answer)
+	})
+}
+
+// readableKeyring answers reads at once and prompts for writes only.
+type readableKeyring struct{ *promptingKeyring }
+
+func (k readableKeyring) Get(service, user string) (string, error) {
+	return k.fakeKeyring.Get(service, user)
+}
+
+// A key the keychain takes only after the wait is over doesn't replace the one
+// the login was stored under.
+func TestStore_KeychainWriteAnsweredLate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		kr := readableKeyring{&promptingKeyring{fakeKeyring: &fakeKeyring{}, answer: make(chan struct{})}}
+		s := startStore(t, dir, kr)
+		if err := s.Set(testSession); err != nil {
+			t.Fatal(err)
+		}
+		close(kr.answer)
+		synctest.Wait()
+		if len(kr.items) != 1 {
+			t.Fatalf("the keychain holds %d keys, want the late one", len(kr.items))
+		}
+		if !s.Has("tiktok") || !startStore(t, dir, kr).Has("tiktok") {
+			t.Error("login lost")
+		}
+	})
+}
