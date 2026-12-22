@@ -19,13 +19,15 @@
 //   - They are NEVER logged. Log cookie counts, never names or values.
 //
 // At rest, cookies are encrypted with AES-256-GCM. The encryption key lives in
-// the OS keychain when one is available. On a headless host with no keychain it
-// is derived from the machine id, or, where there is none (a container), read
-// from a random cookies.key kept next to the jar. Cookies are never written to
-// disk in plaintext.
+// the OS keychain when one can be opened as the first login is stored. On a
+// headless host with no keychain it is derived from the machine id, or, where
+// there is none (a container), read from a random cookies.key kept next to the
+// jar. The file records which of these holds its key, and keeps that key until
+// the last login is removed. Cookies are never written to disk in plaintext.
 package platformauth
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -67,7 +69,45 @@ const (
 	machineKeySalt = "vodlabs-cookie-store-v1"
 
 	fileVersion = 1
+
+	// unreadableSuffix is added to the name of a jar no key opens, when a
+	// sign-in starts a new one.
+	unreadableSuffix = ".unreadable"
 )
+
+// LockedRetry is how long a locked store stays locked for the daemon's own
+// reads. Asking the keychain again can put an unlock prompt on the user's
+// screen, and the daemon reads the store at every signed-in check.
+const LockedRetry = 2 * time.Minute
+
+var (
+	// ErrLocked means logins are stored, but the key that opens them can't be
+	// read right now: a daemon started at boot runs before the user's keychain
+	// is unlocked. The store is left as it is until the key can be read.
+	ErrLocked = errors.New("stored platform logins are locked")
+	// ErrUnreadable means logins are stored, but no key opens them any more.
+	// The next sign-in starts a new store.
+	ErrUnreadable = errors.New("stored platform logins can't be read")
+)
+
+// keySource names where the key that encrypted the jar is kept. The values are
+// written to the jar.
+type keySource string
+
+const (
+	sourceKeychain keySource = "keychain"
+	sourceMachine  keySource = "machine"
+	sourceFile     keySource = "file"
+	// sourceHostname is only ever read: a jar it opens is re-encrypted.
+	sourceHostname keySource = "hostname"
+)
+
+// storeKey is an encryption key and where it came from. The zero value is no
+// key.
+type storeKey struct {
+	source keySource
+	key    []byte
+}
 
 // Cookie is a single stored cookie. Value is secret.
 type Cookie struct {
@@ -199,6 +239,14 @@ type Store struct {
 	keyring        keyringAPI
 	machineIDPaths []string
 	hostname       func() (string, error)
+
+	// opened is the key the jar was last opened or written with. It is kept so
+	// that a keychain locking again while the daemon runs doesn't take the
+	// logins away.
+	opened storeKey
+	// lockedErr is the ErrLocked the last read ended in, repeated until retryAt.
+	lockedErr error
+	retryAt   time.Time
 }
 
 // keyringAPI is the slice of go-keyring the store uses.
@@ -221,6 +269,11 @@ type Option func(*Store)
 // tests; production uses cookies.json in the config dir.
 func WithFilePath(path string) Option {
 	return func(s *Store) { s.filePath = path }
+}
+
+// WithKeyring replaces the OS keychain. Intended for tests.
+func WithKeyring(kr keyringAPI) Option {
+	return func(s *Store) { s.keyring = kr }
 }
 
 // NewStore returns a Store backed by cookies.json in the config dir
@@ -268,14 +321,23 @@ func migrateLegacyCookieFile(dst string) {
 	_ = os.Rename(legacy, dst)
 }
 
-// Set upserts one platform's session (replacing any existing login for it).
+// Set upserts one platform's session (replacing any existing login for it). It
+// fails with ErrLocked rather than replace logins that may still be opened, and
+// puts aside a jar nothing opens.
 func (s *Store) Set(sess Session) error {
 	if sess.Platform == "" {
 		return fmt.Errorf("session platform is empty")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.retryAt = time.Time{}
 	sessions, err := s.load()
+	if errors.Is(err, ErrUnreadable) {
+		if err := os.Rename(s.filePath, s.filePath+unreadableSuffix); err != nil {
+			return fmt.Errorf("put the unreadable cookie store aside: %w", err)
+		}
+		sessions, err = s.load()
+	}
 	if err != nil {
 		return err
 	}
@@ -345,6 +407,7 @@ func (s *Store) setVerdict(platform string, healthy, refused bool, checkedAt int
 func (s *Store) Remove(platform string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.retryAt = time.Time{}
 	sessions, err := s.load()
 	if err != nil {
 		return err
@@ -357,102 +420,176 @@ func (s *Store) Remove(platform string) error {
 }
 
 // List returns the NON-SECRET status of every stored session, sorted by
-// platform. Safe to surface to the UI and KV.
+// platform. Safe to surface to the UI and KV. It is empty when the store can't
+// be read; TryList says so.
 func (s *Store) List() []Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sessions, err := s.load()
+	list, err := s.list()
 	if err != nil {
 		return nil
+	}
+	return list
+}
+
+// TryList is List for a caller that must tell an empty store from one it can't
+// read, which it reports as ErrLocked or ErrUnreadable. It asks a locked
+// keychain again at once.
+func (s *Store) TryList() ([]Status, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.retryAt = time.Time{}
+	return s.list()
+}
+
+// --- persistence (caller holds s.mu) ---
+
+func (s *Store) list() ([]Status, error) {
+	sessions, err := s.load()
+	if err != nil {
+		return nil, err
 	}
 	out := make([]Status, 0, len(sessions))
 	for _, sess := range sessions {
 		out = append(out, sess.Status())
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Platform < out[j].Platform })
-	return out
+	return out, nil
 }
-
-// --- persistence (caller holds s.mu) ---
 
 type fileEnvelope struct {
-	Version int    `json:"v"`
-	Data    string `json:"data"` // base64(nonce || AES-256-GCM ciphertext)
+	Version int `json:"v"`
+	// Key is where the key that encrypted Data is kept. Empty in a jar written
+	// before it was recorded.
+	Key  keySource `json:"key,omitempty"`
+	Data string    `json:"data"` // base64(nonce || AES-256-GCM ciphertext)
 }
 
-// load reads and decrypts the store. A missing file yields an empty map. A file
-// written under the hostname-derived key is re-saved under the current one. A
-// file that fails to decrypt (e.g. key rotated because a keychain appeared
-// where there was none) is treated as empty so the user can simply sign in
-// again, rather than being wedged.
+// load reads and decrypts the store. A missing file yields an empty map. A jar
+// that doesn't record its key's source, or was written under the
+// hostname-derived key, is re-saved so that it does. One that can't be
+// decrypted is ErrLocked or ErrUnreadable, never an empty map: a caller that
+// took it for empty would write over it.
 func (s *Store) load() (map[string]Session, error) {
 	raw, err := os.ReadFile(s.filePath)
 	if os.IsNotExist(err) {
+		// The next save picks a key of its own.
+		s.opened, s.lockedErr = storeKey{}, nil
 		return map[string]Session{}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read cookie store: %w", err)
 	}
+	if s.lockedErr != nil && time.Now().Before(s.retryAt) {
+		return nil, s.lockedErr
+	}
+	s.lockedErr = nil
 	var env fileEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return map[string]Session{}, nil
+		return nil, s.unreadable()
 	}
 	blob, err := base64.StdEncoding.DecodeString(env.Data)
 	if err != nil {
-		return map[string]Session{}, nil
+		return nil, s.unreadable()
 	}
-	key, err := s.encryptionKey()
+	plain, key, err := s.open(env.Key, blob)
+	if errors.Is(err, ErrLocked) {
+		s.lockedErr, s.retryAt = err, time.Now().Add(LockedRetry)
+	}
 	if err != nil {
 		return nil, err
 	}
-	plain, err := decrypt(key, blob)
-	migrated := false
-	if err != nil {
-		legacy := s.hostnameKey()
-		if legacy == nil {
-			return map[string]Session{}, nil
-		}
-		if plain, err = decrypt(legacy, blob); err != nil {
-			return map[string]Session{}, nil
-		}
-		migrated = true
-	}
 	var sessions map[string]Session
 	if err := json.Unmarshal(plain, &sessions); err != nil {
-		return map[string]Session{}, nil
+		return nil, s.unreadable()
 	}
 	if sessions == nil {
 		sessions = map[string]Session{}
 	}
-	if migrated {
-		// Best effort: on failure the next load migrates again.
+	if key.source == sourceHostname {
+		key = storeKey{} // re-saved under a key that outlives the hostname
+	}
+	s.opened = key
+	if key.key == nil || key.source != env.Key {
+		// Best effort: on failure the next load tries again.
 		_ = s.save(sessions)
 	}
 	return sessions, nil
+}
+
+// open decrypts the jar with the key kept at source, or, when the jar doesn't
+// say, with whichever key opens it.
+func (s *Store) open(source keySource, blob []byte) ([]byte, storeKey, error) {
+	if s.keyOverride != nil {
+		plain, err := decrypt(s.keyOverride, blob)
+		if err != nil {
+			return nil, storeKey{}, s.unreadable()
+		}
+		return plain, storeKey{key: s.keyOverride}, nil
+	}
+	if s.opened.key != nil {
+		if plain, err := decrypt(s.opened.key, blob); err == nil {
+			return plain, s.opened, nil
+		}
+	}
+	sources := []keySource{source}
+	if source == "" {
+		// The keychain comes last: asking it can raise an unlock prompt.
+		sources = []keySource{sourceMachine, sourceFile, sourceHostname, sourceKeychain}
+	}
+	var locked error
+	for _, src := range sources {
+		key, err := s.readKey(src)
+		if err != nil {
+			locked = err
+			continue
+		}
+		if key == nil {
+			continue
+		}
+		if plain, err := decrypt(key, blob); err == nil {
+			return plain, storeKey{source: src, key: key}, nil
+		}
+	}
+	if locked != nil {
+		return nil, storeKey{}, fmt.Errorf("%w: %w", ErrLocked, locked)
+	}
+	return nil, storeKey{}, s.unreadable()
+}
+
+// unreadable is ErrUnreadable with what the user can do about it.
+func (s *Store) unreadable() error {
+	return fmt.Errorf("%w: %s is damaged, or the key it was encrypted with is gone. Sign in again to replace them",
+		ErrUnreadable, s.filePath)
 }
 
 // save encrypts and writes the store atomically with 0600 permissions.
 func (s *Store) save(sessions map[string]Session) error {
 	if len(sessions) == 0 {
 		// Nothing to store — remove the file so an empty store leaves no trace.
-		if err := os.Remove(s.filePath); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove cookie store: %w", err)
+		for _, path := range []string{s.filePath, s.filePath + unreadableSuffix} {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("remove cookie store: %w", err)
+			}
 		}
+		s.opened = storeKey{}
 		return nil
 	}
 	plain, err := json.Marshal(sessions)
 	if err != nil {
 		return fmt.Errorf("marshal sessions: %w", err)
 	}
-	key, err := s.encryptionKey()
+	key := s.opened
+	if key.key == nil {
+		if key, err = s.newKey(); err != nil {
+			return err
+		}
+	}
+	blob, err := encrypt(key.key, plain)
 	if err != nil {
 		return err
 	}
-	blob, err := encrypt(key, plain)
-	if err != nil {
-		return err
-	}
-	env := fileEnvelope{Version: fileVersion, Data: base64.StdEncoding.EncodeToString(blob)}
+	env := fileEnvelope{Version: fileVersion, Key: key.source, Data: base64.StdEncoding.EncodeToString(blob)}
 	out, err := json.MarshalIndent(env, "", "  ")
 	if err != nil {
 		return err
@@ -468,42 +605,107 @@ func (s *Store) save(sessions map[string]Session) error {
 	if err := os.Rename(tmp, s.filePath); err != nil {
 		return fmt.Errorf("replace cookie store: %w", err)
 	}
+	s.opened = key
 	return nil
 }
 
-// encryptionKey returns the 32-byte AES key: the keychain-held key when a
-// keychain is available (created on first use), else one derived from the
-// machine id, else the random key in cookies.key (created on first use).
-func (s *Store) encryptionKey() ([]byte, error) {
+// newKey returns the key for a jar that has none yet: the keychain-held key
+// when a keychain is available (created on first use), else one derived from
+// the machine id, else the random key in cookies.key (created on first use).
+//
+// Without a keychain the key is weaker, but the jar is never plaintext: it
+// defends against casual disk/backup harvesting, not a local attacker running
+// as this user.
+func (s *Store) newKey() (storeKey, error) {
 	if s.keyOverride != nil {
-		return s.keyOverride, nil
+		return storeKey{key: s.keyOverride}, nil
 	}
-	kr := s.keyring
-	if kr == nil {
-		kr = osKeyring{}
+	if key := s.newKeychainKey(); key != nil {
+		return storeKey{source: sourceKeychain, key: key}, nil
 	}
-	// Existing keychain key.
-	if b64, err := kr.Get(keyringCookieService, keyEncKeyItem); err == nil {
-		if key, err := base64.StdEncoding.DecodeString(b64); err == nil && len(key) == 32 {
-			return key, nil
-		}
-	}
-	// Try to create and persist a fresh random key in the keychain.
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return nil, fmt.Errorf("generate key: %w", err)
-	}
-	if err := kr.Set(keyringCookieService, keyEncKeyItem,
-		base64.StdEncoding.EncodeToString(key)); err == nil {
-		return key, nil
-	}
-	// No keychain (headless). Weaker than a keychain-held key, but never
-	// plaintext — it defends against casual disk/backup harvesting, not a
-	// local attacker running as this user.
 	if id := s.machineID(); id != "" {
-		return derivedKey(id), nil
+		return storeKey{source: sourceMachine, key: derivedKey(id)}, nil
 	}
-	return s.fileKey()
+	key, err := s.fileKey()
+	if err != nil {
+		return storeKey{}, err
+	}
+	return storeKey{source: sourceFile, key: key}, nil
+}
+
+// readKey returns the key kept at source: nil when it holds none, an error when
+// it can't be read right now. It never creates one.
+func (s *Store) readKey(source keySource) ([]byte, error) {
+	switch source {
+	case sourceKeychain:
+		key, err := s.keychainKey()
+		if err != nil {
+			return nil, fmt.Errorf("the system keychain can't be opened (%w). "+
+				"Unlock it and try again, or delete %s to start over", err, s.filePath)
+		}
+		return key, nil
+	case sourceMachine:
+		if id := s.machineID(); id != "" {
+			return derivedKey(id), nil
+		}
+	case sourceFile:
+		if _, err := os.Stat(s.keyFilePath()); errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return s.readFileKey()
+	case sourceHostname:
+		return s.hostnameKey(), nil
+	}
+	return nil, nil
+}
+
+// keychainKey returns the key in the OS keychain: nil when the keychain has
+// none, or the platform has no keychain, and an error when it can't tell.
+func (s *Store) keychainKey() ([]byte, error) {
+	b64, err := s.keychain().Get(keyringCookieService, keyEncKeyItem)
+	if errors.Is(err, keyring.ErrNotFound) || errors.Is(err, keyring.ErrUnsupportedPlatform) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	key, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil || len(key) != 32 {
+		return nil, nil
+	}
+	return key, nil
+}
+
+// newKeychainKey returns the keychain's key, creating it when the keychain
+// answers that it has none. Nil when the keychain can't be used. A keychain
+// that fails to answer may hold the key of a jar put aside, so nothing is
+// written to it.
+func (s *Store) newKeychainKey() []byte {
+	key, err := s.keychainKey()
+	if err != nil || key != nil {
+		return key
+	}
+	key = make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil
+	}
+	if err := s.keychain().Set(keyringCookieService, keyEncKeyItem,
+		base64.StdEncoding.EncodeToString(key)); err != nil {
+		return nil
+	}
+	// A key the keychain accepts but doesn't give back would lock the jar for
+	// good.
+	if stored, err := s.keychainKey(); err != nil || !bytes.Equal(stored, key) {
+		return nil
+	}
+	return key
+}
+
+func (s *Store) keychain() keyringAPI {
+	if s.keyring == nil {
+		return osKeyring{}
+	}
+	return s.keyring
 }
 
 // derivedKey hashes a stable, non-portable machine identifier into a key, so
@@ -545,9 +747,13 @@ func (s *Store) hostnameKey() []byte {
 	return derivedKey(host)
 }
 
+func (s *Store) keyFilePath() string {
+	return filepath.Join(filepath.Dir(s.filePath), keyFileName)
+}
+
 // fileKey reads the random key in cookies.key, creating it on first use.
 func (s *Store) fileKey() ([]byte, error) {
-	path := filepath.Join(filepath.Dir(s.filePath), keyFileName)
+	path := s.keyFilePath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create cookie key dir: %w", err)
 	}
@@ -570,6 +776,12 @@ func (s *Store) fileKey() ([]byte, error) {
 	if !errors.Is(err, fs.ErrExist) {
 		return nil, fmt.Errorf("create cookie key: %w", err)
 	}
+	return s.readFileKey()
+}
+
+// readFileKey reads the random key in an existing cookies.key.
+func (s *Store) readFileKey() ([]byte, error) {
+	path := s.keyFilePath()
 	// Another process may have created it a moment ago and still be writing.
 	for range 20 {
 		b, err := os.ReadFile(path)

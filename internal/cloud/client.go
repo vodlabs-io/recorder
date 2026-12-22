@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -197,6 +198,9 @@ func Init(
 	if client.cookies != nil {
 		if err := platformlogin.PublishAll(ctx, client.kv, client.cookies); err != nil {
 			log.Warn("Failed to publish initial account status", "error", err)
+			if errors.Is(err, platformauth.ErrLocked) {
+				go client.publishLoginsOnceUnlocked(ctx, platformauth.LockedRetry)
+			}
 		}
 	}
 
@@ -217,6 +221,33 @@ func Init(
 	client.publishRegistration(ctx, registrationState{Registered: true})
 	client.startCloudWork(ctx)
 	return client, nil
+}
+
+// publishLoginsOnceUnlocked publishes the account status of logins that were
+// locked at startup, when the keychain that opens them is unlocked. A daemon
+// started at boot runs before the user signs in to the desktop, which is what
+// unlocks it.
+func (c *Client) publishLoginsOnceUnlocked(ctx context.Context, every time.Duration) {
+	log := c.logger.With("func", "publishLoginsOnceUnlocked")
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		err := platformlogin.PublishAll(ctx, c.kv, c.cookies)
+		if errors.Is(err, platformauth.ErrLocked) {
+			continue
+		}
+		if err != nil {
+			log.Warn("Failed to publish account status", "error", err)
+			return
+		}
+		log.Info("Stored platform logins are unlocked")
+		return
+	}
 }
 
 // startCloudWork runs the startup that needs an identity: the link state, the

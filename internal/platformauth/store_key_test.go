@@ -50,11 +50,11 @@ func TestStore_MachineIDKeyUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := headlessStore(dir, []string{idPath}, "host")
-	key, err := s.encryptionKey()
+	key, err := s.newKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(key) != string(derivedKey("abc123")) {
+	if string(key.key) != string(derivedKey("abc123")) {
 		t.Error("machine-id host no longer derives its key from the machine id")
 	}
 	if _, err := os.Stat(filepath.Join(dir, keyFileName)); err == nil {
