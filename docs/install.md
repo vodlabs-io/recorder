@@ -38,8 +38,9 @@ Edge WebView2 runtime installed, but is not yet tested. Extract
 Snapdragon laptops) and run the Setup program inside it; it needs the
 `.installer` folder next to it.
 
-The installer is not yet code-signed, so Windows SmartScreen may show
-"Windows protected your PC". Click **More info**, then **Run anyway**.
+The installer is signed by VODLABS LLC. SmartScreen can still show "Windows
+protected your PC" for a release few people have run yet: click **More info**,
+check the publisher, then click **Run anyway**.
 
 ### Linux
 

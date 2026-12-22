@@ -4,65 +4,67 @@ The recorder records live broadcasts from these platforms. **Sign-in** marks
 the ones where [signing in](platform-sign-in.md) lets you record streams that
 need an account. **Required** marks a platform that shows nothing without an
 account: the recorder can follow streamers there only while you are signed in.
+Each name links to that platform's page, with the links it accepts, what can't be
+recorded and the file you get.
 
 | Platform | Sign-in |
 | --- | --- |
-| 17LIVE | |
-| AsianCamModels | |
-| Bigo | Yes |
-| Bilibili | Yes |
-| BongaCams | |
-| BuzzCast | |
-| CAM4 | |
-| CameraPrive | Yes |
-| CamSoda | |
-| Cams.com | |
-| Chaturbate | Yes |
-| CHZZK | Yes |
-| Douyin | |
-| Douyu | |
-| Dreamcam | |
-| ePlay | |
-| Fansly | Yes |
-| FC2 Live | Yes |
-| Flirt4Free | |
-| Huya | |
-| ImLive | |
-| Instagram | Required |
-| Kick | |
-| Kwai | |
-| LiveJasmin | |
-| LiveMe | |
-| ManyVids | |
-| MICO | |
-| Mixch | |
-| MyFreeCams | |
-| Niconico | |
-| Nimo TV | |
-| PandaLive | |
-| Peeks | |
-| PopkonTV | |
-| RPLAY | |
-| Rumble | |
-| RUTUBE | |
-| Sexchat | |
-| SOOP | Yes |
-| Streamate | |
-| Stripchat | Yes |
-| Superlive | |
-| SWAG | Yes |
-| Tango | |
-| TiLive | Yes |
-| TikTok | Yes |
-| TwitCasting | |
-| Twitch | Yes |
-| VK Video Live | |
-| X | Yes |
-| XCams | |
+| [17LIVE](https://vodlabs.io/platforms/17live/) | |
+| [AsianCamModels](https://vodlabs.io/platforms/asiancammodels/) | |
+| [Bigo](https://vodlabs.io/platforms/bigo/) | Yes |
+| [Bilibili](https://vodlabs.io/platforms/bilibili/) | Yes |
+| [BongaCams](https://vodlabs.io/platforms/bongacams/) | |
+| [BuzzCast](https://vodlabs.io/platforms/buzzcast/) | |
+| [CAM4](https://vodlabs.io/platforms/cam4/) | |
+| [CameraPrive](https://vodlabs.io/platforms/cameraprive/) | Yes |
+| [CamSoda](https://vodlabs.io/platforms/camsoda/) | |
+| [Cams.com](https://vodlabs.io/platforms/cams/) | |
+| [Chaturbate](https://vodlabs.io/platforms/chaturbate/) | Yes |
+| [CHZZK](https://vodlabs.io/platforms/chzzk/) | Yes |
+| [Douyin](https://vodlabs.io/platforms/douyin/) | |
+| [Douyu](https://vodlabs.io/platforms/douyu/) | |
+| [Dreamcam](https://vodlabs.io/platforms/dreamcam/) | |
+| [ePlay](https://vodlabs.io/platforms/eplay/) | |
+| [Fansly](https://vodlabs.io/platforms/fansly/) | Yes |
+| [FC2 Live](https://vodlabs.io/platforms/fc2live/) | Yes |
+| [Flirt4Free](https://vodlabs.io/platforms/flirt4free/) | |
+| [Huya](https://vodlabs.io/platforms/huya/) | |
+| [ImLive](https://vodlabs.io/platforms/imlive/) | |
+| [Instagram](https://vodlabs.io/platforms/instagram/) | Required |
+| [Kick](https://vodlabs.io/platforms/kick/) | |
+| [Kwai](https://vodlabs.io/platforms/kwai/) | |
+| [LiveJasmin](https://vodlabs.io/platforms/livejasmin/) | |
+| [LiveMe](https://vodlabs.io/platforms/liveme/) | |
+| [ManyVids](https://vodlabs.io/platforms/manyvids/) | |
+| [MICO](https://vodlabs.io/platforms/mico/) | |
+| [Mixch](https://vodlabs.io/platforms/mixch/) | |
+| [MyFreeCams](https://vodlabs.io/platforms/myfreecams/) | |
+| [Niconico](https://vodlabs.io/platforms/niconico/) | |
+| [Nimo TV](https://vodlabs.io/platforms/nimotv/) | |
+| [PandaLive](https://vodlabs.io/platforms/pandalive/) | |
+| [Peeks](https://vodlabs.io/platforms/peeks/) | |
+| [PopkonTV](https://vodlabs.io/platforms/popkontv/) | |
+| [RPLAY](https://vodlabs.io/platforms/rplay/) | |
+| [Rumble](https://vodlabs.io/platforms/rumble/) | |
+| [RUTUBE](https://vodlabs.io/platforms/rutube/) | |
+| [Sexchat](https://vodlabs.io/platforms/sexchat/) | |
+| [SOOP](https://vodlabs.io/platforms/soop/) | Yes |
+| [Streamate](https://vodlabs.io/platforms/streamate/) | |
+| [Stripchat](https://vodlabs.io/platforms/stripchat/) | Yes |
+| [Superlive](https://vodlabs.io/platforms/superlive/) | |
+| [SWAG](https://vodlabs.io/platforms/swag/) | Yes |
+| [Tango](https://vodlabs.io/platforms/tango/) | |
+| [TiLive](https://vodlabs.io/platforms/tilive/) | Yes |
+| [TikTok](https://vodlabs.io/platforms/tiktok/) | Yes |
+| [TwitCasting](https://vodlabs.io/platforms/twitcasting/) | |
+| [Twitch](https://vodlabs.io/platforms/twitch/) | Yes |
+| [VK Video Live](https://vodlabs.io/platforms/vklive/) | |
+| [X](https://vodlabs.io/platforms/x/) | Yes |
+| [XCams](https://vodlabs.io/platforms/xcams/) | |
 | Xiaohongshu | |
-| XLoveCam | |
-| YouNow | Yes |
-| YouTube | Yes |
+| [XLoveCam](https://vodlabs.io/platforms/xlovecam/) | |
+| [YouNow](https://vodlabs.io/platforms/younow/) | Yes |
+| [YouTube](https://vodlabs.io/platforms/youtube/) | Yes |
 
 On Bigo, the recorder sees when a streamer goes live without an account, but
 Bigo shows the stream itself only to signed-in viewers. To record Bigo streams,
