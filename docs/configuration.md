@@ -19,7 +19,8 @@ The settings folder holds:
 - `processing.db`, the queue of recordings waiting to be processed or merged;
 - `vods.db`, your favorites, what you protected from cleanup, and the cleanup
   history;
-- your platform logins, encrypted.
+- `cookies.json`, your platform logins, encrypted, and in some cases
+  `cookies.key`, [the key to them](platform-sign-in.md#on-a-server-without-a-keychain).
 
 In Docker, these are the `/config`, `/cache` and `/recordings` volumes; see
 [Running in Docker](docker.md#folders).
@@ -61,6 +62,7 @@ with `vod config edit`. The main settings:
 | `retention.min_free_space` | off | Keep at least this much free on each disk that holds the download folder or an archive folder, such as `"50GiB"`, deleting the oldest recordings on that disk first. |
 | `retention.keep_favorites` | `true` | Never delete favorites. |
 | `retention.notify` | `true` | Show a notification when cleanup deletes recordings (desktop app). |
+| `logins.key` | `auto` | Where the key that encrypts your platform logins is kept. `auto` uses the system keychain or, where there is none, a key made from this machine's ID and your home folder. `file` uses `cookies.key` in the settings folder, so logins survive a new machine ID, but anyone with a copy of that folder can use them. `vod config login-key` changes it without a restart. See [On a server without a keychain](platform-sign-in.md#on-a-server-without-a-keychain). |
 | `logger.level` | `info` | How much to log: `debug`, `info`, `warn` or `error`. |
 | `error_reports.enabled` | not set (off) | Send error reports to VodLabs. The app asks once; change it in Settings › General or with `vod config error-reports on\|off`. See [What the recorder sends](data.md#error-reports-and-bug-reports). |
 

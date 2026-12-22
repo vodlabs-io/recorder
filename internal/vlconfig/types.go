@@ -13,6 +13,24 @@ type AppConfig struct {
 	ErrorReports ErrorReportsConfig `koanf:"error_reports"`
 	// Proxy is the recorder's own proxy.
 	Proxy ProxyConfig `koanf:"proxy"`
+	// Logins is how platform logins are stored.
+	Logins LoginsConfig `koanf:"logins"`
+}
+
+// The values of [logins] key.
+const (
+	// LoginKeyAuto keeps the key in the system keychain, or derives it from the
+	// machine where there is none.
+	LoginKeyAuto = "auto"
+	// LoginKeyFile keeps the key in cookies.key, next to the logins.
+	LoginKeyFile = "file"
+)
+
+// LoginsConfig is the [logins] section.
+type LoginsConfig struct {
+	// Key is where the key that encrypts platform logins is kept: LoginKeyAuto
+	// or LoginKeyFile. The daemon takes any other value as LoginKeyAuto.
+	Key string `koanf:"key"`
 }
 
 // ProxyConfig is the [proxy] section: a SOCKS5 server that carries every

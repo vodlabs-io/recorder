@@ -134,6 +134,15 @@ keep_favorites = true
 # Show a notification when cleanup deletes recordings (desktop app).
 notify = true
 
+[logins]
+# Where the key that encrypts your platform logins is kept. "auto" uses the
+# system keychain or, where there is none, a key made from this machine's ID and
+# your home folder. "file" uses a random key in cookies.key, next to the logins:
+# they then survive a new machine ID or a changed HOME, as on a server that is
+# recreated, but anyone with a copy of this folder can open them.
+# `vod config login-key` changes this without a restart.
+key = "auto"
+
 [error_reports]
 # Send error reports and crash reports to VodLabs (Sentry) so bugs can be
 # fixed. Off until you turn it on; the app asks once. What a report holds is

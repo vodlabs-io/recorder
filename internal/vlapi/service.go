@@ -84,6 +84,9 @@ type Service struct {
 	// proxyCtl serves proxy.*. Installed by the daemon after startup; nil
 	// answers them as unavailable.
 	proxyCtl ProxyController
+	// loginKeyCtl changes where the logins' key is kept. Installed by the
+	// daemon after startup; nil answers platformlogin.set_key as unavailable.
+	loginKeyCtl LoginKeyController
 }
 
 // SetDiskStatusProvider installs the function that reports free space per
@@ -211,6 +214,8 @@ func Init(
 	loginGroup.AddEndpoint("remove", micro.HandlerFunc(vs.handlePlatformLoginRemove))
 	loginGroup.AddEndpoint("list", micro.HandlerFunc(vs.handlePlatformLoginList))
 	loginGroup.AddEndpoint("health", micro.HandlerFunc(vs.handlePlatformLoginHealth))
+	loginGroup.AddEndpoint("key", micro.HandlerFunc(vs.handleGetLoginKey))
+	loginGroup.AddEndpoint("set_key", micro.HandlerFunc(vs.handleSetLoginKey))
 	// Error and bug reports. Local-only, like platformlogin.*.
 	reportsGroup := ms.AddGroup("reports")
 	reportsGroup.AddEndpoint("get", micro.HandlerFunc(vs.handleGetErrorReports))

@@ -49,7 +49,11 @@ func (a *App) loginCommand() *cli.Command {
 		Usage: "Sign in to a streaming platform to record login-restricted streams",
 		Description: "Paste a Cookie header copied from a signed-in browser tab, or point " +
 			"--cookies-file at a cookies.txt export. The login is stored encrypted on " +
-			"this device only and is never uploaded to vodlabs.",
+			"this device only and is never uploaded to vodlabs.\n\n" +
+			"The key that encrypts it is kept in the system keychain. Without a keychain, as on most " +
+			"servers, it is made from this machine's ID (/etc/machine-id) and the recorder's home folder " +
+			"(HOME), so the logins can't be read once either changes. If a restart changes them, as on a " +
+			"VM that is recreated, run '" + RootCommandName + " config login-key file' first.",
 		Before:    a.connectDaemon,
 		ArgsUsage: "<platform>",
 		Arguments: []cli.Argument{&cli.StringArg{Name: "platform"}},
@@ -252,7 +256,14 @@ func (a *App) runLoginList(ctx context.Context, cmd *cli.Command) error {
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%d\n", s.Platform, account, health, s.CookieCount)
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	// Best effort: a daemon older than this vod doesn't answer it.
+	if st, err := vlapi.Request[any, vlapi.LoginKeyState](a.nc, "platformlogin.key", nil); err == nil && st.Kept != "" {
+		fmt.Printf("\nKey: %s\n", loginKeyPlace(*st))
+	}
+	return nil
 }
 
 // loginStoreError drops the API code from the error for logins that are stored

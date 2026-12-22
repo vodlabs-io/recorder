@@ -216,7 +216,7 @@ in `compose.yaml`, for example `TZ=America/New_York`. The default is UTC.
 
 | In the container | Holds | In `compose.yaml` |
 | --- | --- | --- |
-| `/config` | Settings, the streamer list, the queue databases, your platform logins (encrypted), the Web UI's token and session key, and the recorder's identity with the VodLabs service. Back it up. | `./config` |
+| `/config` | Settings, the streamer list, the queue databases, your platform logins (encrypted) and the key to them, the Web UI's token and session key, and the recorder's identity with the VodLabs service. Back it up. | `./config` |
 | `/recordings` | Recordings: the download folder. | `./recordings` |
 | `/cache` | Logs, thumbnails, the extracted FFmpeg, and scratch space for merges, which can reach several GB. Safe to delete. | the `cache` volume |
 

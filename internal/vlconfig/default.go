@@ -45,6 +45,9 @@ func Defaults() map[string]any {
 			"keep_favorites": true,
 			"notify":         true,
 		},
+		"logins": map[string]any{
+			"key": LoginKeyAuto,
+		},
 		"cloud": map[string]any{
 			"logger": map[string]any{"file_name": "cloud.log"},
 		},

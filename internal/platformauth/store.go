@@ -23,7 +23,8 @@
 // headless host with no keychain it is derived from the machine id, or, where
 // there is none (a container), read from a random cookies.key kept next to the
 // jar. The file records which of these holds its key, and keeps that key until
-// the last login is removed. Cookies are never written to disk in plaintext.
+// the last login is removed. A user who chooses the key file (UseKeyFile) gets
+// cookies.key on any host. Cookies are never written to disk in plaintext.
 package platformauth
 
 import (
@@ -61,8 +62,8 @@ const (
 	cookieFileName = "cookies.json"
 	// legacyCookieFileName is the jar in $HOME that NewStore migrates.
 	legacyCookieFileName = ".vodlabs-cookies.json"
-	// keyFileName holds the random key on a host with neither a keychain nor
-	// a machine id, next to the jar.
+	// keyFileName holds the random key, next to the jar, for a user who chose
+	// it and on a host with neither a keychain nor a machine id.
 	keyFileName = "cookies.key"
 
 	// machineKeySalt domain-separates the fallback machine-derived key.
@@ -245,6 +246,9 @@ type Store struct {
 	keyring        keyringAPI
 	machineIDPaths []string
 	hostname       func() (string, error)
+	// keyFile is the user's choice to keep the key in cookies.key, whatever
+	// else the host offers.
+	keyFile bool
 
 	// opened is the key the jar was last opened or written with. It is kept so
 	// that a keychain locking again while the daemon runs doesn't take the
@@ -290,6 +294,12 @@ func WithFilePath(path string) Option {
 // WithKeyring replaces the OS keychain. Intended for tests.
 func WithKeyring(kr keyringAPI) Option {
 	return func(s *Store) { s.keyring = kr }
+}
+
+// WithKeyFile sets whether the user chose to keep the key in cookies.key.
+// Logins stored under another key move to it when they are next read.
+func WithKeyFile(on bool) Option {
+	return func(s *Store) { s.keyFile = on }
 }
 
 // NewStore returns a Store backed by cookies.json in the config dir
@@ -458,6 +468,76 @@ func (s *Store) TryList() ([]Status, error) {
 	return s.list()
 }
 
+// UseKeyFile turns keeping the key in cookies.key on or off, and moves the
+// stored logins to the key that then applies. A key in that file survives a
+// change of machine id or home folder, but opens the logins for anyone who has
+// a copy of the config dir.
+//
+// The choice stands when it fails with ErrLocked, and the logins move once they
+// can be read; and with ErrUnreadable, for the next sign-in. After any other
+// error, nothing has changed.
+func (s *Store) UseKeyFile(on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if on {
+		if _, err := s.fileKey(); err != nil {
+			return err
+		}
+	}
+	prev := s.keyFile
+	s.keyFile = on
+	s.retryAt = time.Time{}
+	sessions, err := s.load()
+	if errors.Is(err, ErrLocked) || errors.Is(err, ErrUnreadable) {
+		return err
+	}
+	if err == nil && len(sessions) > 0 && (on || s.opened.source == sourceFile) {
+		s.opened = storeKey{} // save picks the key that applies now
+		err = s.save(sessions)
+	}
+	if err != nil {
+		s.keyFile = prev
+		return err
+	}
+	if !on && s.opened.source != sourceFile {
+		// Best effort: the key in it no longer opens anything.
+		_ = os.Remove(s.keyFilePath())
+	}
+	return nil
+}
+
+// KeyPlace says where the key of the stored logins is kept. It holds no secret.
+type KeyPlace struct {
+	// FileChosen is whether the user chose the key file (UseKeyFile).
+	FileChosen bool `json:"file_chosen"`
+	// Kept is "keychain", "machine" (derived from the machine id and the home
+	// folder) or "file", and empty while no login is stored.
+	Kept string `json:"kept,omitempty"`
+	// File is the key file's path, when the key is in it.
+	File string `json:"file,omitempty"`
+}
+
+// KeyPlace returns where the key of the stored logins is kept. It answers for
+// logins that can't be read too, and never asks the keychain.
+func (s *Store) KeyPlace() KeyPlace {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := KeyPlace{FileChosen: s.keyFile}
+	raw, err := os.ReadFile(s.filePath)
+	if err != nil {
+		return p
+	}
+	var env fileEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return p
+	}
+	p.Kept = string(env.Key)
+	if env.Key == sourceFile {
+		p.File = s.keyFilePath()
+	}
+	return p
+}
+
 // --- persistence (caller holds s.mu) ---
 
 func (s *Store) list() ([]Status, error) {
@@ -482,8 +562,8 @@ type fileEnvelope struct {
 }
 
 // load reads and decrypts the store. A missing file yields an empty map. A jar
-// that doesn't record its key's source, or was written under the
-// hostname-derived key, is re-saved so that it does. One that can't be
+// that doesn't record its key's source, was written under the hostname-derived
+// key, or isn't under the key file the user chose, is re-saved. One that can't be
 // decrypted is ErrLocked or ErrUnreadable, never an empty map: a caller that
 // took it for empty would write over it.
 func (s *Store) load() (map[string]Session, error) {
@@ -502,11 +582,11 @@ func (s *Store) load() (map[string]Session, error) {
 	s.lockedErr = nil
 	var env fileEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return nil, s.unreadable()
+		return nil, s.unreadable("")
 	}
 	blob, err := base64.StdEncoding.DecodeString(env.Data)
 	if err != nil {
-		return nil, s.unreadable()
+		return nil, s.unreadable("")
 	}
 	plain, key, err := s.open(env.Key, blob)
 	if errors.Is(err, ErrLocked) {
@@ -517,13 +597,19 @@ func (s *Store) load() (map[string]Session, error) {
 	}
 	var sessions map[string]Session
 	if err := json.Unmarshal(plain, &sessions); err != nil {
-		return nil, s.unreadable()
+		return nil, s.unreadable("")
 	}
 	if sessions == nil {
 		sessions = map[string]Session{}
 	}
 	if key.source == sourceHostname {
 		key = storeKey{} // re-saved under a key that outlives the hostname
+	}
+	if s.keyFile && key.source != sourceFile {
+		// Kept under its old key while the key file can't be used.
+		if fk, err := s.fileKey(); err == nil {
+			key = storeKey{source: sourceFile, key: fk}
+		}
 	}
 	s.opened = key
 	if key.key == nil || key.source != env.Key {
@@ -539,7 +625,7 @@ func (s *Store) open(source keySource, blob []byte) ([]byte, storeKey, error) {
 	if s.keyOverride != nil {
 		plain, err := decrypt(s.keyOverride, blob)
 		if err != nil {
-			return nil, storeKey{}, s.unreadable()
+			return nil, storeKey{}, s.unreadable("")
 		}
 		return plain, storeKey{key: s.keyOverride}, nil
 	}
@@ -570,13 +656,26 @@ func (s *Store) open(source keySource, blob []byte) ([]byte, storeKey, error) {
 	if locked != nil {
 		return nil, storeKey{}, fmt.Errorf("%w: %w", ErrLocked, locked)
 	}
-	return nil, storeKey{}, s.unreadable()
+	return nil, storeKey{}, s.unreadable(source)
 }
 
-// unreadable is ErrUnreadable with what the user can do about it.
-func (s *Store) unreadable() error {
-	return fmt.Errorf("%w: %s is damaged, or the key it was encrypted with is gone. Sign in again to replace them",
-		ErrUnreadable, s.filePath)
+// unreadable is ErrUnreadable with the likely reason, given where the jar's key
+// is kept, and what the user can do about it. An empty source is one the jar
+// doesn't name.
+func (s *Store) unreadable(source keySource) error {
+	reason, advice := "the key it was encrypted with is gone", "Sign in again to replace them"
+	switch source {
+	case sourceKeychain:
+		reason = "its key is no longer in the system keychain"
+	case sourceMachine:
+		reason = "its key, made from this machine's ID and the recorder's home folder (HOME), no longer fits because one of them changed"
+		if !s.keyFile {
+			advice = "To keep logins through such changes, run 'vod config login-key file'. Then sign in again to replace them"
+		}
+	case sourceFile:
+		reason = fmt.Sprintf("its key file %s is missing or was replaced", s.keyFilePath())
+	}
+	return fmt.Errorf("%w: %s is damaged, or %s. %s", ErrUnreadable, s.filePath, reason, advice)
 }
 
 // save encrypts and writes the store atomically with 0600 permissions.
@@ -625,22 +724,26 @@ func (s *Store) save(sessions map[string]Session) error {
 	return nil
 }
 
-// newKey returns the key for a jar that has none yet: the keychain-held key
-// when a keychain is available (created on first use), else one derived from
-// the machine id, else the random key in cookies.key (created on first use).
+// newKey returns the key for a jar that has none yet: the random key in
+// cookies.key when the user chose it, else the keychain-held key when a
+// keychain is available, else one derived from the machine id, else the one in
+// cookies.key after all. The random keys are created on first use.
 //
-// Without a keychain the key is weaker, but the jar is never plaintext: it
-// defends against casual disk/backup harvesting, not a local attacker running
+// Without a keychain the key is weaker, but the jar is never plaintext. The
+// machine id's defends against casual disk/backup harvesting, the key file only
+// against a copy of the jar alone, and neither against a local attacker running
 // as this user.
 func (s *Store) newKey() (storeKey, error) {
 	if s.keyOverride != nil {
 		return storeKey{key: s.keyOverride}, nil
 	}
-	if key := s.newKeychainKey(); key != nil {
-		return storeKey{source: sourceKeychain, key: key}, nil
-	}
-	if id := s.machineID(); id != "" {
-		return storeKey{source: sourceMachine, key: derivedKey(id)}, nil
+	if !s.keyFile {
+		if key := s.newKeychainKey(); key != nil {
+			return storeKey{source: sourceKeychain, key: key}, nil
+		}
+		if id := s.machineID(); id != "" {
+			return storeKey{source: sourceMachine, key: derivedKey(id)}, nil
+		}
 	}
 	key, err := s.fileKey()
 	if err != nil {
@@ -828,6 +931,9 @@ func (s *Store) fileKey() ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err == nil {
 		_, werr := f.Write([]byte(base64.StdEncoding.EncodeToString(key)))
+		// Logins that move to this key can't be opened without it. Best effort:
+		// not every filesystem can sync.
+		_ = f.Sync()
 		if cerr := f.Close(); werr == nil {
 			werr = cerr
 		}

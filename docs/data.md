@@ -29,6 +29,11 @@ accounts, retention, your rights and everything else.
   until you remove your last login. That keeps the file from being read after
   it's copied to another machine, but it does not protect against someone who
   can run programs as you.
+  In a container, and on any machine without an ID, the key is a random one in
+  `cookies.key`, in the same folder as the logins, and
+  [you can choose that](platform-sign-in.md#on-a-server-without-a-keychain) on
+  other machines too. Anyone who gets a copy of that folder can then use your
+  logins.
   ([internal/platformauth/store.go](../internal/platformauth/store.go))
 - **Your proxy's username and password**, if you set a
   [proxy](configuration.md#proxy). They are kept in your system's credential

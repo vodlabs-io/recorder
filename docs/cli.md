@@ -96,7 +96,7 @@ See [Automatic cleanup](configuration.md#automatic-cleanup).
 | --- | --- |
 | `vod platforms` | List the platforms the recorder supports. |
 | `vod login <platform>` | Store a platform login from a pasted Cookie header, or from `--cookies-file cookies.txt`. See [Signing in to platforms](platform-sign-in.md). |
-| `vod login list` | List stored logins, or say why they can't be read. |
+| `vod login list` | List stored logins and say where their key is kept, or why they can't be read. |
 | `vod login remove <platform>` | Delete a stored login. |
 | `vod cloud` | Show how often the VodLabs service is checking each platform. |
 
@@ -120,6 +120,7 @@ is in its closed test.
 | --- | --- |
 | `vod config path`<br>`vod config edit` | Print or edit the config file. Alias: `cfg`. |
 | `vod config error-reports [on\|off]` | Show, or turn on or off, sending error reports to VodLabs. See [error reports](data.md#error-reports-and-bug-reports). |
+| `vod config login-key [auto\|file]` | Show, or choose, where the key that encrypts your platform logins is kept. `file` keeps logins through a new machine ID, for [servers without a keychain](platform-sign-in.md#on-a-server-without-a-keychain), but anyone with a copy of the settings folder can then use them. |
 | `vod report [--logs] <what went wrong>` | Send a bug report to VodLabs. `--logs` attaches the end of each log file. Prints a report ID to quote in a GitHub issue. |
 | `vod proxy [status]`<br>`vod proxy set [<link>]`<br>`vod proxy on\|off\|test\|forget` | Show or change the SOCKS5 [proxy](configuration.md#proxy) Recorder connects through. `set` takes a link such as `socks5://username@host:port`, or `--host`, `--port` and `--username`, which change only what they name; it asks for the password, or reads it with `--password-stdin`, then tests the proxy. `off` keeps the setting, `forget` deletes the saved username and password. `--json` for `status`. |
 | `vod info` | Print the daemon's settings and the paths of its files and logs. |

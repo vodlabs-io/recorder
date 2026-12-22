@@ -43,10 +43,34 @@ keychain being unlocked, which usually happens when you sign in to your
 desktop. Until then `vod login list` says the logins are locked, and you can't
 add or remove one.
 
-On a machine where nobody signs in to a desktop, delete the file that
-`vod login list` names and sign in to the platforms again while the keychain is
-locked. The recorder then keeps the key [outside the
-keychain](data.md#what-stays-on-your-device), and the logins survive a restart.
+On a machine where nobody signs in to a desktop, run
+`vod config login-key file` to keep the key
+[in a file](#on-a-server-without-a-keychain) instead. Then delete the file that
+`vod login list` names, and sign in to the platforms again.
+
+### On a server without a keychain
+
+Without a keychain, as on most Linux servers, the recorder makes the key from
+the machine's ID (`/etc/machine-id`) and its own home folder (`HOME`). If a
+restart changes either, your stored logins can't be read any more, and
+`vod login list` says so. That happens on a virtual machine that is recreated
+each time it starts, or when `vlrecd` runs as a service without `HOME`.
+
+To keep your logins through that, keep the key in a file:
+
+```sh
+vod config login-key file
+```
+
+The logins you've stored move to it at once. Any that already can't be read
+don't: sign in to those platforms again. The key is a random one in
+`cookies.key`, next to the logins in the
+[settings folder](configuration.md#where-everything-is-stored), and only the
+user the recorder runs as can read it. That folder has to outlive the restart.
+
+**Anyone who gets a copy of the settings folder, such as a backup of it, can
+then use your logins.** Keep it private. `vod config login-key auto` goes back
+to the default, and `vod login list` says where the key is kept.
 
 ## In the desktop app
 

@@ -167,7 +167,7 @@ func (a *App) start(ctx context.Context) (err error) {
 
 	// The cookie store holds the user's third-party platform logins locally.
 	// PRIVACY: this data never leaves the machine (see internal/platformauth).
-	a.cookieStore = platformauth.NewStore()
+	a.cookieStore = platformauth.NewStore(platformauth.WithKeyFile(a.loginKeyFileChosen()))
 
 	// Pages no platform claims are checked here, never by the cloud; the
 	// desktop app, when running, loads them over local NATS.
@@ -272,6 +272,7 @@ func (a *App) start(ctx context.Context) (err error) {
 	a.apiSvc.SetStorageRechecker(a.RecheckStorage)
 	a.apiSvc.SetReportController(a)
 	a.apiSvc.SetProxyController(a)
+	a.apiSvc.SetLoginKeyController(a)
 	if a.retentionReady() {
 		a.apiSvc.SetRetentionController(a)
 	}
