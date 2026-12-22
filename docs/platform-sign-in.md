@@ -34,6 +34,20 @@ the streamers you follow: the checks your recorder runs for other users never
 use it. [What the recorder sends to VodLabs](data.md) explains how this is
 enforced.
 
+### If your logins are locked
+
+A recorder that starts before your keychain is unlocked, such as one started
+at boot on Linux, can't read logins whose key is in that keychain. It keeps
+them, records without them, and starts using them within two minutes of the
+keychain being unlocked, which usually happens when you sign in to your
+desktop. Until then `vod login list` says the logins are locked, and you can't
+add or remove one.
+
+On a machine where nobody signs in to a desktop, delete the file that
+`vod login list` names and sign in to the platforms again while the keychain is
+locked. The recorder then keeps the key [outside the
+keychain](data.md#what-stays-on-your-device), and the logins survive a restart.
+
 ## In the desktop app
 
 Open **Accounts** and click **Sign in** next to the platform. The platform's

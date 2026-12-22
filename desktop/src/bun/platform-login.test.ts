@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { Session } from "electrobun/main";
+import { DaemonError } from "../../../shared/daemon/connection";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import { Subjects } from "../../../shared/daemon/subjects";
 import { closeBrowserContexts, COOKIE_PREFIX } from "./browser-context";
@@ -311,6 +312,22 @@ describe("runPlatformLogin", () => {
         sign_in: true,
       },
     ]);
+  });
+
+  test("says why, and opens no window, while the stored logins are locked", async () => {
+    jars.set("persist:twitch", [twitchCookie("auth-token", "kept")]);
+    const { session } = signInDaemon({ healthy: true });
+    const request = session.request.bind(session);
+    session.request = (async (subject: string, payload?: unknown) => {
+      if (subject === Subjects.platformLoginList) {
+        throw new DaemonError("logins_locked", "stored platform logins are locked");
+      }
+      return request(subject, payload);
+    }) as typeof session.request;
+
+    await expect(runPlatformLogin(session, "twitch")).rejects.toThrow("logins are locked");
+    expect(windows).toEqual([]);
+    expect(twitchJar()).toHaveLength(1);
   });
 
   test("a page that signs out while the capture settles stores nothing", async () => {

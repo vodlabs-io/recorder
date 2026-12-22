@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -58,6 +59,8 @@ type Client struct {
 	streamersFile   *vlconfig.StreamersFile     // streamers.toml
 	clientID        string                      // Unique ID for this client
 	accountID       string                      // Unique ID for the client's account
+	hadIdentity     bool                        // An earlier run had an identity, wherever it was kept (see loadCredentials)
+	keychainRead    chan keychainAnswer         // A keychain read still waiting for its answer; nil when none (see readKeychain)
 	subscriptionID  string                      // Unique ID for the subscription
 	clientVersion   string                      // Build version
 	consumerName    string                      // JetStream consumer name for receiving status updates
@@ -138,6 +141,13 @@ type Client struct {
 	intervals         intervalsCache         // Short-lived cache for GetIntervals (estimated polling intervals)
 }
 
+// Init starts the cloud client. hadIdentity tells it that an earlier run of this
+// recorder was registered, which a version that didn't record where it kept its
+// identity can't say itself.
+//
+// It succeeds without an identity too, when registering fails or the stored one
+// can't be read: the reason is published and the attempt repeated in the
+// background.
 func Init(
 	ctx context.Context,
 	localNC *nats.Conn,
@@ -149,6 +159,7 @@ func Init(
 	cloudCfg vlconfig.CloudConfig,
 	scraperCfg vlconfig.ScraperConfig,
 	local LocalSource,
+	hadIdentity bool,
 	onVersionChecked versionCheckedCallback,
 ) (*Client, error) {
 	logger, err := vllog.NewFileLogger(cloudCfg.Logger, "cloud")
@@ -166,6 +177,7 @@ func Init(
 		store:            store,
 		cookies:          cookies,
 		local:            local,
+		hadIdentity:      hadIdentity,
 		streamersFile:    sf,
 		clientVersion:    version.Version,
 		logger:           logger,
@@ -197,26 +209,48 @@ func Init(
 	if client.cookies != nil {
 		if err := platformlogin.PublishAll(ctx, client.kv, client.cookies); err != nil {
 			log.Warn("Failed to publish initial account status", "error", err)
+			if errors.Is(err, platformauth.ErrLocked) {
+				go client.publishLoginsOnceUnlocked(ctx, platformauth.LockedRetry)
+			}
 		}
 	}
 
-	if err := client.loadCredentials(); err != nil {
-		log.Info("No existing credentials, registering...")
-		if err := client.register(ctx); err != nil {
-			// Not fatal: come up anyway, publish the reason, and keep retrying
-			// in the background.
-			log.Error("Registration failed; the daemon will keep retrying", "error", err)
-			client.publishRegistration(ctx, registrationState{
-				Error: err.Error(), Attempts: 1,
-			})
-			go client.retryRegistration(ctx)
-			return client, nil
-		}
+	if err := client.obtainIdentity(ctx); err != nil {
+		client.reportNoIdentity(ctx, err, 1)
+		go client.retryRegistration(ctx, err)
+		return client, nil
 	}
 
 	client.publishRegistration(ctx, registrationState{Registered: true})
 	client.startCloudWork(ctx)
 	return client, nil
+}
+
+// publishLoginsOnceUnlocked publishes the account status of logins that were
+// locked at startup, when the keychain that opens them is unlocked. A daemon
+// started at boot runs before the user signs in to the desktop, which is what
+// unlocks it.
+func (c *Client) publishLoginsOnceUnlocked(ctx context.Context, every time.Duration) {
+	log := c.logger.With("func", "publishLoginsOnceUnlocked")
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		err := platformlogin.PublishAll(ctx, c.kv, c.cookies)
+		if errors.Is(err, platformauth.ErrLocked) {
+			continue
+		}
+		if err != nil {
+			log.Warn("Failed to publish account status", "error", err)
+			return
+		}
+		log.Info("Stored platform logins are unlocked")
+		return
+	}
 }
 
 // startCloudWork runs the startup that needs an identity: the link state, the

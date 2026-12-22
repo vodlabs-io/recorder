@@ -50,6 +50,30 @@ automatically** and **Set time zone automatically**. On macOS, open **System
 Settings → General → Date & Time** and turn on **Set time and date
 automatically**. The warning clears within a minute.
 
+## "This recorder can't read its saved identity"
+
+The recorder identifies itself to the VodLabs service with a key it keeps in
+your system keychain. A recorder that starts before the keychain is unlocked,
+such as one started at boot on Linux, can't read that key. Until it can, no
+streamer can be added or checked and no new recording starts. It doesn't
+register as a new recorder instead, because that would lose the link to your
+VodLabs account.
+
+Unlock the keychain, which signing in to the desktop usually does. The recorder
+tries again every two minutes or so.
+
+If the keychain can't be unlocked any more, for example because the recorder now
+runs on a server without a desktop, let it register again. It is then a new
+recorder to the service, so sign in to your VodLabs account again if you use
+one:
+
+```sh
+echo file > ~/.vodlabs-identity-store
+```
+
+If the message names `~/.vodlabs-creds.json` instead, the recorder isn't allowed
+to read that file. Make the user it runs as the file's owner.
+
 ## "Update required"
 
 The service has stopped serving this version. Open **Update**, or run

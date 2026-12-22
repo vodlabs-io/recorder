@@ -96,7 +96,7 @@ See [Automatic cleanup](configuration.md#automatic-cleanup).
 | --- | --- |
 | `vod platforms` | List the platforms the recorder supports. |
 | `vod login <platform>` | Store a platform login from a pasted Cookie header, or from `--cookies-file cookies.txt`. See [Signing in to platforms](platform-sign-in.md). |
-| `vod login list` | List stored logins. |
+| `vod login list` | List stored logins, or say why they can't be read. |
 | `vod login remove <platform>` | Delete a stored login. |
 | `vod cloud` | Show how often the VodLabs service is checking each platform. |
 

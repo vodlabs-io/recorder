@@ -3,6 +3,7 @@ package vlapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -454,5 +455,44 @@ func TestAccountLoginSetSurvivesStalledNudge(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("set #%d: %v", i+1, err)
 		}
+	}
+}
+
+// Logins that are stored but can't be opened must not read as "none stored",
+// and a sign-in must not replace them.
+func TestPlatformLoginListLocked(t *testing.T) {
+	keyring.MockInit()
+	path := filepath.Join(t.TempDir(), "cookies.json")
+	if err := platformauth.NewStore(platformauth.WithFilePath(path)).Set(platformauth.Session{
+		Platform: "tiktok", Cookies: []platformauth.Cookie{{Name: "sessionid", Value: "v"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	list := func(t *testing.T) error {
+		t.Helper()
+		nc, kv := newTestNATSKV(t)
+		logger, err := vllog.NewFileLogger(vlconfig.LoggerConfig{Mode: "off", Level: "error"}, "test")
+		if err != nil {
+			t.Fatalf("logger: %v", err)
+		}
+		if _, err := Init(
+			nc, vlconfig.AppConfig{}, nil, nil, nil, nil, logger,
+			testSignals(), make(chan streamer.StreamerRef, 4),
+			kv, nil, StreamerFuncs{}, platformauth.NewStore(platformauth.WithFilePath(path)), nil,
+		); err != nil {
+			t.Fatalf("vlapi init: %v", err)
+		}
+		_, err = Request[any, []platformauth.Status](nc, "platformlogin.list", nil)
+		return err
+	}
+
+	keyring.MockInitWithError(errors.New("keychain is locked"))
+	if err := list(t); !errors.Is(err, ErrLoginsLocked) || !strings.Contains(err.Error(), path) {
+		t.Errorf("list with the keychain locked = %v, want ErrLoginsLocked naming %s", err, path)
+	}
+	keyring.MockInit() // the keychain is open, but the key is gone from it
+	if err := list(t); !errors.Is(err, ErrLoginsUnreadable) {
+		t.Errorf("list with the key gone = %v, want ErrLoginsUnreadable", err)
 	}
 }

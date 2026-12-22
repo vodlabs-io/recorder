@@ -17,7 +17,6 @@ import (
 	"strings"
 
 	"github.com/nats-io/nkeys"
-	"github.com/zalando/go-keyring"
 )
 
 const (
@@ -55,94 +54,29 @@ func keyringServiceName() string {
 	return keyringService
 }
 
-// credsFilePath returns the path to the credentials file in the user's home
-// directory, namespaced by endpoint when a non-prod backend is active.
+// credsFilePath returns the path to the credentials file.
 func credsFilePath() string {
+	return homeFilePath(".vodlabs-creds", ".json")
+}
+
+// homeFilePath returns the path of a file in the user's home directory, its
+// name namespaced by endpoint when a non-prod backend is active.
+func homeFilePath(name, ext string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		home = "."
 	}
 	if h := endpointHost(); h != "" {
-		return filepath.Join(home, ".vodlabs-creds-"+strings.ReplaceAll(h, ":", "-")+".json")
+		name += "-" + strings.ReplaceAll(h, ":", "-")
 	}
-	return filepath.Join(home, ".vodlabs-creds.json")
+	return filepath.Join(home, name+ext)
 }
 
-// fileCreds is the structure for file-based credential storage
+// fileCreds is this recorder's identity, as the credentials file stores it.
 type fileCreds struct {
 	NKeySeed  string `json:"nkey_seed"`
 	ClientID  string `json:"client_id"`
 	AccountID string `json:"account_id"`
-}
-
-// loadCredentials loads stored credentials from keyring, falling back to file
-func (c *Client) loadCredentials() error {
-	log := c.logger.With("func", "loadCredentials")
-	seed, err := keyring.Get(keyringServiceName(), keyringNKeySeed)
-	if err == nil {
-		clientID, err := keyring.Get(keyringServiceName(), keyringClientID)
-		if err == nil {
-			accountID, err := keyring.Get(keyringServiceName(), keyringAccountID)
-			if err == nil {
-				c.nkeySeed = seed
-				c.clientID = clientID
-				c.accountID = accountID
-				log.Info("Loaded credentials from keyring",
-					"client_id", clientID,
-					"account_id", accountID)
-				return nil
-			}
-		}
-	}
-
-	data, err := os.ReadFile(credsFilePath())
-	if err != nil {
-		return fmt.Errorf("no stored credentials: %w", err)
-	}
-
-	var creds fileCreds
-	if err := json.Unmarshal(data, &creds); err != nil {
-		return fmt.Errorf("failed to parse credentials file: %w", err)
-	}
-
-	c.nkeySeed = creds.NKeySeed
-	c.clientID = creds.ClientID
-	c.accountID = creds.AccountID
-	log.Info("Loaded credentials from file", "client_id", c.clientID, "account_id", c.accountID)
-	return nil
-}
-
-// saveCredentials saves credentials to keyring, falling back to file
-func (c *Client) saveCredentials() error {
-	log := c.logger.With("func", "saveCredentials", "client_id", c.clientID, "account_id", c.accountID)
-	keyringErr := keyring.Set(keyringServiceName(), keyringNKeySeed, c.nkeySeed)
-	if keyringErr == nil {
-		keyringErr = keyring.Set(keyringServiceName(), keyringClientID, c.clientID)
-	}
-	if keyringErr == nil {
-		keyringErr = keyring.Set(keyringServiceName(), keyringAccountID, c.accountID)
-	}
-
-	if keyringErr == nil {
-		log.Info("Saved credentials to keyring")
-		return nil
-	}
-
-	log.Info("Keyring unavailable, saving credentials to file", "error", keyringErr)
-	creds := fileCreds{
-		NKeySeed:  c.nkeySeed,
-		ClientID:  c.clientID,
-		AccountID: c.accountID,
-	}
-	data, err := json.MarshalIndent(creds, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal credentials: %w", err)
-	}
-	if err := os.WriteFile(credsFilePath(), data, 0600); err != nil {
-		return fmt.Errorf("failed to write credentials file: %w", err)
-	}
-	log.Info("Saved credentials to file", "path", credsFilePath())
-	return nil
 }
 
 // registerResponse is the response for GET /api/v1/auth/register
@@ -294,9 +228,11 @@ func (c *Client) register(ctx context.Context) error {
 		return fmt.Errorf("registration returned client %q, not the key this client generated", result.ClientID)
 	}
 
-	c.nkeySeed = string(seed)
-	c.clientID = result.ClientID
-	c.accountID = result.AccountID
+	c.setIdentity(fileCreds{
+		NKeySeed:  string(seed),
+		ClientID:  result.ClientID,
+		AccountID: result.AccountID,
+	})
 
 	log.Info("Registered new client", "client_id", c.clientID, "account_id", c.accountID)
 

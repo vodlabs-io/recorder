@@ -9,6 +9,7 @@
 // — the React webview cannot read another site's cookies.
 
 import { Session } from "electrobun/main";
+import { DaemonError } from "../../../shared/daemon/connection";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import { Subjects } from "../../../shared/daemon/subjects";
 import type { PlatformInfo, LoginFlow, StorageCookie } from "../../../shared/types";
@@ -296,13 +297,30 @@ async function daemonLogin(
   platform: string,
 ): Promise<StoredLogin | null> {
   try {
-    const logins = await session.request<StoredLogin[] | null>(
-      Subjects.platformLoginList,
-    );
-    return (logins ?? []).find((l) => l.platform === platform) ?? null;
+    return await askDaemonLogin(session, platform);
   } catch {
     return null;
   }
+}
+
+async function askDaemonLogin(
+  session: DaemonSession,
+  platform: string,
+): Promise<StoredLogin | null> {
+  const logins = await session.request<StoredLogin[] | null>(
+    Subjects.platformLoginList,
+  );
+  return (logins ?? []).find((l) => l.platform === platform) ?? null;
+}
+
+// cannotReadLogins reports whether the daemon answered that it holds logins it
+// can't read: locked until the user unlocks their keychain, or unreadable until
+// they sign in again. The message says which, and what to do.
+export function cannotReadLogins(err: unknown): err is DaemonError {
+  return (
+    err instanceof DaemonError &&
+    (err.code === "logins_locked" || err.code === "logins_unreadable")
+  );
 }
 
 // wipePartition clears the login partition's web data. The data can only be
@@ -357,7 +375,8 @@ function clearPartition(partition: string): boolean {
 // runPlatformLogin opens the platform's login page in an isolated webview,
 // watches for a completed sign-in, captures the cookies, and stores them on the
 // daemon. Resolves true once a login was captured, false if the user closed the
-// window first.
+// window first. Rejects without opening the window while the daemon's stored
+// logins are locked: it couldn't store this one either.
 export async function runPlatformLogin(
   session: DaemonSession,
   platform: string,
@@ -376,7 +395,12 @@ export async function runPlatformLogin(
   // session would be captured at once as the account they just signed out of.
   // With an expired login ("Sign in again"), a session left in the window is
   // the one the platform turned away.
-  if (!(await daemonLogin(session, platform))?.healthy) {
+  const stored = await askDaemonLogin(session, platform).catch((err) => {
+    // Unreadable ones don't stop a sign-in: it replaces them.
+    if (cannotReadLogins(err) && err.code === "logins_locked") throw err;
+    return null;
+  });
+  if (!stored?.healthy) {
     await wipePartition(partition);
   }
   // With sharing on, the window starts signed in to Google.
