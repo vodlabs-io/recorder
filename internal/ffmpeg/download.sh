@@ -50,15 +50,15 @@ REPO="$REPO_OWNER/$REPO_NAME"
 # Pinned release and per-platform checksums (custom-ffmpeg's build-ffmpeg.yml,
 # FFmpeg n9.0.2 + x264 commit b35605ace3ddf7c1a5d67a2eb553f034aef41d55). Bump
 # both together, deliberately, in a commit that names the new release.
-RELEASE_TAG="ffmpeg-25-1"
+RELEASE_TAG="ffmpeg-28-3"
 sha256_for_platform() {
     case "$1" in
-        darwin_amd64)  echo "fbe3ae42e2a88aeee8c8fca1e9c1cc4d6bb808b6d7778fb66bfd6ae98205658c" ;;
-        darwin_arm64)  echo "31a9890295e13df020eaeee431914fafc8811549ab98a43d512ae6787d128604" ;;
-        linux_amd64)   echo "c7983853d39c6ad1fc1fc0eb908674a00de756bc39b26983e5799e8cc3392d89" ;;
-        linux_arm64)   echo "70cb4e5d45b59dc5c9fe097b2ee2efe0ad36ab628a95cc64e223d5f3bad77db7" ;;
-        windows_amd64) echo "5c3ec3562dcd657f70b9b6a8f8c76b0703f07389752a07551029a5e523ef785c" ;;
-        windows_arm64) echo "c1e684ba194d3b5b6734ed287c189ee1ab516596b54672cf4ff4086e3ba81b55" ;;
+        darwin_amd64)  echo "135517ffd4a641fd4fd8b713150a35841825086967481313d8f9249f1e03c72f" ;;
+        darwin_arm64)  echo "f17e445a8687b580e3767c0600c69ad96e716b3c5a888e3eabc5365ad5a4a1ac" ;;
+        linux_amd64)   echo "77eea0b3a9fa90914b191b73bd0e9f53b4348fab5dacb18534d59703acbef3ae" ;;
+        linux_arm64)   echo "6855337dbc780341c5cb52fdaa81a5c63beb8f551487a2f29e43c61078d10056" ;;
+        windows_amd64) echo "5394e537d932796b4635ab4e0a9d513e0d5476565c4f9d74b8fbaecbe0b37f9d" ;;
+        windows_arm64) echo "65b861c83154d3721a32befef49c4fb732283d970077537921de9aabef16ba99" ;;
     esac
 }
 
