@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"sync"
 	"time"
 )
@@ -35,6 +36,10 @@ const maxPendingAudio = 32
 // far may stop and still count as covering it, in seconds; fragment boundaries
 // of the two renditions need not line up.
 const audioSlack = 0.05
+
+// clockSlack is how far a segment may start before the one ahead of it, in
+// seconds, without being read as its rendition's clock having restarted.
+const clockSlack = 1.0
 
 // audioGrace is how long the audio rendition is still read once the video has
 // ended, for the segments it publishes last.
@@ -131,7 +136,11 @@ type demuxMerger struct {
 
 	video []pendingSegment
 	audio []pendingSegment
-	// audioEnd is where the latest audio fragment ends, in seconds.
+	// videoAt and audioAt are where the latest segment of each starts, in
+	// seconds.
+	videoAt, audioAt float64
+	// audioEnd is where the audio received since its clock last restarted ends,
+	// in seconds.
 	audioEnd float64
 	started  bool
 
@@ -157,7 +166,20 @@ type pendingSegment struct {
 	// when it arrived without one.
 	init       *trackInit
 	start, end float64
+	// restartedFrom is set on the first segment after the track's decode clock
+	// stepped back, as it does when a broadcaster's encoder starts over: the
+	// start of the segment ahead of it, on the old clock. NaN otherwise.
+	restartedFrom float64
 }
+
+// beforeRestart reports whether v is on the clock that a's rendition had before
+// it restarted at a. False when a is no restart.
+func (v pendingSegment) beforeRestart(a pendingSegment) bool {
+	return nearer(v.start, a.restartedFrom, a.start)
+}
+
+// nearer reports whether t lies nearer to a than to b. False when any is NaN.
+func nearer(t, a, b float64) bool { return math.Abs(t-a) < math.Abs(t-b) }
 
 func (m *demuxMerger) droppedAudio() bool {
 	m.mu.Lock()
@@ -197,11 +219,18 @@ func (m *demuxMerger) passVideoThrough(reason string) error {
 	return nil
 }
 
-func timed(seg Segment, body []byte, init *trackInit) pendingSegment {
-	p := pendingSegment{seg: seg, body: body, init: init, start: math.NaN(), end: math.NaN()}
+// timed places a segment on its track's decode clock. last is where the one
+// ahead of it starts, and is moved on to this one.
+func timed(seg Segment, body []byte, init *trackInit, last *float64) pendingSegment {
+	nan := math.NaN()
+	p := pendingSegment{seg: seg, body: body, init: init, start: nan, end: nan, restartedFrom: nan}
 	if t, ok := fragmentStart(body); ok && init != nil && init.scale > 0 {
 		p.start = float64(t) / float64(init.scale)
 		p.end = p.start + seg.Duration
+		if p.start < *last-clockSlack {
+			p.restartedFrom = *last
+		}
+		*last = p.start
 	}
 	return p
 }
@@ -244,7 +273,7 @@ func (m *demuxMerger) videoSegment(seg Segment, body []byte) error {
 		m.video = append(m.video, pendingSegment{seg: seg, body: body, init: m.videoInit})
 		return m.fail(m.passVideoThrough("the video rendition is encrypted"))
 	}
-	m.video = append(m.video, timed(seg, body, m.videoInit))
+	m.video = append(m.video, timed(seg, body, m.videoInit, &m.videoAt))
 	return m.fail(m.drain(false))
 }
 
@@ -271,12 +300,12 @@ func (m *demuxMerger) audioSegment(seg Segment, body []byte) error {
 	if !seg.IsFMP4 || seg.Key != nil {
 		return m.fail(m.passVideoThrough("the audio rendition is not plain fragmented MP4"))
 	}
-	p := timed(seg, body, m.audioInit)
+	p := timed(seg, body, m.audioInit, &m.audioAt)
 	m.audio = append(m.audio, p)
 	if len(m.audio) > maxPendingAudio {
 		m.audio = m.audio[1:]
 	}
-	if !math.IsNaN(p.end) && p.end > m.audioEnd {
+	if !math.IsNaN(p.restartedFrom) || p.end > m.audioEnd {
 		m.audioEnd = p.end
 	}
 	return m.fail(m.drain(false))
@@ -300,19 +329,52 @@ func (m *demuxMerger) fail(err error) error {
 	return err
 }
 
+// covered reports whether the audio playing during v has arrived.
+func (m *demuxMerger) covered(v pendingSegment) bool {
+	if m.audioInit == nil || math.IsNaN(v.end) {
+		return false
+	}
+	if slices.ContainsFunc(m.audio, v.beforeRestart) {
+		// The audio has started over: no more is coming for v.
+		return true
+	}
+	// Audio of the clock v's rendition has left says nothing about v.
+	return m.audioEnd >= v.end-audioSlack && !nearer(m.audioEnd, v.restartedFrom, v.start)
+}
+
+// audioHeld reports whether the next audio fragment is on a restarted clock
+// that v, the next video segment, is not on yet. It is no restart when a later
+// fragment is back on the old clock.
+func (m *demuxMerger) audioHeld(v pendingSegment) bool {
+	if len(m.audio) == 0 || !v.beforeRestart(m.audio[0]) {
+		return false
+	}
+	return !slices.ContainsFunc(m.audio[1:], func(a pendingSegment) bool {
+		return a.start >= m.audio[0].restartedFrom
+	})
+}
+
 // drain hands the Sink every waiting video segment the audio has caught up
 // with, joined with that audio. final hands over the rest regardless.
 func (m *demuxMerger) drain(final bool) error {
 	for len(m.video) > 0 && m.video[0].init != nil {
 		v := m.video[0]
-		covered := m.audioInit != nil && !math.IsNaN(v.end) && m.audioEnd >= v.end-audioSlack
-		if !final && !covered && !math.IsNaN(v.end) && len(m.video) <= m.maxPending {
+		if !final && !m.covered(v) && !math.IsNaN(v.end) && len(m.video) <= m.maxPending {
 			return nil
 		}
 
+		// Audio left from a clock both renditions have restarted since: the
+		// video it plays with never came. False when a is no restart, or v is
+		// untimed.
+		for i, a := range slices.Backward(m.audio) {
+			if math.Abs(v.start-a.start) <= math.Abs(v.start-a.restartedFrom) {
+				m.audio = m.audio[i:]
+				break
+			}
+		}
 		// Audio from before the first video segment: nothing to play it against.
 		// An untimed segment compares false and is kept.
-		for !m.started && len(m.audio) > 0 && m.audio[0].end <= v.start {
+		for !m.started && len(m.audio) > 0 && m.audio[0].end <= v.start && !m.audioHeld(v) {
 			m.audio = m.audio[1:]
 		}
 
@@ -321,6 +383,9 @@ func (m *demuxMerger) drain(final bool) error {
 		audioInit := m.audioInit
 		if len(m.audio) > 0 {
 			audioInit = m.audio[0].init
+		}
+		if m.audioHeld(v) && m.sentAudio != nil {
+			audioInit = m.sentAudio
 		}
 		if v.init != m.sentVideo || audioInit != m.sentAudio {
 			init, id := v.init.body, uint32(0)
@@ -340,7 +405,7 @@ func (m *demuxMerger) drain(final bool) error {
 		body := v.body
 		if m.audioID != 0 {
 			body = append([]byte(nil), v.body...)
-			for len(m.audio) > 0 {
+			for len(m.audio) > 0 && !m.audioHeld(v) {
 				a := m.audio[0]
 				if a.init != m.sentAudio {
 					// It needs an init of its own: left for the next video

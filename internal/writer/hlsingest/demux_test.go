@@ -419,3 +419,120 @@ func TestPassingThroughKeepsEachInit(t *testing.T) {
 		"init C [60000]", "1:v3",
 	)
 }
+
+// TestAudioLeftBehindByAClockRestartIsDropped pins that audio published ahead
+// of a video that then restarted its clock does not block the audio of the new
+// clock, whether or not the restart came with new inits.
+func TestAudioLeftBehindByAClockRestartIsDropped(t *testing.T) {
+	for _, newInits := range []bool{false, true} {
+		t.Run(fmt.Sprintf("newInits=%v", newInits), func(t *testing.T) {
+			j, sink := newJoinSteps(t)
+			j.videoInit("A", testInit(1, 90000, "vide"))
+			j.audioInit(testInit(1, 48000, "soun"))
+			j.audio("a0", 48000, 100)
+			j.audio("a1", 48000, 102) // its video never came
+			j.video("v0", 90000, 100)
+			if newInits {
+				j.videoInit("B", testInit(1, 90000, "vide"))
+				j.audioInit(testInit(1, 48000, "soun"))
+			}
+			for i := range 3 {
+				j.audio(fmt.Sprintf("b%d", i), 48000, float64(2*i))
+				j.video(fmt.Sprintf("w%d", i), 90000, float64(2*i))
+			}
+			want := []string{"init A [90000 48000]", "1:v0 2:a0"}
+			if newInits {
+				want = append(want, "init B [90000 48000]")
+			}
+			sink.assert(append(want, "1:w0 2:b0", "1:w1 2:b1", "1:w2 2:b2")...)
+		})
+	}
+}
+
+// TestRestartedVideoWaitsForRestartedAudio pins that audio of the old clock,
+// however far ahead it reaches, does not count as covering video of the new.
+func TestRestartedVideoWaitsForRestartedAudio(t *testing.T) {
+	j, sink := newJoinSteps(t)
+	j.videoInit("A", testInit(1, 90000, "vide"))
+	j.audioInit(testInit(1, 48000, "soun"))
+	j.audio("a0", 48000, 100)
+	j.audio("a1", 48000, 102)
+	j.video("v0", 90000, 100)
+	j.video("w0", 90000, 0)
+	sink.assert("init A [90000 48000]", "1:v0 2:a0")
+	j.audio("b0", 48000, 0)
+	j.video("w1", 90000, 2)
+	sink.assert("init A [90000 48000]", "1:v0 2:a0", "1:w0 2:b0")
+	j.audio("b1", 48000, 2)
+	sink.assert("init A [90000 48000]", "1:v0 2:a0", "1:w0 2:b0", "1:w1 2:b1")
+}
+
+// TestRestartedAudioWaitsForRestartedVideo pins that audio of a new clock is
+// not joined to video still on the old one, and that the old video neither
+// waits for more audio nor goes out under the new audio's init.
+func TestRestartedAudioWaitsForRestartedVideo(t *testing.T) {
+	j, sink := newJoinSteps(t)
+	j.videoInit("A", testInit(1, 90000, "vide"))
+	j.audioInit(testInit(1, 48000, "soun"))
+	j.audio("a0", 48000, 100)
+	j.audioInit(testInit(1, 44100, "soun"))
+	j.audio("b0", 44100, 0)
+	j.audio("b1", 44100, 2)
+	j.video("v0", 90000, 100)
+	j.video("v1", 90000, 102) // its audio never came
+	j.videoInit("B", testInit(1, 30000, "vide"))
+	j.video("w0", 30000, 0)
+	j.video("w1", 30000, 2)
+	sink.assert(
+		"init A [90000 48000]", "1:v0 2:a0", "1:v1",
+		"init B [30000 44100]", "1:w0 2:b0", "1:w1 2:b1",
+	)
+}
+
+// TestRestartSoonAfterTheStart pins the same for a clock that had only run for
+// a few seconds, where old and new times lie close together.
+func TestRestartSoonAfterTheStart(t *testing.T) {
+	j, sink := newJoinSteps(t)
+	j.videoInit("A", testInit(1, 90000, "vide"))
+	j.audioInit(testInit(1, 48000, "soun"))
+	for i := range 4 {
+		j.audio(fmt.Sprintf("a%d", i), 48000, float64(2*i))
+	}
+	for i := range 3 {
+		j.video(fmt.Sprintf("v%d", i), 90000, float64(2*i))
+	}
+	for i := range 3 {
+		j.audio(fmt.Sprintf("b%d", i), 48000, float64(2*i))
+		j.video(fmt.Sprintf("w%d", i), 90000, float64(2*i))
+	}
+	sink.assert(
+		"init A [90000 48000]", "1:v0 2:a0", "1:v1 2:a1", "1:v2 2:a2",
+		"1:w0 2:b0", "1:w1 2:b1", "1:w2 2:b2",
+	)
+}
+
+// TestOneFragmentOffTheClockIsNoRestart pins that a single misplaced decode
+// time in either rendition does not cost the audio around it.
+func TestOneFragmentOffTheClockIsNoRestart(t *testing.T) {
+	t.Run("audio", func(t *testing.T) {
+		j, sink := newJoinSteps(t)
+		j.videoInit("A", testInit(1, 90000, "vide"))
+		j.audioInit(testInit(1, 48000, "soun"))
+		for i, at := range []float64{100, 0, 104, 106} {
+			j.audio(fmt.Sprintf("a%d", i), 48000, at)
+			j.video(fmt.Sprintf("v%d", i), 90000, float64(100+2*i))
+		}
+		sink.assert("init A [90000 48000]", "1:v0 2:a0", "1:v1", "1:v2 2:a1 2:a2", "1:v3 2:a3")
+	})
+	t.Run("video", func(t *testing.T) {
+		j, sink := newJoinSteps(t)
+		j.videoInit("A", testInit(1, 90000, "vide"))
+		j.audioInit(testInit(1, 48000, "soun"))
+		for i, at := range []float64{100, 0, 104, 106} {
+			j.audio(fmt.Sprintf("a%d", i), 48000, float64(100+2*i))
+			j.video(fmt.Sprintf("v%d", i), 90000, at)
+		}
+		j.ok(j.m.flush())
+		sink.assert("init A [90000 48000]", "1:v0 2:a0", "1:v1", "1:v2 2:a1 2:a2", "1:v3 2:a3")
+	})
+}
