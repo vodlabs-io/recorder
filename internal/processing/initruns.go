@@ -188,19 +188,27 @@ func mixedInits(runs []initRun) bool {
 // remuxRun stream-copies one init run to an MP4 beside its playlist, video
 // first and audio second. Inits can order and number their tracks differently,
 // and the concat demuxer pairs streams by index, so every run is normalised to
-// one layout before the join.
+// one layout before the join. An MPEG-TS run whose tracks get other PIDs
+// partway is read as going on with the same tracks, and one that lists audio
+// but carries none is remuxed without it.
 func (j *job) remuxRun(ctx context.Context, logger *slog.Logger, r initRun) (string, error) {
 	out := strings.TrimSuffix(r.playlist, filepath.Ext(r.playlist)) + ".mp4"
 	if filepath.Base(r.playlist) == "index.m3u8" {
 		out = filepath.Join(filepath.Dir(r.playlist), "index.run.mp4")
 	}
-	args := []string{
-		"-analyzeduration", ffmpeg.AnalyzeDuration,
-		"-i", r.playlist,
-		"-map", "0:v:0?", "-map", "0:a:0?",
-		"-c", "copy",
-		"-y", out,
+	args := []string{"-analyzeduration", ffmpeg.AnalyzeDuration}
+	if r.init == nil {
+		// Read on its own, an HLS playlist has jumps of over 10 s in its
+		// timestamps closed up. The join of the parts as they are keeps such a
+		// pause, and so does this.
+		args = append(args, "-dts_delta_threshold", "1000000",
+			"-seg_format_options", "merge_pmt_versions=1")
 	}
+	args = append(args, "-i", r.playlist, "-map", "0:v:0?")
+	if r.init != nil || !tsSilent(r.playlist) {
+		args = append(args, "-map", "0:a:0?")
+	}
+	args = append(args, "-c", "copy", "-y", out)
 	if err := j.runFFmpeg(ctx, args, out, logger); err != nil {
 		return "", fmt.Errorf("remux %s: %w", filepath.Base(r.playlist), err)
 	}

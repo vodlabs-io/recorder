@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/vodlabs-io/recorder/internal/mpegts"
 )
 
 // tsClockSlack is how far, in 90 kHz ticks, a segment may start before the
@@ -35,6 +37,85 @@ const tsHeadBytes = 512 << 10
 // Segments whose timestamp cannot be read (encrypted, or not MPEG-TS) never
 // cause a split.
 func tsResetRuns(playlist string) ([]initRun, error) {
+	prev, havePrev := int64(0), false
+	return splitTS(playlist, func(head []byte) bool {
+		pts, ok := tsFirstPTS(head)
+		if !ok {
+			return false
+		}
+		reset := havePrev && pts+tsClockSlack < prev
+		prev, havePrev = pts, true
+		return reset
+	})
+}
+
+// tsTrackRuns splits an MPEG-TS part playlist wherever a segment carries its
+// video or audio on a PID the ones before it did not name, or where an audio
+// track named so far without a sound in it starts, writing one playlist per
+// stretch beside it. ffmpeg takes a track on another PID for a new one, and it
+// settles on the tracks to copy as it opens an input.
+//
+// Segments whose tables cannot be read never cause a split.
+func tsTrackRuns(playlist string) ([]initRun, error) {
+	named, heard := map[int]bool{}, map[int]bool{}
+	return splitTS(playlist, func(head []byte) bool {
+		streams, _ := mpegts.Streams(head)
+		carrying := mpegts.Carrying(head)
+		var pids []int
+		changed := false
+		for _, s := range streams {
+			audio := mpegts.IsAudio(s.Type)
+			if !audio && !mpegts.IsVideo(s.Type) {
+				continue
+			}
+			pids = append(pids, s.PID)
+			starts := audio && carrying[s.PID] && !heard[s.PID]
+			changed = changed || len(named) > 0 && (!named[s.PID] || starts)
+		}
+		if changed {
+			clear(named)
+			clear(heard)
+		}
+		for _, pid := range pids {
+			named[pid] = true
+			heard[pid] = heard[pid] || carrying[pid]
+		}
+		return changed
+	})
+}
+
+// tsSilent reports whether an MPEG-TS playlist's segments list audio but carry
+// none of it. An mp4 cannot hold such a track: nothing says what its sample
+// rate is. It is false when a segment cannot be read.
+func tsSilent(playlist string) bool {
+	audio := map[int]bool{}
+	for _, seg := range playlistSegmentPaths(playlist) {
+		body, err := os.ReadFile(seg)
+		if err != nil {
+			return false
+		}
+		streams, ok := mpegts.Streams(body)
+		if !ok {
+			return false
+		}
+		for _, s := range streams {
+			if mpegts.IsAudio(s.Type) {
+				audio[s.PID] = true
+			}
+		}
+		for pid := range mpegts.Carrying(body) {
+			if audio[pid] {
+				return false
+			}
+		}
+	}
+	return len(audio) > 0
+}
+
+// splitTS splits an MPEG-TS part playlist into one playlist per stretch.
+// startsRun is given the head of each segment in turn and reports whether a new
+// stretch opens there. A playlist with one stretch is returned as is.
+func splitTS(playlist string, startsRun func(head []byte) bool) ([]initRun, error) {
 	data, err := os.ReadFile(playlist)
 	if err != nil {
 		return nil, err
@@ -74,16 +155,11 @@ func tsResetRuns(playlist string) ([]initRun, error) {
 
 	// starts[i] opens a new stretch at segs[i].
 	var starts []int
-	prev, havePrev := int64(0), false
 	for i, s := range segs {
-		pts, ok := tsFirstPTS(filepath.Join(dir, s.lines[len(s.lines)-1]))
-		if !ok {
-			continue
-		}
-		if havePrev && pts+tsClockSlack < prev {
+		head, err := readHead(filepath.Join(dir, s.lines[len(s.lines)-1]), tsHeadBytes)
+		if err == nil && startsRun(head) {
 			starts = append(starts, i)
 		}
-		prev, havePrev = pts, true
 	}
 	if len(starts) == 0 {
 		return []initRun{{playlist: playlist}}, nil
@@ -119,14 +195,10 @@ func tsResetRuns(playlist string) ([]initRun, error) {
 	return out, nil
 }
 
-// tsFirstPTS returns the first video PTS in an MPEG-TS segment, in 90 kHz
-// ticks, falling back to the first PTS of any stream when the head holds no
-// video. ok is false when the file is not readable MPEG-TS.
-func tsFirstPTS(path string) (pts int64, ok bool) {
-	buf, err := readHead(path, tsHeadBytes)
-	if err != nil {
-		return 0, false
-	}
+// tsFirstPTS returns the first video PTS in the head of an MPEG-TS segment, in
+// 90 kHz ticks, falling back to the first PTS of any stream when the head holds
+// no video. ok is false when the data is not readable MPEG-TS.
+func tsFirstPTS(buf []byte) (pts int64, ok bool) {
 	anyPTS, haveAny := int64(0), false
 	for off := 0; off+188 <= len(buf); off += 188 {
 		sid, v, found, sync := tsPacketPTS(buf[off : off+188])

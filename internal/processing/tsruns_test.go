@@ -15,17 +15,25 @@ import (
 
 // tsSegments encodes six seconds of test video as three 2s MPEG-TS segments,
 // each opening on a key frame, with a clock that runs on from one to the next.
-func tsSegments(t *testing.T, ffPath string) [][]byte {
+// muxArgs are added for the muxer.
+func tsSegments(t *testing.T, ffPath string, muxArgs ...string) [][]byte {
+	t.Helper()
+	return tsSegmentsWith(t, ffPath, nil, muxArgs...)
+}
+
+// tsSegmentsWith is tsSegments with a second input, given by its arguments.
+func tsSegmentsWith(t *testing.T, ffPath string, input []string, muxArgs ...string) [][]byte {
 	t.Helper()
 	dir := t.TempDir()
 	var segs [][]byte
 	for i := range 3 {
 		name := filepath.Join(dir, fmt.Sprintf("s%03d.ts", i))
 		args := []string{"-hide_banner", "-v", "error",
-			"-f", "lavfi", "-i", "testsrc=size=320x240:rate=10", "-t", "2",
+			"-f", "lavfi", "-i", "testsrc=size=320x240:rate=10"}
+		args = append(append(args, input...), "-t", "2",
 			"-c:v", "libx264", "-g", "20", "-bf", "0", "-pix_fmt", "yuv420p",
-			"-output_ts_offset", strconv.Itoa(2 * i),
-			"-f", "mpegts", "-y", name}
+			"-output_ts_offset", strconv.Itoa(2*i))
+		args = append(append(args, muxArgs...), "-f", "mpegts", "-y", name)
 		if b, err := exec.CommandContext(t.Context(), ffPath, args...).CombinedOutput(); err != nil {
 			t.Skipf("bundled ffmpeg cannot synthesise test media: %v: %s", err, b)
 		}
