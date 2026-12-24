@@ -4,6 +4,8 @@ import type {
   VODCancelMovesResponse,
   AddStreamerParams,
   AddStreamerResult,
+  AddStreamersParams,
+  AddStreamersResult,
   AppIntent,
   CloudIntervals,
   ConnectionInfo,
@@ -11,6 +13,7 @@ import type {
   EncodeJob,
   EncodeQueue,
   EncoderList,
+  FollowsResult,
   PlatformInfo,
   QuitPrompt,
   SetPlatformLoginParams,
@@ -84,6 +87,9 @@ export type AppRPCType = {
       platformLogin: { params: { platform: string }; response: boolean };
       setPlatformCookies: { params: SetPlatformLoginParams; response: boolean };
       signOutPlatform: { params: { platform: string }; response: boolean };
+      // One page of who the user follows on a platform they are signed in to.
+      // PRIVACY: shown to the user, and kept nowhere.
+      getFollows: { params: { platform: string; page?: string }; response: FollowsResult };
       // The Google sign-in the platform sign-in windows share (see
       // desktop/src/bun/google-sign-in.ts). Turning sharing off forgets it.
       getGoogleSignIn: { params: {}; response: GoogleSignInState };
@@ -112,6 +118,7 @@ export type AppRPCType = {
       takeAppIntent: { params: {}; response: AppIntent | null };
       // Streamer mutations (resolve to a status string from the daemon)
       addStreamer: { params: AddStreamerParams; response: AddStreamerResult };
+      addStreamers: { params: AddStreamersParams; response: AddStreamersResult };
       removeStreamer: { params: StreamerRef; response: string };
       removeAllStreamers: { params: {}; response: string };
       disableStreamer: { params: StreamerRef; response: string };

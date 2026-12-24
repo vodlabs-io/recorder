@@ -7,6 +7,8 @@ export type {
   Activity,
   AddStreamerParams,
   AddStreamerResult,
+  AddStreamersParams,
+  AddStreamersResult,
   AppIntent,
   AppUpdateStatus,
   CloudInterval,
@@ -29,6 +31,9 @@ export type {
   EncodeState,
   EncoderList,
   EncoderStatus,
+  FollowedAccount,
+  FollowsPage,
+  FollowsResult,
   InstallPhase,
   LiveStatus,
   MoveFailureReason,
@@ -103,6 +108,8 @@ import type {
   VODCancelMovesResponse,
   AddStreamerParams,
   AddStreamerResult,
+  AddStreamersParams,
+  AddStreamersResult,
   AppIntent,
   CloudIntervals,
   ConnectionInfo,
@@ -110,6 +117,7 @@ import type {
   EncodeJob,
   EncodeQueue,
   EncoderList,
+  FollowsResult,
   PlatformInfo,
   QuitPrompt,
   SetPlatformLoginParams,
@@ -237,6 +245,11 @@ export interface DaemonClient extends RetentionMethods, SharingMethods, TagsMeth
   platformLogin(platform: string): Promise<boolean>;
   setPlatformCookies(params: SetPlatformLoginParams): Promise<void>;
   signOutPlatform(platform: string): Promise<void>;
+  // getFollows reads one page of who the user follows on a platform they are
+  // signed in to: the first without page, else the one a reply's next named.
+  // Only for a platform whose entry carries follows. PRIVACY: the list goes to
+  // no one but this window, which keeps it only while it is shown.
+  getFollows(platform: string, page?: string): Promise<FollowsResult>;
   // The Google sign-in the desktop app's platform sign-in windows share: kept
   // between them, so "Continue with Google" needs no new Google sign-in.
   // Opt-in; turning it off forgets the kept sign-in. Elsewhere unsupported.
@@ -298,6 +311,9 @@ export interface DaemonClient extends RetentionMethods, SharingMethods, TagsMeth
 
   // Streamer mutations (resolve to a daemon status string)
   addStreamer(params: AddStreamerParams): Promise<AddStreamerResult>;
+  // addStreamers adds several by platform and username in one step, answering
+  // for each. Unlike addStreamer it doesn't check that they exist first.
+  addStreamers(params: AddStreamersParams): Promise<AddStreamersResult>;
   removeStreamer(ref: StreamerRef): Promise<string>;
   removeAllStreamers(): Promise<string>;
   disableStreamer(ref: StreamerRef): Promise<string>;

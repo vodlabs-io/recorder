@@ -148,6 +148,7 @@ const electrobunClient: DaemonClient = {
   signOutPlatform: async (platform) => {
     await req.signOutPlatform({ platform })
   },
+  getFollows: (platform, page) => req.getFollows({ platform, page }),
   getGoogleSignIn: () => req.getGoogleSignIn({}),
   setGoogleSignInShared: (shared) => req.setGoogleSignInShared({ shared }),
   forgetGoogleSignIn: () => req.forgetGoogleSignIn({}),
@@ -199,6 +200,7 @@ const electrobunClient: DaemonClient = {
   cancelQuit: () => req.cancelQuit({}),
 
   addStreamer: (params) => req.addStreamer(params),
+  addStreamers: (params) => req.addStreamers(params),
   removeStreamer: (ref) => req.removeStreamer(ref),
   removeAllStreamers: () => req.removeAllStreamers({}),
   disableStreamer: (ref) => req.disableStreamer(ref),

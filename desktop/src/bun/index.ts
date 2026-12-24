@@ -13,11 +13,13 @@ import type {
   VODCancelMovesResponse,
   VODPreviews,
   AddStreamerResult,
+  AddStreamersResult,
   AppIntent,
   CloudIntervals,
   ConnectionInfo,
   DaemonInfo,
   EncodeQueue,
+  FollowsPage,
   PlatformInfo,
   QuitPrompt,
   SetPlatformLoginParams,
@@ -46,6 +48,7 @@ import { followErrorReports, initErrorReports } from "./error-reports";
 import { DaemonSession } from "../../../shared/daemon/session";
 import { DaemonError } from "../../../shared/daemon/connection";
 import { proxySaveResult } from "../../../shared/daemon/proxy";
+import { followsResult } from "../../../shared/daemon/follows";
 import {
   PLATFORM_LOGIN_REFRESH_SUBJECT,
   Subjects,
@@ -64,6 +67,7 @@ import {
   VODS_THUMBNAIL_TIMEOUT_MS,
   refPayload,
   PROXY_TEST_TIMEOUT_MS,
+  FOLLOWS_TIMEOUT_MS,
 } from "../../../shared/daemon/subjects";
 import { countPendingWork, hasPendingWork } from "../../../shared/daemon/pending-work";
 import {
@@ -393,6 +397,14 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         await signOutPlatform(session, platform);
         return true;
       },
+      getFollows: ({ platform, page }) =>
+        followsResult(() =>
+          session.request<FollowsPage>(
+            Subjects.platformLoginFollows,
+            { platform, page },
+            FOLLOWS_TIMEOUT_MS,
+          ),
+        ),
       getGoogleSignIn: () => getGoogleSignIn(),
       setGoogleSignInShared: ({ shared }) => setGoogleSignInShared(shared),
       forgetGoogleSignIn: () => forgetGoogleSignIn(),
@@ -439,6 +451,8 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
           throw e;
         }
       },
+      addStreamers: (params) =>
+        session.request<AddStreamersResult>(Subjects.streamerAddMany, params),
       removeStreamer: (ref: StreamerRef) =>
         mutate(Subjects.streamerRemove, refPayload(ref)),
       removeAllStreamers: () => mutate(Subjects.streamerRemoveAll, {}),

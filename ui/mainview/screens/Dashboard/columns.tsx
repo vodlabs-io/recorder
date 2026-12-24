@@ -446,7 +446,9 @@ export function buildColumns({
     },
     {
       id: "last_live",
-      accessorFn: (row) => row.lastLiveStart ?? 0,
+      accessorFn: (row) => row.lastLiveStart ?? undefined,
+      // An unknown time comes last whichever way the column is sorted.
+      sortUndefined: "last",
       header: sortableHeader("Last Live"),
       // Blank only when the time is genuinely unknown — a live streamer's
       // current run is the last time it went live, recording or not.

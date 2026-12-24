@@ -147,6 +147,22 @@ function Dashboard() {
     }
   }, [prefsHydrated, appliedPrefs])
 
+  // Someone short of slots wants the Streamers they'd miss least. The column
+  // that shows why they come first is only shown for this visit.
+  const longestOfflineRequested = appStore((state) => state.longestOfflineRequested)
+  React.useEffect(() => {
+    if (!longestOfflineRequested || !appliedPrefs) return
+    sessionSorting = [
+      { id: "last_live", desc: false },
+      { id: "added", desc: false },
+    ]
+    sessionPageIndex = 0
+    setSorting(sessionSorting)
+    setPagination((p) => ({ ...p, pageIndex: 0 }))
+    setColumnVisibility((v) => ({ ...v, last_live: true }))
+    appStore.getState().clearLongestOfflineRequest()
+  }, [longestOfflineRequested, appliedPrefs])
+
   function openOptions(s: StreamerView) {
     setOptionsStreamer(s)
     setOptionsOpen(true)
