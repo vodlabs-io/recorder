@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"time"
@@ -243,6 +244,31 @@ func subscribeRetryHold(failures int, err error) time.Duration {
 	return hold
 }
 
+// The cloud's daily quota of streamers no one tracks yet starts over at midnight
+// UTC. The ones it left out are asked for again somewhat later, each recorder at
+// a time of its own.
+const (
+	dailyCapRetryDelay  = 5 * time.Minute
+	dailyCapRetrySpread = 30 * time.Minute
+)
+
+// dailyCapRetry returns when to ask again for the entries rejected for the daily
+// quota, or the zero time when there are none.
+func dailyCapRetry(rejected []subscribeRejection, now time.Time) time.Time {
+	capped := func(r subscribeRejection) bool { return r.Error == codeDailyCapReached }
+	if !slices.ContainsFunc(rejected, capped) {
+		return time.Time{}
+	}
+	midnight := now.UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+	return midnight.Add(dailyCapRetryDelay + rand.N(dailyCapRetrySpread))
+}
+
+// askAgainDue reports whether the entries left out for the daily quota are to be
+// asked for now.
+func (c *Client) askAgainDue(now time.Time) bool {
+	return !c.askAgainAt.IsZero() && !now.Before(c.askAgainAt)
+}
+
 func (c *Client) handleSubscription(ctx context.Context) {
 	log := c.logger.With("func", "handleSubscription")
 	log.Info("Started subscription handler")
@@ -311,6 +337,11 @@ func (c *Client) handleSubscription(ctx context.Context) {
 			}
 			if id, ok := c.unaskedEntry(); ok {
 				log.Info("Streamer missing from the subscription, resubscribing", "id", id)
+				c.triggerResubscribe()
+				continue
+			}
+			if c.askAgainDue(time.Now()) {
+				log.Info("Asking again for the streamers the daily quota left out")
 				c.triggerResubscribe()
 				continue
 			}
@@ -385,6 +416,7 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		// again on every cycle.
 		pruned = c.streamersFile.DropURLs(definitiveRejections(rejected))
 		c.notWatched.Store(heldEntries(rejected))
+		c.askAgainAt = dailyCapRetry(rejected, time.Now())
 		for _, r := range rejected {
 			log.Warn("Cloud rejected a streamer entry",
 				"url", r.URL, "streamer", r.name(), "code", r.Error, "reason", r.Message,
@@ -393,6 +425,7 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 	} else {
 		log.Info("No cloud streamers to subscribe to, skipping subscription")
 		c.notWatched.Store([]heldEntry(nil))
+		c.askAgainAt = time.Time{}
 		// Nothing needs the cloud connection anymore, so there is nothing to be
 		// unreachable.
 		c.closeConnection()

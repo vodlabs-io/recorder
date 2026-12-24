@@ -73,6 +73,7 @@ type Client struct {
 	subscriptions   atomic.Value                // Currently subscribed streamer IDs
 	askedIDs        atomic.Value                // Streamer IDs the latest subscription cycle asked for
 	notWatched      atomic.Value                // []heldEntry: entries the latest subscription kept out for want of room or quota
+	askAgainAt      time.Time                   // When to ask again for the entries left out for the daily quota; zero when there are none (subscription-handler goroutine only)
 	logger          *vllog.FileLogger           // Logger for client operations
 	scraperConfig   vlconfig.ScraperConfig      // Configuration for the scrape handler
 	cond            *sync.Cond                  // Condition variable for waiting on subscription
