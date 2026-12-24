@@ -24,6 +24,11 @@ var (
 	// ErrLoginsUnreadable means platform logins are stored, but nothing opens
 	// them any more. Signing in again replaces them.
 	ErrLoginsUnreadable = errors.New("logins_unreadable")
+	// ErrSignInNeeded means the platform has to be signed in to first, or again.
+	ErrSignInNeeded = errors.New("sign_in_needed")
+	// ErrDesktopNeeded means only the desktop app, open on this machine, can do
+	// what was asked.
+	ErrDesktopNeeded = errors.New("desktop_needed")
 )
 
 var errByCode = map[string]error{
@@ -36,6 +41,8 @@ var errByCode = map[string]error{
 	ErrPlatformUnreachable.Error(): ErrPlatformUnreachable,
 	ErrLoginsLocked.Error():        ErrLoginsLocked,
 	ErrLoginsUnreadable.Error():    ErrLoginsUnreadable,
+	ErrSignInNeeded.Error():        ErrSignInNeeded,
+	ErrDesktopNeeded.Error():       ErrDesktopNeeded,
 }
 
 type Err struct {

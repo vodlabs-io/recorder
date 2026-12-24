@@ -17,6 +17,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/browsertls"
 	"github.com/vodlabs-io/recorder/internal/cloud"
 	"github.com/vodlabs-io/recorder/internal/encoding"
+	"github.com/vodlabs-io/recorder/internal/follows"
 	"github.com/vodlabs-io/recorder/internal/platformauth"
 	"github.com/vodlabs-io/recorder/internal/processing"
 	"github.com/vodlabs-io/recorder/internal/session"
@@ -273,6 +274,7 @@ func (a *App) start(ctx context.Context) (err error) {
 	a.apiSvc.SetReportController(a)
 	a.apiSvc.SetProxyController(a)
 	a.apiSvc.SetLoginKeyController(a)
+	a.apiSvc.SetFollowsReader(follows.NewReader(a.cookieStore, follows.Desktop(a.natsConn)))
 	if a.retentionReady() {
 		a.apiSvc.SetRetentionController(a)
 	}

@@ -87,6 +87,9 @@ type Service struct {
 	// loginKeyCtl changes where the logins' key is kept. Installed by the
 	// daemon after startup; nil answers platformlogin.set_key as unavailable.
 	loginKeyCtl LoginKeyController
+	// followsReader serves platformlogin.follows. Installed by the daemon after
+	// startup; nil answers it as unavailable.
+	followsReader FollowsReader
 }
 
 // SetDiskStatusProvider installs the function that reports free space per
@@ -150,6 +153,7 @@ func Init(
 	streamersGroup := ms.AddGroup("streamer")
 	streamersGroup.AddEndpoint("list", micro.HandlerFunc(vs.handleListStreamers))
 	streamersGroup.AddEndpoint("add", micro.HandlerFunc(vs.handleAddStreamer))
+	streamersGroup.AddEndpoint("add_many", micro.HandlerFunc(vs.handleAddManyStreamers))
 	streamersGroup.AddEndpoint("record_once", micro.HandlerFunc(vs.handleRecordOnce))
 	streamersGroup.AddEndpoint("remove", micro.HandlerFunc(vs.handleRemoveStreamer))
 	streamersGroup.AddEndpoint("remove_all", micro.HandlerFunc(vs.handleRemoveAll))
@@ -214,6 +218,7 @@ func Init(
 	loginGroup.AddEndpoint("remove", micro.HandlerFunc(vs.handlePlatformLoginRemove))
 	loginGroup.AddEndpoint("list", micro.HandlerFunc(vs.handlePlatformLoginList))
 	loginGroup.AddEndpoint("health", micro.HandlerFunc(vs.handlePlatformLoginHealth))
+	loginGroup.AddEndpoint("follows", micro.HandlerFunc(vs.handlePlatformLoginFollows))
 	loginGroup.AddEndpoint("key", micro.HandlerFunc(vs.handleGetLoginKey))
 	loginGroup.AddEndpoint("set_key", micro.HandlerFunc(vs.handleSetLoginKey))
 	// Error and bug reports. Local-only, like platformlogin.*.
