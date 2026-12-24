@@ -32,18 +32,24 @@ type prefetched struct {
 }
 
 // prefetch starts downloading urls, in order, at most maxParallelFetches at a
-// time, each with fetchRetry's attempts and budget.
+// time, each with fetchRetry's attempts and budget. A URL a playlist lists more
+// than once is downloaded once.
 func (o *ingest) prefetch(ctx context.Context, urls []string, budget time.Duration) *segmentPrefetch {
 	p := &segmentPrefetch{
 		results: make(map[string]*prefetched, len(urls)),
 		stop:    make(chan struct{}),
 	}
+	pending := make([]string, 0, len(urls))
 	for _, u := range urls {
+		if _, dup := p.results[u]; dup {
+			continue
+		}
 		p.results[u] = &prefetched{done: make(chan struct{})}
+		pending = append(pending, u)
 	}
 	go func() {
 		slots := make(chan struct{}, maxParallelFetches)
-		for _, u := range urls {
+		for _, u := range pending {
 			select {
 			case slots <- struct{}{}:
 			case <-p.stop:
