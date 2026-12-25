@@ -379,7 +379,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       // never sent to the vodlabs cloud. platformLogin opens the webview flow;
       // setPlatformCookies is the advanced paste path; signOutPlatform removes
       // the login and clears the login webview's own data.
-      platformLogin: ({ platform }) => runPlatformLogin(session, platform),
+      platformLogin: ({ platform, fresh }) => runPlatformLogin(session, platform, fresh),
       setPlatformCookies: async ({
         platform,
         account,

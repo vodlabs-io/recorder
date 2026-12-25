@@ -23,10 +23,12 @@ import {
 } from "@/components/ui/select"
 import { STATUS_BADGE_CLASSES } from "@/components/ui/status-indicator"
 import { TagPicker } from "@/components/tags/tag-picker"
+import { signInWarning } from "@/data/sign-in-warnings"
 import { platformDisplayName } from "@/data/supported-platforms"
 import { getDaemonClient, type AddStreamersResult, type FollowedAccount } from "@/lib/daemon"
 import {
   arrangeFollows,
+  followSorts,
   freeSlots,
   nextPicks,
   preselected,
@@ -80,7 +82,7 @@ function ImportFollows({ platform, tags: startTags }: { platform: string; tags: 
   const settled = useRef(false)
   const [query, setQuery] = useState("")
   const [liveOnly, setLiveOnly] = useState(false)
-  const [sort, setSort] = useState<FollowSort>("live")
+  const [chosenSort, setChosenSort] = useState<FollowSort | null>(null)
   const [tags, setTags] = useState<string[]>(startTags)
   const [record, setRecord] = useState(true)
   const [adding, setAdding] = useState(false)
@@ -104,6 +106,8 @@ function ImportFollows({ platform, tags: startTags }: { platform: string; tags: 
   const full = left !== null && left <= 0
 
   const anyLive = useMemo(() => list.accounts.some((a) => a.live), [list])
+  const sorts = followSorts(anyLive)
+  const sort = sorts.find((s) => s === chosenSort) ?? sorts[0]
   const shown = useMemo(
     () => arrangeFollows(list.accounts, { query, liveOnly: liveOnly && anyLive, sort }),
     [list, query, liveOnly, anyLive, sort],
@@ -201,12 +205,12 @@ function ImportFollows({ platform, tags: startTags }: { platform: string; tags: 
                   Live only
                 </label>
               )}
-              <Select value={sort} onValueChange={(v) => setSort(v ?? "live")}>
+              <Select value={sort} onValueChange={(v) => setChosenSort(v)}>
                 <SelectTrigger aria-label="Sort by" className="w-40">
                   <SelectValue>{(v: FollowSort) => sortLabel(v, name)}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {(["live", "platform", "name"] as const).map((v) => (
+                  {sorts.map((v) => (
                     <SelectItem key={v} value={v}>
                       {sortLabel(v, name)}
                     </SelectItem>
@@ -238,7 +242,13 @@ function ImportFollows({ platform, tags: startTags }: { platform: string; tags: 
             </div>
           </>
         ) : (
-          <Nothing name={name} end={end} skipped={list.skipped} onRetry={readOn} />
+          <Nothing
+            platform={platform}
+            name={name}
+            end={end}
+            skipped={list.skipped}
+            onRetry={readOn}
+          />
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}
       </div>
@@ -449,11 +459,13 @@ function ReadStatus({
 
 // Nothing stands in for the list while there is no one on it.
 function Nothing({
+  platform,
   name,
   end,
   skipped,
   onRetry,
 }: {
+  platform: string
   name: string
   end: ReadEnd | null
   skipped: number
@@ -472,16 +484,7 @@ function Nothing({
       <>
         <span>{end.message}</span>
         {end.code === "sign_in_needed" ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              appStore.getState().closeImportFollows()
-              window.location.hash = "#/accounts"
-            }}
-          >
-            Open Accounts
-          </Button>
+          <SignIn platform={platform} name={name} onSignedIn={onRetry} />
         ) : (
           <Button size="sm" variant="outline" onClick={onRetry}>
             Try again
@@ -498,6 +501,57 @@ function Nothing({
     <div className="flex h-80 min-h-40 shrink flex-col items-center justify-center gap-3 rounded-md border px-6 text-center text-sm text-muted-foreground">
       {body}
     </div>
+  )
+}
+
+// SignIn opens the platform's sign-in window, always on its login page: the
+// platform turned the stored login away, however good it looks on Accounts.
+// Accounts does it instead where there is no such window, or something to read
+// before signing in.
+function SignIn({
+  platform,
+  name,
+  onSignedIn,
+}: {
+  platform: string
+  name: string
+  onSignedIn: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const client = getDaemonClient()
+  if (!client.capabilities.webviewLogin || signInWarning(platform)) {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          appStore.getState().closeImportFollows()
+          window.location.hash = "#/accounts"
+        }}
+      >
+        Open Accounts
+      </Button>
+    )
+  }
+  async function signIn() {
+    setBusy(true)
+    setError(null)
+    try {
+      if (await client.platformLogin(platform, { fresh: true })) onSignedIn()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Button size="sm" variant="outline" disabled={busy} onClick={signIn}>
+        {busy ? "Waiting for sign-in…" : `Sign in to ${name}`}
+      </Button>
+      {error && <span className="text-destructive">{error}</span>}
+    </>
   )
 }
 

@@ -141,7 +141,7 @@ const electrobunClient: DaemonClient = {
   // Platform logins run in the bun process (only it can open a webview and read
   // its cookie store). PRIVACY: cookies are captured in bun and handed to the
   // local daemon; they never reach the vodlabs cloud.
-  platformLogin: (platform) => req.platformLogin({ platform }),
+  platformLogin: (platform, opts) => req.platformLogin({ platform, fresh: opts?.fresh }),
   setPlatformCookies: async (params) => {
     await req.setPlatformCookies(params)
   },

@@ -76,6 +76,13 @@ export async function readFollows(
 
 export type FollowSort = "live" | "platform" | "name"
 
+// followSorts is what a list can be sorted by, its usual order first. Not every
+// platform says who is live, and only a list with someone live has a use for
+// that order.
+export function followSorts(anyLive: boolean): FollowSort[] {
+  return anyLive ? ["live", "platform", "name"] : ["platform", "name"]
+}
+
 // arrangeFollows filters and sorts the accounts for the list. "platform" keeps
 // the platform's order, and so does "live" within each half.
 export function arrangeFollows(

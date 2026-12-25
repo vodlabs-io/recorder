@@ -406,6 +406,7 @@ function clearPartition(partition: string): boolean {
 export async function runPlatformLogin(
   session: DaemonSession,
   platform: string,
+  fresh = false,
 ): Promise<boolean> {
   const refused = refusedByProxy();
   if (refused) throw new Error(refused);
@@ -420,13 +421,14 @@ export async function runPlatformLogin(
   // after sign-out) the user is choosing an account, and a leftover webview
   // session would be captured at once as the account they just signed out of.
   // With an expired login ("Sign in again"), a session left in the window is
-  // the one the platform turned away.
+  // the one the platform turned away; so it is when the caller asks for a fresh
+  // one, whatever the stored login's health.
   const stored = await askDaemonLogin(session, platform).catch((err) => {
     // Unreadable ones don't stop a sign-in: it replaces them.
     if (cannotReadLogins(err) && err.code === "logins_locked") throw err;
     return null;
   });
-  if (!stored?.healthy) {
+  if (fresh || !stored?.healthy) {
     await wipePartition(partition);
   }
   // With sharing on, the window starts signed in to Google.

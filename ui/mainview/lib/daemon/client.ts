@@ -236,13 +236,14 @@ export interface DaemonClient extends RetentionMethods, SharingMethods, TagsMeth
   // Third-party platform logins (Accounts page) for recording login-restricted
   // streams. PRIVACY: logins are captured and stored locally and NEVER sent to
   // the vodlabs cloud. platformLogin runs the desktop webview sign-in flow
-  // (capability webviewLogin only) and resolves true once a login was captured,
-  // false if the user closed the window without signing in. setPlatformCookies
+  // (capability webviewLogin only), signed out first with fresh, and resolves
+  // true once a login was captured, false if the user closed the window without
+  // signing in. setPlatformCookies
   // is the advanced paste path available everywhere. signOutPlatform removes the
   // stored login (and, on desktop, clears the login webview's own session data).
   // All three resolve once the daemon has stored/removed the login; the resulting
   // account status arrives via the snapshot (snapshot.accounts).
-  platformLogin(platform: string): Promise<boolean>;
+  platformLogin(platform: string, opts?: { fresh?: boolean }): Promise<boolean>;
   setPlatformCookies(params: SetPlatformLoginParams): Promise<void>;
   signOutPlatform(platform: string): Promise<void>;
   // getFollows reads one page of who the user follows on a platform they are

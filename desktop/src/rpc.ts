@@ -84,7 +84,8 @@ export type AppRPCType = {
       // a login was captured, false if the user closed the window first.
       // setPlatformCookies is the advanced paste path; signOutPlatform removes the
       // stored login and clears the login webview's session data.
-      platformLogin: { params: { platform: string }; response: boolean };
+      // fresh starts it signed out, for a login the platform turned away.
+      platformLogin: { params: { platform: string; fresh?: boolean }; response: boolean };
       setPlatformCookies: { params: SetPlatformLoginParams; response: boolean };
       signOutPlatform: { params: { platform: string }; response: boolean };
       // One page of who the user follows on a platform they are signed in to.

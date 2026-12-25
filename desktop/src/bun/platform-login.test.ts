@@ -317,6 +317,23 @@ describe("runPlatformLogin", () => {
     ]);
   });
 
+  test("a fresh sign-in opens a login page however good the stored login looks", async () => {
+    jars.set("persist:twitch", [twitchCookie("auth-token", "old"), twitchCookie("unique_id", "d")]);
+    const { session, sets } = signInDaemon({ healthy: true });
+
+    const done = runPlatformLogin(session, "twitch", true);
+    await advance(5000);
+    expect(twitchJar()).toEqual([]);
+    expect(sets).toEqual([]);
+
+    jars.set("persist:twitch", [twitchCookie("auth-token", "new")]);
+    windows[0].navigate("https://www.twitch.tv/");
+    await advance(3000);
+
+    expect(await done).toBe(true);
+    expect(sets).toHaveLength(1);
+  });
+
   test("says why, and opens no window, while the stored logins are locked", async () => {
     jars.set("persist:twitch", [twitchCookie("auth-token", "kept")]);
     const { session } = signInDaemon({ healthy: true });

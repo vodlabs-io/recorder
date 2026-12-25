@@ -5,6 +5,7 @@ import {
   PAGES_AT_ONCE,
   addFollowsPage,
   arrangeFollows,
+  followSorts,
   freeSlots,
   nextPicks,
   preselected,
@@ -91,6 +92,13 @@ describe("readFollows", () => {
     const { asked, read } = pages(5)
     expect(await readFollows(read, undefined, () => false)).toBeNull()
     expect(asked.length).toBe(1)
+  })
+})
+
+describe("followSorts", () => {
+  test("offers who is live first only when someone is", () => {
+    expect(followSorts(true)).toEqual(["live", "platform", "name"])
+    expect(followSorts(false)).toEqual(["platform", "name"])
   })
 })
 
