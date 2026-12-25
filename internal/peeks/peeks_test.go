@@ -44,15 +44,15 @@ func grant(exp int64) string {
 // joinReply is a grant good for four hours, as the site's are.
 func joinReply() string { return grant(time.Now().Add(4 * time.Hour).Unix()) }
 
-// fakeSite plays the site: the page with its CSRF token, then the lookups
-// lookup returns and the join's reply. It counts the leaves.
+// fakeSite plays the site: the session endpoint with its CSRF token, then the
+// lookups lookup returns and the join's reply. It counts the leaves.
 func fakeSite(t *testing.T, lookup *atomic.Value, join string, leaves *atomic.Int32) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/":
-			http.SetCookie(w, &http.Cookie{Name: "PHPSESSID", Value: "s"})
-			io.WriteString(w, `<head><meta name="csrf-token" content="tok=="></head>`)
+		case "/api/pwa/session":
+			http.SetCookie(w, &http.Cookie{Name: "PHPSESSID", Value: "s", Path: "/"})
+			io.WriteString(w, `{"response":"success","csrf":"tok==","logged_in":false,"user_id":0}`)
 		case "/api/streams/stream-lookup":
 			io.WriteString(w, lookup.Load().(string))
 		case "/api/streams/stream-join":
