@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
+  REPORT_READY,
+  awaitPage,
   buildInjectedScript,
   fetchInit,
   fetchWindowOptions,
   pageURLFor,
+  readyFromMessage,
   resultFromMessage,
 } from "./browser-context";
 
@@ -211,6 +214,96 @@ describe("resultFromMessage", () => {
       status: 0,
       error: "malformed result",
     });
+  });
+});
+
+describe("a page's report that it is ready", () => {
+  // loadPage runs the preload script in a stand-in page and returns what it
+  // posted before and after the document was ready.
+  function loadPage(href: string, { framed = false, times = 1 } = {}) {
+    const posted: { payload: { id: number; eventName: string; detail: string } }[] = [];
+    const listeners: (() => void)[] = [];
+    const window: Record<string, unknown> = {
+      __electrobunWebviewId: 7,
+      __electrobunEventBridge: { postMessage: (m: string) => posted.push(JSON.parse(m)) },
+    };
+    window.top = framed ? {} : window;
+    const document = {
+      addEventListener: (name: string, fn: () => void) => {
+        if (name === "DOMContentLoaded") listeners.push(fn);
+      },
+    };
+    for (let i = 0; i < times; i++) {
+      new Function("window", "document", "location", REPORT_READY)(window, document, { href });
+    }
+    const early = posted.length;
+    for (const fn of listeners) fn();
+    return { early, posted };
+  }
+
+  test("is posted once the document is ready, not when the page has loaded", () => {
+    const { early, posted } = loadPage("https://www.tiktok.com/", { times: 2 });
+    expect(early).toBe(0);
+    expect(posted).toHaveLength(1);
+    expect(posted[0].payload.id).toBe(7);
+    expect(posted[0].payload.eventName).toBe("host-message");
+    expect(readyFromMessage(JSON.parse(posted[0].payload.detail))).toBe(true);
+  });
+
+  test("comes from the page itself only, not from a frame in it", () => {
+    expect(loadPage("https://ads.example/", { framed: true }).posted).toHaveLength(0);
+  });
+
+  test("is not taken from the blank page a view parks on, or from other messages", () => {
+    const { posted } = loadPage("about:blank");
+    expect(readyFromMessage(JSON.parse(posted[0].payload.detail))).toBe(false);
+    for (const d of [undefined, null, "text", { vlFetch: "a", res: {} }, { vlReady: 1 }]) {
+      expect(readyFromMessage(d)).toBe(false);
+    }
+  });
+
+  test("is in the hidden window's preload", () => {
+    const opts = fetchWindowOptions({ x: 0, y: 0, width: 1, height: 1 });
+    expect(opts.preload).toContain(REPORT_READY);
+    expect(() => new Function(opts.preload)).not.toThrow();
+  });
+});
+
+describe("awaitPage", () => {
+  const GRACE = 20;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  test("a request starts once the document is ready, though the page never loads", () => {
+    let done = 0;
+    awaitPage(false, () => done++)("ready");
+    expect(done).toBe(1);
+  });
+
+  test("the previous page's load event starts nothing", () => {
+    let done = 0;
+    const signal = awaitPage(false, () => done++);
+    signal("loaded");
+    expect(done).toBe(0);
+    signal("ready");
+    expect(done).toBe(1);
+  });
+
+  test("a caller that wants the page loaded waits for it", async () => {
+    let done = 0;
+    const signal = awaitPage(true, () => done++, GRACE);
+    signal("ready");
+    expect(done).toBe(0);
+    signal("loaded");
+    expect(done).toBe(1);
+    await sleep(GRACE * 2);
+    expect(done).toBe(1);
+  });
+
+  test("but not forever", async () => {
+    let done = 0;
+    awaitPage(true, () => done++, GRACE)("ready");
+    await sleep(GRACE * 2);
+    expect(done).toBe(1);
   });
 });
 

@@ -113,6 +113,9 @@ const BROWSER_HEADERS = new Set(["cookie", "user-agent", "host", "origin", "refe
 // Backstop for armIdle: a view's own navigation commits in ~160ms, but a commit
 // event that never arrives must not wedge the context forever.
 const IDLE_FALLBACK_MS = 3000;
+// How long a caller that wants the whole page loaded waits for that once the
+// document is ready.
+const LOAD_GRACE_MS = 5000;
 // How long a parked view is kept for the next request before its window, and the
 // WebKit process holding the last page's memory, is closed.
 const IDLE_CLOSE_MS = 60_000;
@@ -174,6 +177,62 @@ export function fetchInit(
 // RESULT_KEY tags a host-message as a browser-context result; its value is the
 // request's id.
 const RESULT_KEY = "vlFetch";
+
+// READY_KEY tags a host-message as a page's report that its document is ready.
+const READY_KEY = "vlReady";
+
+// REPORT_READY, part of the view's preload, posts that report once the page's
+// document is parsed and its own scripts have run. Electrobun's dom-ready is no
+// such signal: it is the page's load event, which waits for every video on the
+// page to have a picture, and a hidden page's never get one (TikTok's feed).
+export const REPORT_READY = `(function () {
+  if (window !== window.top || window.__vlReady) return; window.__vlReady = true;
+  document.addEventListener("DOMContentLoaded", function () {
+    var bridge = window.__electrobunEventBridge ||
+      (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.eventBridge);
+    if (!bridge) return;
+    bridge.postMessage(JSON.stringify({ id: "webviewEvent", type: "message", payload: {
+      id: window.__electrobunWebviewId, eventName: "host-message",
+      detail: JSON.stringify({ ${READY_KEY}: location.href }) } }));
+  });
+})();`;
+
+// readyFromMessage reads a host-message event's detail as a page's report that
+// its document is ready. The blank page a view parks on is not one.
+export function readyFromMessage(detail: unknown): boolean {
+  if (!detail || typeof detail !== "object") return false;
+  const url = (detail as Record<string, unknown>)[READY_KEY];
+  return typeof url === "string" && url.startsWith("http");
+}
+
+// What a loading page reports: its document is ready to run script, and then,
+// if ever, that everything on it has loaded.
+export type PageSignal = "ready" | "loaded";
+
+// awaitPage returns what to hand a navigation's signals to. It calls done, once,
+// when the page is ready to run script. With loaded, it waits for all of the page
+// to load, but only graceMs longer than that. Without, a loaded says nothing: it
+// can be the previous page's, whose request was answered before it came.
+export function awaitPage(
+  loaded: boolean,
+  done: () => void,
+  graceMs = LOAD_GRACE_MS,
+): (signal: PageSignal) => void {
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  let over = false;
+  const finish = (): void => {
+    if (over) return;
+    over = true;
+    clearTimeout(grace);
+    done();
+  };
+  return (signal) => {
+    if (!loaded) {
+      if (signal === "ready") finish();
+    } else if (signal === "loaded") finish();
+    else grace ??= setTimeout(finish, graceMs);
+  };
+}
 
 // buildInjectedScript returns main-world JS that waits for the platform's signing
 // SDK to initialise, performs the fetch (so the SDK signs it), and posts the
@@ -336,14 +395,14 @@ async function platformPartition(session: DaemonSession, platform: string): Prom
 }
 
 // FetchContext is one long-lived hidden window + view, leased by one request at
-// a time. onReady holds the current navigation's one-shot resolver, fired when
-// the target document is ready to run script; it is null while the view sits
-// parked on about:blank. onResult is the waiting request's: its id, and what to
+// a time. onPage takes the current navigation's signals (see awaitPage); it is
+// null once that navigation is over, and while the view sits parked on
+// about:blank. onResult is the waiting request's: its id, and what to
 // call with the result its injected script posts back.
 type FetchContext = {
   win: BrowserWindow;
   view: BrowserView;
-  onReady: (() => void) | null;
+  onPage: ((signal: PageSignal) => void) | null;
   // idle resolves once the navigation the view started on its own has committed,
   // so navigate() never issues a loadURL that load would overtake. See armIdle.
   idle: Promise<void>;
@@ -404,7 +463,7 @@ export function fetchWindowOptions(frame: Frame) {
     frame,
     url: BLANK_URL,
     sandbox: true,
-    preload: MUTE_MEDIA,
+    preload: MUTE_MEDIA + REPORT_READY,
     hidden: true,
     activate: false,
     // Borderless: AppKit moves a titled window when it is shown, and only a
@@ -432,7 +491,7 @@ function createContext(partition: string, state: Partition): FetchContext {
   const ctx: FetchContext = {
     win,
     view,
-    onReady: null,
+    onPage: null,
     idle: Promise.resolve(),
     markIdle: () => {},
     onResult: null,
@@ -441,34 +500,34 @@ function createContext(partition: string, state: Partition): FetchContext {
   // lands.
   armIdle(ctx);
 
-  // Two signals, two jobs (see the lifecycle note at the top of the file). A
-  // navigation event means the view's own pending load has landed, so a loadURL
-  // of ours can no longer be overtaken by it...
+  // A navigation event means the view's own pending load has landed, so a
+  // loadURL of ours can no longer be overtaken by it.
   const onNavigation = (): void => ctx.markIdle();
-  // ...while dom-ready is what a request waits for: the point the target
-  // document exists and can run the injected script.
-  const onDomReady = (e: unknown): void => {
-    // Ignore the parking navigations; only a real platform page counts.
-    if (!eventUrl(e).startsWith("http")) return;
-    const fire = ctx.onReady;
-    if (!fire) return;
-    ctx.onReady = null;
-    fire();
+  // Electrobun's dom-ready: the page's load event. The parking navigations have
+  // one too; only a real platform page's counts.
+  const onLoad = (e: unknown): void => {
+    if (eventUrl(e).startsWith("http")) ctx.onPage?.("loaded");
   };
-  // The injected script's result, posted back over the event bridge. Anything
-  // else the page sends, or a result that arrives after its request gave up,
-  // matches no waiting id and is dropped.
+  // What the page posts over the event bridge: that its document is ready
+  // (REPORT_READY), and the injected script's result. Anything else it sends, or
+  // a result that arrives after its request gave up, matches neither and is
+  // dropped.
   const onHostMessage = (e: unknown): void => {
+    const detail = (e as { data?: { detail?: unknown } })?.data?.detail;
+    if (readyFromMessage(detail)) {
+      ctx.onPage?.("ready");
+      return;
+    }
     const waiting = ctx.onResult;
     if (!waiting) return;
-    const res = resultFromMessage((e as { data?: { detail?: unknown } })?.data?.detail, waiting.id);
+    const res = resultFromMessage(detail, waiting.id);
     if (!res) return;
     ctx.onResult = null;
     waiting.fire(res);
   };
   view.on("did-navigate", onNavigation);
   view.on("did-commit-navigation", onNavigation);
-  view.on("dom-ready", onDomReady);
+  view.on("dom-ready", onLoad);
   (view.on as (name: string, handler: (e: unknown) => void) => void)("host-message", onHostMessage);
   // Should the window ever go away, drop the context so the next request
   // builds a replacement instead of driving a dead view.
@@ -585,19 +644,25 @@ export function closeBrowserContexts(): void {
 }
 
 // navigate drives the reused view to url and resolves once that page's document
-// is ready to run script.
-async function navigate(ctx: FetchContext, url: string, timeoutMs: number): Promise<void> {
+// is ready to run script, or, with loaded, once the page has loaded (awaitPage).
+async function navigate(ctx: FetchContext, url: string, timeoutMs: number, loaded = false): Promise<void> {
   // Let the view's own pending load land first, or it would overtake ours.
   await ctx.idle;
   return new Promise<void>((resolve, reject) => {
+    // Ends this navigation's wait, leaving a later one's alone.
+    const over = (): void => {
+      clearTimeout(timer);
+      if (ctx.onPage === onPage) ctx.onPage = null;
+    };
     const timer = setTimeout(() => {
-      ctx.onReady = null;
+      over();
       reject(new Error("page load timed out"));
     }, timeoutMs);
-    ctx.onReady = () => {
-      clearTimeout(timer);
+    const onPage = awaitPage(loaded, () => {
+      over();
       resolve();
-    };
+    });
+    ctx.onPage = onPage;
     ctx.view.loadURL(url);
   });
 }
@@ -605,7 +670,7 @@ async function navigate(ctx: FetchContext, url: string, timeoutMs: number): Prom
 // park returns the view to about:blank so no platform page is left running JS,
 // polling the network, or decoding video between requests.
 function park(ctx: FetchContext): void {
-  ctx.onReady = null;
+  ctx.onPage = null;
   ctx.onResult = null;
   // Parking is a navigation of the view's own: the next request must wait it out
   // rather than race it (see armIdle).
@@ -705,7 +770,9 @@ async function fetchOnPage(
   try {
     // The whole budget covers page load + webmssdk init + fetch + relay, so the
     // load gets the full remaining time and whatever is left funds the relay.
-    await navigate(ctx, pageURL, deadline - Date.now());
+    // A host_page may have work of its own to finish first (earning a pass), so
+    // it is given until it has loaded.
+    await navigate(ctx, pageURL, deadline - Date.now(), Boolean(req.host_page));
   } catch (err) {
     return { status: 0, error: String(err) };
   }
@@ -795,7 +862,8 @@ async function runBrowserFetch(
 // view afterwards, and nothing outside this file should touch the BrowserView's
 // lifecycle.
 export type LoginView = {
-  // navigate drives the view to url, resolving once the page can run script.
+  // navigate drives the view to url, resolving once the page has loaded, or
+  // shortly after its document is ready if the rest never does.
   navigate: (url: string, timeoutMs: number) => Promise<void>;
   // run executes js in the loaded page, without a result.
   run: (js: string) => void;
@@ -818,7 +886,7 @@ export async function withLoginView<T>(
   if (!ctx) return null;
   try {
     return await fn({
-      navigate: (url, timeoutMs) => navigate(ctx, url, timeoutMs),
+      navigate: (url, timeoutMs) => navigate(ctx, url, timeoutMs, true),
       run: (js) => ctx.view.executeJavascript(js),
     });
   } finally {
