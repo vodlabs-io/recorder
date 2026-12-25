@@ -603,7 +603,7 @@ describe("keepSessionCookies", () => {
       { name: `${COOKIE_PREFIX}result`, value: "r", domain: ".sooplive.com" },
     ]);
 
-    expect(keepSessionCookies(soop, "persist:soop", now)).toBe(2);
+    expect(keepSessionCookies(soop, "persist:soop", false, now)).toBe(2);
 
     expect(byName("AuthTicket")?.expirationDate).toBe(nowS + 30 * 24 * 60 * 60);
     expect(byName("UserTicket")?.expirationDate).toBe(nowS + 30 * 24 * 60 * 60);
@@ -622,7 +622,7 @@ describe("keepSessionCookies", () => {
         { name: "AuthTicket", value: "t", domain: ".sooplive.com", httpOnly: true },
       ]);
 
-      expect(keepSessionCookies(soop, "persist:soop", now)).toBe(1);
+      expect(keepSessionCookies(soop, "persist:soop", false, now)).toBe(1);
 
       expect(byName("AuthTicket")?.expirationDate).toBe(nowS + 30 * 24 * 60 * 60);
       expect(byName("AuthTicket")?.httpOnly).toBe(true);
@@ -648,7 +648,7 @@ describe("keepSessionCookies", () => {
         { name: "AuthTicket", value: "t", domain: ".sooplive.com", httpOnly: true },
       ]);
 
-      keepSessionCookies(soop, "persist:soop", now);
+      keepSessionCookies(soop, "persist:soop", false, now);
 
       expect(byName("AuthTicket")?.expirationDate).toBeUndefined();
       expect(warn).toHaveBeenCalledWith(
@@ -666,14 +666,32 @@ describe("keepSessionCookies", () => {
       { name: "UserTicket", value: "u", domain: ".sooplive.com" },
     ]);
 
-    expect(keepSessionCookies(soop, "persist:soop", now)).toBe(0);
+    expect(keepSessionCookies(soop, "persist:soop", false, now)).toBe(0);
     expect(byName("UserTicket")?.expirationDate).toBeUndefined();
+  });
+
+  test("dates again a session-only login's cookies, and the ones the platform replaced since", () => {
+    const given = nowS + 100;
+    jars.set("persist:soop", [
+      { name: "AuthTicket", value: "t", domain: ".sooplive.com", expirationDate: given },
+      { name: "RDB", value: "r", domain: ".sooplive.com", expirationDate: given },
+      { name: "UserTicket", value: "new", domain: ".sooplive.com" },
+      { name: "_ga", value: "g", domain: ".sooplive.com", expirationDate: nowS + 200 },
+    ]);
+
+    expect(keepSessionCookies(soop, "persist:soop", true, now)).toBe(3);
+
+    for (const name of ["AuthTicket", "RDB", "UserTicket"]) {
+      expect(byName(name)?.expirationDate).toBe(nowS + 30 * 24 * 60 * 60);
+    }
+    // The platform's own date stays.
+    expect(byName("_ga")?.expirationDate).toBe(nowS + 200);
   });
 
   test("does nothing when the partition is signed out, or the login names no session cookie", () => {
     jars.set("persist:soop", [{ name: "UserTicket", value: "u", domain: ".sooplive.com" }]);
-    expect(keepSessionCookies(soop, "persist:soop", now)).toBe(0);
-    expect(keepSessionCookies({ ...soop, session_cookie: "" }, "persist:soop", now)).toBe(0);
+    expect(keepSessionCookies(soop, "persist:soop", false, now)).toBe(0);
+    expect(keepSessionCookies({ ...soop, session_cookie: "" }, "persist:soop", false, now)).toBe(0);
     expect(byName("UserTicket")?.expirationDate).toBeUndefined();
   });
 

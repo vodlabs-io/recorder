@@ -195,6 +195,11 @@ const SESSION_COOKIE_KEEP_S = 30 * 24 * 60 * 60;
 // keeps such a cookie undated in the stored jar (see keepSessionOnly in
 // internal/vlapi), so this date never shows as the login's expiry.
 //
+// sessionOnly says the daemon holds the session cookie undated, so a date the
+// webview has for it is one given here. Every capture then dates the cookies
+// again: the ones that carry that date, and any the platform has replaced since
+// with a new one that has none (Naver does with one of CHZZK's two).
+//
 // Called only while a webview of the partition is open: on Windows the cookie
 // API reaches a partition through one of its views. Returns how many cookies
 // it dated.
@@ -204,6 +209,7 @@ const SESSION_COOKIE_KEEP_S = 30 * 24 * 60 * 60;
 export function keepSessionCookies(
   login: LoginFlow,
   partition: string,
+  sessionOnly = false,
   nowMs: number = Date.now(),
 ): number {
   if (!login.session_cookie) return 0;
@@ -214,12 +220,14 @@ export function keepSessionCookies(
       .filter((c) => hostAllowed(login.cookie_domains, c.domain))
       .filter((c) => !c.name.startsWith(COOKIE_PREFIX));
     const sessionCookie = keep.find((c) => c.name === login.session_cookie && !!c.value);
-    if (!sessionCookie || sessionCookie.expirationDate) return 0;
+    if (!sessionCookie) return 0;
+    const given = sessionCookie.expirationDate;
+    if (given && !sessionOnly) return 0;
     const expirationDate = Math.floor(nowMs / 1000) + SESSION_COOKIE_KEEP_S;
     let dated = 0;
     let failed = 0;
     for (const c of keep) {
-      if (c.expirationDate) continue;
+      if (c.expirationDate && c.expirationDate !== given) continue;
       if (s.cookies.set({ ...c, expirationDate }) === false) failed++;
       else dated++;
     }
@@ -246,6 +254,12 @@ export function keepSessionCookies(
     console.warn(`platform login: keeping session cookies failed (${partition})`, err);
     return 0;
   }
+}
+
+// isSessionOnly reports whether the daemon holds a login's session cookie
+// undated, from the status it answers a stored login with.
+function isSessionOnly(kept: StoredLogin | undefined): boolean {
+  return !!kept && !kept.expires_hint;
 }
 
 // How long a background refresh waits after copying storage values into
@@ -314,6 +328,9 @@ type StoredLogin = {
   last_checked_at?: number;
   // The login was pasted as a Cookie header. Absent from an older daemon.
   pasted?: boolean;
+  // When the login runs out (unix seconds). Absent when the platform set no
+  // date, as for a session-only session cookie.
+  expires_hint?: number;
 };
 
 // daemonLogin returns the daemon's stored login status for the platform, or
@@ -520,12 +537,11 @@ export async function runPlatformLogin(
           }
           try {
             // PRIVACY: cookies go ONLY to the local daemon over local NATS.
-            await session.request(Subjects.platformLoginSet, {
-              platform,
-              cookies: fresh,
-              sign_in: true,
-            });
-            keepSessionCookies(login, partition);
+            const kept = await session.request<StoredLogin | undefined>(
+              Subjects.platformLoginSet,
+              { platform, cookies: fresh, sign_in: true },
+            );
+            keepSessionCookies(login, partition, isSessionOnly(kept));
             finish(true);
           } catch (err) {
             console.error("platform login: failed to store cookies", err);
@@ -680,8 +696,11 @@ export async function refreshPlatformLogin(
         try {
           if (cookies && cookies.length > 0) {
             // PRIVACY: cookies go ONLY to the local daemon over local NATS.
-            await session.request(Subjects.platformLoginSet, { platform, cookies });
-            keepSessionCookies(login, partition);
+            const kept = await session.request<StoredLogin | undefined>(
+              Subjects.platformLoginSet,
+              { platform, cookies },
+            );
+            keepSessionCookies(login, partition, isSessionOnly(kept));
             // The daemon keeps the health of a login stored again, so an
             // Expired this refresh reported is its own to take back. One a
             // signed-in check gave since is not.
