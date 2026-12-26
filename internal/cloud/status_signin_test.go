@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -168,6 +169,8 @@ type bigoSim struct {
 	authedWrote bool // the next poll announces the room again
 	recording   bool
 	starting    bool // a session was handed a stream and is coming up
+	diskFull    bool // no session starts, whatever stream it is handed
+	plainChecks int  // plain checks the recorder made
 	echoes      []streamer.StreamerState
 }
 
@@ -175,6 +178,7 @@ func newBigoSim(t *testing.T, platform string) *bigoSim {
 	s := &bigoSim{t: t, platform: platform, now: time.Unix(1_800_000_000, 0), plain: streamer.StatusOffline}
 	s.c = newSignInClient(t, platform, &s.recording)
 	s.c.signInLedger().now = func() time.Time { return s.now }
+	s.c.SetCanStart(func(context.Context, streamer.StreamerKey) bool { return !s.diskFull })
 	return s
 }
 
@@ -196,11 +200,12 @@ func (s *bigoSim) drain() {
 	for {
 		select {
 		case id := <-s.c.StatusReqPriCh:
+			s.plainChecks++
 			s.c.handleFetchResult(ctx, room(id.Platform, s.plain, 0), kindStatus)
 		case id := <-s.c.authStatusReqCh:
 			s.c.handleFetchResult(ctx, s.signedIn(id), kindAuthed)
 		case str := <-s.c.StreamerCh:
-			if str.Status == streamer.StatusLive && len(str.Streams) > 0 && !s.recording {
+			if str.Status == streamer.StatusLive && len(str.Streams) > 0 && !s.recording && !s.diskFull && !s.c.recordOff(str.StreamerRef) {
 				s.starting = true
 			}
 		case <-s.c.statusReqCh:
@@ -268,6 +273,50 @@ func (s *bigoSim) unseenRoom() int {
 	return s.lookups
 }
 
+// liveDay runs a day of a live room that no session records, announced every
+// five minutes, and returns the signed-in lookups it cost.
+func (s *bigoSim) liveDay() int {
+	s.live, s.plain = true, streamer.StatusRestricted
+	for range 24 * 12 {
+		s.push(streamer.StatusLive)
+		s.now = s.now.Add(5 * time.Minute)
+	}
+	return s.lookups
+}
+
+// withStreamersFile gives c a streamers.toml with this content.
+func withStreamersFile(t *testing.T, c *Client, content string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "streamers.toml")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sf, err := vlconfig.NewStreamersFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.streamersFile = sf
+}
+
+// recordOffTOML tracks the test room with recording switched off.
+const recordOffTOML = `
+[streamers]
+bigo = ["alice"]
+
+[[rules]]
+record = false
+bigo = ["alice"]
+`
+
+func docStatus(t *testing.T, c *Client) vlstate.StreamerDoc {
+	t.Helper()
+	doc, err := vlstate.GetStreamerDoc(context.Background(), c.kv, room("bigo", streamer.StatusLive, 0).StreamerKey)
+	if err != nil {
+		t.Fatalf("read the room's doc: %v", err)
+	}
+	return doc
+}
+
 // withoutLedger runs f for a platform whose lookups the ledger does not keep.
 func withoutLedger(t *testing.T, f func() int) int {
 	delete(signInScarce, "bigo")
@@ -288,5 +337,143 @@ func TestSignedInLookupsPerBroadcast(t *testing.T) {
 	t.Logf("signed-in lookups for a day of a room the login reads offline: %d without the ledger, %d with it", before, after)
 	if after > 10 {
 		t.Fatalf("a day of a room the login reads offline cost %d signed-in lookups, want at most 10", after)
+	}
+}
+
+func TestNoLookupForARoomSetNotToRecord(t *testing.T) {
+	ctx := context.Background()
+	s := newBigoSim(t, "bigo")
+	withStreamersFile(t, s.c, recordOffTOML)
+
+	if got := s.liveDay(); got != 0 {
+		t.Errorf("a day of a live room with recording off cost %d signed-in lookups, want 0", got)
+	}
+	if s.plainChecks != 0 {
+		t.Errorf("a day of a live room with recording off cost %d plain checks, want 0", s.plainChecks)
+	}
+	if got := docStatus(t, s.c).Status; got != streamer.StatusLive {
+		t.Errorf("the room shows %s, want the announced live", got)
+	}
+
+	// A plain check that something else asked for changes neither.
+	s.c.handleFetchResult(ctx, room("bigo", streamer.StatusRestricted, 0), kindStatus)
+	s.drain()
+	if s.lookups != 0 {
+		t.Errorf("a restricted plain check cost %d signed-in lookups, want 0", s.lookups)
+	}
+	if got := docStatus(t, s.c).Status; got != streamer.StatusLive {
+		t.Errorf("the room shows %s after a restricted plain check, want the announced live", got)
+	}
+	if _, ok := s.c.restricted.next(room("bigo", streamer.StatusLive, 0).StreamerRef); !ok {
+		t.Error("a plain re-check of a room set not to record is waiting")
+	}
+
+	// What the service announces is what the room shows.
+	s.push(streamer.StatusRestricted)
+	if got := docStatus(t, s.c).Status; got != streamer.StatusRestricted {
+		t.Errorf("the room shows %s, want the announced restricted", got)
+	}
+	s.push(streamer.StatusOffline)
+	if got := docStatus(t, s.c).Status; got != streamer.StatusOffline {
+		t.Errorf("the room shows %s, want the announced offline", got)
+	}
+	if s.lookups+s.plainChecks != 0 {
+		t.Errorf("announcements cost %d signed-in lookups and %d plain checks, want none", s.lookups, s.plainChecks)
+	}
+}
+
+func TestRecordingSwitchedOnMidBroadcastGetsItsLookup(t *testing.T) {
+	s := newBigoSim(t, "bigo")
+	withStreamersFile(t, s.c, recordOffTOML)
+	s.liveDay()
+
+	withStreamersFile(t, s.c, "[streamers]\nbigo = [\"alice\"]\n")
+	s.push(streamer.StatusLive)
+	if s.lookups != 1 || !s.recording {
+		t.Fatalf("the next announcement cost %d signed-in lookups (recording %v), want 1 and a recording", s.lookups, s.recording)
+	}
+}
+
+func TestOneShotGetsItsLookup(t *testing.T) {
+	s := newBigoSim(t, "bigo")
+	withStreamersFile(t, s.c, "")
+	key := room("bigo", streamer.StatusLive, 0).StreamerKey
+	if _, err := s.c.kv.PutString(context.Background(), key.KVKey()+".monitor", "false"); err != nil {
+		t.Fatal(err)
+	}
+	if !vlstate.IsOneShot(context.Background(), s.c.kv, key) {
+		t.Fatal("the room is not a one-shot")
+	}
+	s.live, s.plain = true, streamer.StatusRestricted
+	s.diskFull = true
+	s.push(streamer.StatusLive)
+	if s.lookups != 1 {
+		t.Fatalf("a one-shot with no space to record cost %d signed-in lookups, want the 1 that shows its row", s.lookups)
+	}
+	s.diskFull = false
+	s.lookups, s.now = 0, s.now.Add(5*time.Minute)
+	s.push(streamer.StatusLive)
+	if s.lookups != 1 || !s.recording {
+		t.Fatalf("a one-shot cost %d signed-in lookups (recording %v), want 1 and a recording", s.lookups, s.recording)
+	}
+}
+
+func TestReSignOfARunningRecordingGetsItsLookup(t *testing.T) {
+	s := newBigoSim(t, "bigo")
+	withStreamersFile(t, s.c, recordOffTOML)
+	s.live, s.recording = true, true
+	s.diskFull = true
+	s.reSign()
+	if s.lookups != 1 {
+		t.Fatalf("a running recording's re-sign cost %d signed-in lookups, want 1", s.lookups)
+	}
+}
+
+func TestNoLookupWhileTheDiskIsFull(t *testing.T) {
+	ctx := context.Background()
+	s := newBigoSim(t, "bigo")
+	withStreamersFile(t, s.c, "[streamers]\nbigo = [\"alice\"]\n")
+	s.c.store.SetStatus(ctx, room("bigo", streamer.StatusOffline, 0), true)
+	id := room("bigo", streamer.StatusLive, 0).StreamerRef
+	s.diskFull = true
+
+	if got := s.liveDay(); got != 0 {
+		t.Errorf("a day of a live room with no space to record cost %d signed-in lookups, want 0", got)
+	}
+	if doc := docStatus(t, s.c); doc.Status != streamer.StatusLive || doc.Activity != "blocked_no_space" {
+		t.Errorf("the room shows %s, %s; want live, blocked_no_space", doc.Status, doc.Activity)
+	}
+
+	// The wait for space asks nobody while the disk is full, and once there is
+	// room the recording starts without a further announcement.
+	s.c.recheckSpace(ctx, id)
+	s.drain()
+	if s.lookups+s.plainChecks != 0 {
+		t.Errorf("waiting for space cost %d signed-in lookups and %d plain checks, want none", s.lookups, s.plainChecks)
+	}
+	s.diskFull = false
+	s.c.recheckSpace(ctx, id)
+	s.drain()
+	if s.lookups != 1 || !s.recording {
+		t.Errorf("space for the recording cost %d signed-in lookups (recording %v), want 1 and a recording", s.lookups, s.recording)
+	}
+}
+
+func TestWaitForSpaceEndsWithTheBroadcast(t *testing.T) {
+	ctx := context.Background()
+	s := newBigoSim(t, "bigo")
+	s.c.store.SetStatus(ctx, room("bigo", streamer.StatusOffline, 0), true)
+	s.diskFull = true
+	s.push(streamer.StatusLive)
+	s.push(streamer.StatusOffline)
+
+	s.diskFull = false
+	s.c.recheckSpace(ctx, room("bigo", streamer.StatusLive, 0).StreamerRef)
+	s.drain()
+	if s.lookups+s.plainChecks != 0 {
+		t.Errorf("a room that went offline cost %d signed-in lookups and %d plain checks, want none", s.lookups, s.plainChecks)
+	}
+	if doc := docStatus(t, s.c); doc.Activity == "blocked_no_space" {
+		t.Error("the offline room still shows as blocked for want of space")
 	}
 }

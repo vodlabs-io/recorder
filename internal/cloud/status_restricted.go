@@ -94,12 +94,11 @@ func (c *Client) scheduleRestrictedRecheck(ctx context.Context, str streamer.Str
 }
 
 // recheckRestricted queues a plain re-check of id unless the room no longer
-// needs one: the doc is the current word on whether anyone wants it recorded and
-// whether it has since changed.
+// needs one: it is set not to record, or its doc shows it has since changed.
 func (c *Client) recheckRestricted(ctx context.Context, id streamer.StreamerRef) {
 	c.restricted.fired(id)
 	doc, err := vlstate.GetStreamerDoc(ctx, c.kv, id.StreamerKey)
-	if err != nil || !sweepEligible(doc) || doc.Status != streamer.StatusRestricted {
+	if err != nil || !sweepEligible(doc) || doc.Status != streamer.StatusRestricted || c.recordOff(id) {
 		c.restricted.forget(id)
 		return
 	}

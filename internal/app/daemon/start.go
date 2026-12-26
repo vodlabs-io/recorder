@@ -219,6 +219,7 @@ func (a *App) start(ctx context.Context) (err error) {
 	}
 	a.cloudClient.OnConfigReloaded = a.sessionReg.ApplyRecordState
 	a.cloudClient.SetSessionActive(a.sessionReg.IsRecording)
+	a.cloudClient.SetCanStart(a.sessionReg.CanStartSession)
 
 	// Before the index: interrupted deletions are settled, and folders still
 	// being erased are hidden, before anything is listed.

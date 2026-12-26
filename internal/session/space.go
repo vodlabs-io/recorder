@@ -16,12 +16,12 @@ func (r *Registry) downloadSpace(ctx context.Context) (diskspace.Usage, error) {
 	return diskspace.ProbeNearest(ctx, r.sampler, cfg.DownloadDir, diskspace.DefaultProbeTimeout)
 }
 
-// canStartSession reports whether there is room to begin recording.
+// CanStartSession reports whether there is room to begin recording.
 //
 // A probe that fails is not treated as "no room": an unreadable download folder
 // is a different problem, and refusing every recording because of it would turn
 // a reporting failure into lost Broadcasts.
-func (r *Registry) canStartSession(ctx context.Context, key streamer.StreamerKey) bool {
+func (r *Registry) CanStartSession(ctx context.Context, key streamer.StreamerKey) bool {
 	usage, err := r.downloadSpace(ctx)
 	if err != nil {
 		r.logger.Warn("Could not check free space; starting recording anyway",
