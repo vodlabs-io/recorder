@@ -18,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vodlabs-io/recorder/internal/mpegts"
 	"github.com/vodlabs-io/recorder/internal/provenance"
 	"github.com/vodlabs-io/recorder/internal/stream"
 	"github.com/vodlabs-io/recorder/internal/writer/hlsingest"
@@ -145,19 +144,9 @@ type archiveSink struct {
 	lastWrittenKeyLine string
 
 	onConfigKey func(key string)
-	// audioKey is the Part's audio configuration key, read from its first
-	// MPEG-TS segment that carries AAC; audioKnown stops the search there.
-	audioKey   string
-	audioKnown bool
-	// noVideo is set when the first readable program table lists no video;
-	// tracksKnown stops the search there.
-	noVideo     bool
-	tracksKnown bool
+	// tracks is what the Part's MPEG-TS segments say of its tracks.
+	tracks tsTracks
 }
-
-// audioOnlyKey marks the configuration key of a Part with no video. A merge
-// that starts on such a Part stops where video begins, so it is grouped apart.
-const audioOnlyKey = "audio-only"
 
 // Init writes an fMP4 initialisation segment and names it on the playlist,
 // ahead of the fragments it initialises.
@@ -196,15 +185,8 @@ func (s *archiveSink) Segment(seg hlsingest.Segment, body []byte) error {
 			ext = ".ts"
 		}
 	}
-	if !s.isFMP4 && !s.audioKnown {
-		if cfg, ok := tsAudioConfig(body); ok {
-			s.audioKey, s.audioKnown = audioConfigKey(cfg), true
-		}
-	}
-	if !s.isFMP4 && !s.tracksKnown {
-		if streams, ok := mpegts.Streams(body); ok {
-			s.noVideo, s.tracksKnown = !mpegts.HasVideo(streams), true
-		}
+	if !s.isFMP4 {
+		s.tracks.read(body)
 	}
 	name := fmt.Sprintf("%06d%s", seg.Sequence, ext)
 	if err := os.WriteFile(filepath.Join(s.outDir, name), body, 0o644); err != nil {
@@ -238,17 +220,9 @@ func (s *archiveSink) Finish(error) error {
 	}
 	s.logger.Debug("Wrote final playlist")
 	if s.onConfigKey != nil {
-		s.onConfigKey(s.configKey())
+		s.onConfigKey(s.tracks.configKey())
 	}
 	return nil
-}
-
-// configKey is the key the Session groups this Part by.
-func (s *archiveSink) configKey() string {
-	if s.noVideo {
-		return s.audioKey + ":" + audioOnlyKey
-	}
-	return s.audioKey
 }
 
 func (s *archiveSink) report(n int) {

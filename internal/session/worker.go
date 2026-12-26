@@ -25,6 +25,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/vlstate"
 	"github.com/vodlabs-io/recorder/internal/vodmeta"
 	"github.com/vodlabs-io/recorder/internal/writer"
+	"github.com/vodlabs-io/recorder/internal/writer/hls"
 )
 
 // worker owns a Session for a specific streamer
@@ -292,8 +293,9 @@ func (w *worker) foldCrashedPart(cur *currentPart) {
 }
 
 // crashedPartKey works out the codec configuration key of a part whose writer
-// never reported one. An FLV part's is read back from its file. Otherwise a
-// part that did not start on a codec change continues its group's.
+// never reported one. It is read back from what the part left on disk where
+// that tells: an FLV part's file, or an HLS part's MPEG-TS segments. Otherwise
+// a part that did not start on a codec change continues its group's.
 func (w *worker) crashedPartKey(cur *currentPart) string {
 	if w.output.WriterName == "flvwriter" && w.config.SanitizeFLV {
 		if f, err := os.Open(cur.Path); err == nil {
@@ -302,6 +304,11 @@ func (w *worker) crashedPartKey(cur *currentPart) string {
 			if key != "" {
 				return key
 			}
+		}
+	}
+	if w.output.WriterName == "hlswriter" {
+		if key, ok := hls.ConfigKeyOf(hlsPartSegments(cur.Path)); ok {
+			return key
 		}
 	}
 	if cur.AfterConfigChange {
