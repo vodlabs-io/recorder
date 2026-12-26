@@ -176,6 +176,23 @@ func tsSpan(playlist string) (sec float64, ok bool) {
 	return float64(hi-lo)/90000 + tsSpanTail, true
 }
 
+// clockSpan adds up how long the runs' timestamps run, in seconds. It is 0 when
+// a run is not MPEG-TS or cannot be read.
+func clockSpan(runs []initRun) float64 {
+	var sum float64
+	for _, r := range runs {
+		if r.init != nil {
+			return 0
+		}
+		sec, ok := tsSpan(r.playlist)
+		if !ok {
+			return 0
+		}
+		sum += sec
+	}
+	return sum
+}
+
 // tsPTSBounds returns the lowest and highest PTS of any stream in MPEG-TS
 // data. ok is false when the data is not MPEG-TS or carries no PTS.
 func tsPTSBounds(buf []byte) (lo, hi int64, ok bool) {

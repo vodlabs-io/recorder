@@ -53,6 +53,9 @@ type job struct {
 	// ffmpeg's first such line.
 	ffmpegNonMonotonic int
 	ffmpegFirstNonMono string
+	// clockSec is how long the timestamps of the MPEG-TS media a group joined
+	// run, 0 when any of them cannot be read.
+	clockSec float64
 }
 
 // ffmpegRun is what one ffmpeg run logged about reading its input.
