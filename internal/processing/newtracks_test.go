@@ -188,26 +188,28 @@ func trackPackets(t *testing.T, kind, path string) int {
 	return len(strings.Fields(string(b)))
 }
 
+// tsTablesOf is a segment holding only program tables, which list streams.
+func tsTablesOf(streams ...mpegts.Stream) []byte {
+	table := func(pid int, section []byte) []byte {
+		pkt := append([]byte{mpegts.SyncByte, 0x40 | byte(pid>>8), byte(pid), 0x10, 0}, section...)
+		return append(pkt, bytes.Repeat([]byte{0xff}, mpegts.PacketSize-len(pkt))...)
+	}
+	pat := []byte{0x00, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xf0, 0x00, 0, 0, 0, 0}
+	pmt := []byte{0x02, 0xb0, byte(13 + 5*len(streams)), 0, 1, 0xc1, 0, 0, 0xff, 0xff, 0xf0, 0}
+	for _, s := range streams {
+		pmt = append(pmt, s.Type, 0xe0|byte(s.PID>>8), byte(s.PID), 0xf0, 0)
+	}
+	return append(table(0, pat), table(0x1000, append(pmt, 0, 0, 0, 0))...)
+}
+
 // TestTSTrackRunsSplitsOnlyAtNewTracks pins that a track dropping out, or
 // coming back under the PID it had, leaves the part in one piece: ffmpeg
 // follows those. An audio track listed but silent opens a stretch as it starts.
 func TestTSTrackRunsSplitsOnlyAtNewTracks(t *testing.T) {
 	const h264, aac, metadata = 0x1b, 0x0f, 0x15
-	seg := func(streams ...mpegts.Stream) []byte {
-		table := func(pid int, section []byte) []byte {
-			pkt := append([]byte{mpegts.SyncByte, 0x40 | byte(pid>>8), byte(pid), 0x10, 0}, section...)
-			return append(pkt, bytes.Repeat([]byte{0xff}, mpegts.PacketSize-len(pkt))...)
-		}
-		pat := []byte{0x00, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xf0, 0x00, 0, 0, 0, 0}
-		pmt := []byte{0x02, 0xb0, byte(13 + 5*len(streams)), 0, 1, 0xc1, 0, 0, 0xff, 0xff, 0xf0, 0}
-		for _, s := range streams {
-			pmt = append(pmt, s.Type, 0xe0|byte(s.PID>>8), byte(s.PID), 0xf0, 0)
-		}
-		return append(table(0, pat), table(0x1000, append(pmt, 0, 0, 0, 0))...)
-	}
 	video, audio := mpegts.Stream{Type: h264, PID: 0x100}, mpegts.Stream{Type: aac, PID: 0x101}
 	video2, audio2 := mpegts.Stream{Type: h264, PID: 0x300}, mpegts.Stream{Type: aac, PID: 0x301}
-	both := seg(video, audio)
+	both := tsTablesOf(video, audio)
 	carrying := func(pids ...int) []byte {
 		s := both
 		for _, pid := range pids {
@@ -224,11 +226,11 @@ func TestTSTrackRunsSplitsOnlyAtNewTracks(t *testing.T) {
 		want []int // segments per stretch
 	}{
 		{"same tracks", [][]byte{both, both, both}, []int{3}},
-		{"video drops out and returns", [][]byte{both, seg(audio), both}, []int{3}},
-		{"other tracks", [][]byte{both, seg(video2, audio2), seg(video2, audio2)}, []int{1, 2}},
-		{"other audio only", [][]byte{both, both, seg(video, audio2)}, []int{2, 1}},
-		{"back and forth", [][]byte{both, seg(video2, audio2), both}, []int{1, 1, 1}},
-		{"a metadata track joins", [][]byte{both, seg(mpegts.Stream{Type: metadata, PID: 0x102}, video, audio)}, []int{2}},
+		{"video drops out and returns", [][]byte{both, tsTablesOf(audio), both}, []int{3}},
+		{"other tracks", [][]byte{both, tsTablesOf(video2, audio2), tsTablesOf(video2, audio2)}, []int{1, 2}},
+		{"other audio only", [][]byte{both, both, tsTablesOf(video, audio2)}, []int{2, 1}},
+		{"back and forth", [][]byte{both, tsTablesOf(video2, audio2), both}, []int{1, 1, 1}},
+		{"a metadata track joins", [][]byte{both, tsTablesOf(mpegts.Stream{Type: metadata, PID: 0x102}, video, audio)}, []int{2}},
 		{"sound starts partway", [][]byte{silent, silent, heard, silent, heard}, []int{2, 3}},
 		{"unreadable segment", [][]byte{both, []byte("not MPEG-TS"), both}, []int{3}},
 	} {

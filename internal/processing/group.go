@@ -231,8 +231,18 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		logger.Info("Init segment changes within the group; remuxing each run",
 			"output", filepath.Base(outPath), "runs", len(runs))
 	}
+	// So are MPEG-TS runs that order their tracks differently, which gives them
+	// all video first and audio second.
+	remuxTS := tsTracksReordered(runs)
+	if remuxTS {
+		logger.Info("Track order changes within the group; remuxing each run",
+			"output", filepath.Base(outPath), "runs", len(runs))
+	}
 	playlists, err := j.joinInputs(ctx, logger, listed, runs, outPath, func(r initRun) bool {
-		return remux && r.init != nil
+		if r.init == nil {
+			return remuxTS
+		}
+		return remux
 	})
 	if err != nil {
 		return err
