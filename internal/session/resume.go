@@ -316,10 +316,9 @@ func broadcastOver(cp *checkpoint, str streamer.StreamerState) bool {
 	return true
 }
 
-// hlsPartHashes names the segments of an HLS part on disk, in recording order:
-// the order its playlist lists them, or by file name where the playlist is
-// unreadable.
-func hlsPartHashes(dir string) []string {
+// hlsPartSegments lists the segment files of an HLS part on disk, in recording
+// order: from its playlist, or from the folder when the playlist lists none.
+func hlsPartSegments(dir string) []string {
 	var names []string
 	if data, err := os.ReadFile(filepath.Join(dir, "index.m3u8")); err == nil {
 		for _, line := range strings.Split(string(data), "\n") {
@@ -341,9 +340,19 @@ func hlsPartHashes(dir string) []string {
 		}
 		sort.Strings(names)
 	}
-	hashes := make([]string, 0, len(names))
-	for _, name := range names {
-		body, err := os.ReadFile(filepath.Join(dir, name))
+	for i, name := range names {
+		names[i] = filepath.Join(dir, name)
+	}
+	return names
+}
+
+// hlsPartHashes names an HLS part's segments on disk by their content, in
+// recording order.
+func hlsPartHashes(dir string) []string {
+	segments := hlsPartSegments(dir)
+	hashes := make([]string, 0, len(segments))
+	for _, path := range segments {
+		body, err := os.ReadFile(path)
 		if err != nil {
 			continue
 		}
