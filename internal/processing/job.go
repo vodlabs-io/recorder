@@ -241,8 +241,24 @@ func (j *job) runFFmpeg(ctx context.Context, args []string, outputPath string, l
 		return fmt.Errorf("ffmpeg failed: %w", err)
 	}
 
+	// The job is marked done, and a group's raw parts are deleted, on the
+	// strength of this file. Unflushed, a power cut could still blank it.
+	if err := flushFile(outputPath); err != nil {
+		logger.Warn("Failed to flush ffmpeg's output to disk", "output", outputPath, "error", err)
+	}
 	logger.Info("FFmpeg completed successfully", "output", outputPath)
 	return nil
+}
+
+// flushFile has the system write a finished file's data to disk. Windows
+// flushes only through a handle that may write.
+func flushFile(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
 }
 
 func (j *job) writeLogFile(content string) error {

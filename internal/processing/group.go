@@ -58,7 +58,7 @@ func (j *job) processGroupJob(ctx context.Context, logger *slog.Logger, s *Servi
 	switch {
 	case len(missing) == 0:
 		_ = os.Remove(outPath) // discard a stale partial from a hard crash
-		if err := j.concatGroup(ctx, logger, inputs, outPath); err != nil {
+		if err := j.joinGroup(ctx, logger, inputs, outPath); err != nil {
 			return err
 		}
 	case outExists:
@@ -66,7 +66,7 @@ func (j *job) processGroupJob(ctx context.Context, logger *slog.Logger, s *Servi
 	case len(present) > 0:
 		logger.Error("Joining a group without its missing parts",
 			"output", j.groupOutput, "missing", missing, "on_disk", partEntries(j.vod.BaseOutDir))
-		if err := j.concatGroup(ctx, logger, present, outPath); err != nil {
+		if err := j.joinGroup(ctx, logger, present, outPath); err != nil {
 			return err
 		}
 	default:
@@ -140,6 +140,23 @@ func (j *job) groupInputPaths() []string {
 		}
 	}
 	return paths
+}
+
+// joinGroup joins the group's inputs into outPath. A join that ffmpeg stopped
+// partway through FLV parts gets a second try on parts converted again from
+// their raw files: a power cut can leave a conversion with stretches of zeros
+// where its last writes never reached the disk, while the raw file is whole.
+func (j *job) joinGroup(ctx context.Context, logger *slog.Logger, inputs []string, outPath string) error {
+	err := j.concatGroup(ctx, logger, inputs, outPath)
+	if err == nil || !j.lastRun.stopped || ctx.Err() != nil {
+		return err
+	}
+	logger.Warn("A converted part cannot be read through; converting the parts again",
+		"output", filepath.Base(outPath), "error", err)
+	if !j.convertRaw(ctx, logger, j.groupInputs) {
+		return err
+	}
+	return j.concatGroup(ctx, logger, inputs, outPath)
 }
 
 // concatGroup assembles the group's inputs into outPath. A lone FLV part's
@@ -703,6 +720,16 @@ func (j *job) deleteGroupInputs(logger *slog.Logger, deletePartFiles bool, leftO
 // ended and its convert job was never queued. It reports whether any was
 // converted.
 func (j *job) convertMissing(ctx context.Context, logger *slog.Logger, stems []string) bool {
+	if !j.convertRaw(ctx, logger, stems) {
+		return false
+	}
+	logger.Warn("Converted parts whose conversion never ran", "parts", stems)
+	return true
+}
+
+// convertRaw converts the FLV parts among stems whose raw file is on disk, over
+// any conversion already there. It reports whether any was converted.
+func (j *job) convertRaw(ctx context.Context, logger *slog.Logger, stems []string) bool {
 	if j.vod.WriterName != "flvwriter" {
 		return false
 	}
@@ -712,7 +739,6 @@ func (j *job) convertMissing(ctx context.Context, logger *slog.Logger, stems []s
 		if _, err := os.Stat(raw); err != nil {
 			continue
 		}
-		logger.Warn("Converting a part whose conversion never ran", "part", stem)
 		if err := j.convertFLVPart(ctx, logger, raw); err != nil {
 			if ctx.Err() != nil {
 				return converted
