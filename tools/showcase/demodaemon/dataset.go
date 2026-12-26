@@ -11,6 +11,8 @@ import (
 	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
+	"github.com/vodlabs-io/recorder/internal/cloud"
+	"github.com/vodlabs-io/recorder/internal/follows"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 )
 
@@ -26,6 +28,8 @@ type datasetFile struct {
 	Streamers   []streamerSpec `toml:"streamer"`
 	VODs        []vodSpec      `toml:"vod"`
 	Logins      []loginSpec    `toml:"login"`
+	Follows     []followSpec   `toml:"follow"`
+	Limits      *limitsSpec    `toml:"limits"`
 }
 
 type rootSpec struct {
@@ -104,6 +108,23 @@ type loginSpec struct {
 	Refused bool `toml:"refused"`
 }
 
+// followSpec is an account the user follows, which the import of followed
+// accounts offers on a platform with a login.
+type followSpec struct {
+	Platform string `toml:"platform"`
+	Username string `toml:"username"`
+	Name     string `toml:"name"`
+	Live     bool   `toml:"live"`
+}
+
+// limitsSpec is how many Streamers the service lets the Recorder track.
+type limitsSpec struct {
+	Streamers int `toml:"streamers"`
+	// NetworkUsed is what another Recorder on the network takes of them.
+	NetworkUsed int  `toml:"network_used"`
+	NewToday    *int `toml:"new_today"`
+}
+
 // Dataset is a dataset resolved against one instant.
 type Dataset struct {
 	Dir         string
@@ -116,6 +137,9 @@ type Dataset struct {
 	Streamers   []Streamer
 	VODs        []VOD
 	Logins      []Login
+	// Follows is who the user follows, by platform.
+	Follows map[string][]follows.Account
+	Limits  *cloud.Limits
 }
 
 // Login is a loginSpec resolved against "now".
@@ -255,6 +279,16 @@ func (f *datasetFile) resolve(dir string, now time.Time) (*Dataset, error) {
 			login.Expires = now.Add(in)
 		}
 		ds.Logins = append(ds.Logins, login)
+	}
+	ds.Follows = make(map[string][]follows.Account)
+	for _, a := range f.Follows {
+		p := strings.ToLower(a.Platform)
+		ds.Follows[p] = append(ds.Follows[p], follows.Account{Username: strings.ToLower(a.Username), Name: a.Name, Live: a.Live})
+	}
+	if l := f.Limits; l != nil {
+		ds.Limits = &cloud.Limits{
+			Streamers: l.Streamers, Available: l.Streamers - l.NetworkUsed, NetworkUsed: l.NetworkUsed, NewToday: l.NewToday,
+		}
 	}
 	return ds, nil
 }

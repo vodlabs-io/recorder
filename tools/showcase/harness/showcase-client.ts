@@ -2,6 +2,7 @@ import { wsconnect, type Authenticator } from "@nats-io/nats-core"
 import { DaemonSession } from "@shared/daemon/session"
 import {
   Subjects,
+  FOLLOWS_TIMEOUT_MS,
   STORAGE_RECHECK_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
   VODS_REV_KEY,
@@ -13,6 +14,8 @@ import type {
   VODDeleteManyResponse,
   VODCancelMovesResponse,
   AddStreamerResult,
+  AddStreamersResult,
+  FollowsPage,
   VODListPage,
   CloudIntervals,
   ConnectionInfo,
@@ -30,6 +33,7 @@ import type {
   UserConfig,
   VODPreviews,
 } from "@shared/types"
+import { followsResult } from "@shared/daemon/follows"
 import type { DaemonClient } from "@/lib/daemon/client"
 import { retentionMethods, type RetentionMethods } from "@/lib/daemon/retention-methods"
 import { sharingMethods, type SharingMethods } from "@/lib/daemon/sharing-methods"
@@ -169,6 +173,14 @@ export class ShowcaseDaemonClient implements DaemonClient {
   signOutPlatform = async (platform: string) => {
     await this.session.request(Subjects.platformLoginRemove, { platform })
   }
+  getFollows = (platform: string, page?: string) =>
+    followsResult(() =>
+      this.session.request<FollowsPage>(
+        Subjects.platformLoginFollows,
+        { platform, page },
+        FOLLOWS_TIMEOUT_MS,
+      ),
+    )
   getGoogleSignIn = () =>
     Promise.resolve<GoogleSignInState>({ supported: true, shared: false, held: false })
   setGoogleSignInShared = (shared: boolean) =>
@@ -261,6 +273,8 @@ export class ShowcaseDaemonClient implements DaemonClient {
     return this.connection
   }
 
+  addStreamers = (params: Parameters<DaemonClient["addStreamers"]>[0]) =>
+    this.session.request<AddStreamersResult>(Subjects.streamerAddMany, params)
   addStreamer = ({ monitor, tags, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
     this.session.request<AddStreamerResult>(
       monitor ? Subjects.streamerAdd : Subjects.streamerRecordOnce,

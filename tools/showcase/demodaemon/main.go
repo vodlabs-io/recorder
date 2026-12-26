@@ -157,6 +157,8 @@ func run(o options) error {
 		return err
 	}
 	api.SetDiskStatusProvider(func(context.Context) []diskspace.Root { return d.roots() })
+	offerFollows(ds)
+	api.SetFollowsReader(&followsReader{ds: ds, wait: !o.freeze})
 
 	if o.httpPort != 0 {
 		go d.serveImages()
@@ -580,7 +582,7 @@ func (d *demo) publishDaemon(ctx context.Context) {
 		"registered": true, "updated_at": d.ds.StartTime.UTC(),
 	})
 	putJSON(ctx, d.kv, "daemon.service", map[string]any{
-		"reachable": true, "since": d.ds.StartTime.UTC(), "updated_at": d.ds.Now.UTC(),
+		"reachable": true, "since": d.ds.StartTime.UTC(), "updated_at": d.ds.Now.UTC(), "limits": d.ds.Limits,
 	})
 	putJSON(ctx, d.kv, "daemon.disk_status", map[string]any{
 		"roots":      d.roots(),

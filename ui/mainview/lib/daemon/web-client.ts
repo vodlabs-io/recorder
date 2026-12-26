@@ -2,6 +2,7 @@ import { wsconnect } from "@nats-io/nats-core"
 import { DaemonSession } from "@shared/daemon/session"
 import {
   Subjects,
+  FOLLOWS_TIMEOUT_MS,
   BUG_REPORT_TIMEOUT_MS,
   PROXY_TEST_TIMEOUT_MS,
   STORAGE_RECHECK_TIMEOUT_MS,
@@ -18,6 +19,8 @@ import type {
   VODDeleteManyResponse,
   VODCancelMovesResponse,
   AddStreamerResult,
+  AddStreamersResult,
+  FollowsPage,
   VODListPage,
   VODPreviews,
   CloudIntervals,
@@ -43,6 +46,7 @@ import type {
   ProxyTestResult,
 } from "@shared/types"
 import { proxySaveResult } from "@shared/daemon/proxy"
+import { followsResult } from "@shared/daemon/follows"
 import type { DaemonClient } from "./client"
 import { retentionMethods, type RetentionMethods } from "./retention-methods"
 import { sharingMethods, type SharingMethods } from "./sharing-methods"
@@ -287,6 +291,14 @@ export class WebDaemonClient implements DaemonClient {
   signOutPlatform = async (platform: string) => {
     await this.session.request(Subjects.platformLoginRemove, { platform })
   }
+  getFollows = (platform: string, page?: string) =>
+    followsResult(() =>
+      this.session.request<FollowsPage>(
+        Subjects.platformLoginFollows,
+        { platform, page },
+        FOLLOWS_TIMEOUT_MS,
+      ),
+    )
 
   // Sign-in windows, and so the Google sign-in they share, are the desktop
   // app's alone.
@@ -388,6 +400,8 @@ export class WebDaemonClient implements DaemonClient {
     return this.connection
   }
 
+  addStreamers = (params: Parameters<DaemonClient["addStreamers"]>[0]) =>
+    this.session.request<AddStreamersResult>(Subjects.streamerAddMany, params)
   addStreamer = ({ monitor, tags, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
     this.session.request<AddStreamerResult>(
       monitor ? Subjects.streamerAdd : Subjects.streamerRecordOnce,

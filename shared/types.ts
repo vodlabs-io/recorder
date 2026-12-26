@@ -136,6 +136,23 @@ export type ServiceState = {
   // clock is that many seconds from its own: nothing can be added or checked
   // until the clock is fixed. Cleared by the next call the service accepts.
   clock_skew_sec?: number;
+  // How many streamers the service lets this recorder track; absent until it
+  // has said.
+  limits?: ServiceLimits;
+};
+
+// ServiceLimits mirrors cloud.Limits.
+export type ServiceLimits = {
+  // The most a recorder may track.
+  streamers: number;
+  // The most this one may track now, those it tracks already included: less
+  // than streamers while other recorders on its network leave it less.
+  available: number;
+  // How many places those hold.
+  network_used: number;
+  // How many streamers no one tracks yet may still be added before midnight
+  // UTC; absent when that is not limited.
+  new_today?: number;
 };
 
 export type DaemonMeta = {
@@ -548,6 +565,52 @@ export type PlatformInfo = {
   // Set for a platform whose streamers can only be recorded once (pages on
   // sites without their own support): there is no channel to monitor.
   no_monitor?: boolean;
+  // Present when the recorder can read who a signed-in user follows there.
+  follows?: unknown;
+};
+
+// FollowedAccount is one account the user follows on a platform. username is
+// in the form streamers are tracked under.
+// PRIVACY: a follow list is shown, and kept nowhere.
+export type FollowedAccount = {
+  username: string;
+  name?: string;
+  avatar?: string;
+  live?: boolean;
+};
+
+// FollowsPage mirrors vlapi.FollowsResponse (platformlogin.follows).
+export type FollowsPage = {
+  accounts: FollowedAccount[];
+  // Entries that name no account Recorder could track.
+  skipped?: number;
+  // Asks for the page after this one; absent on the last.
+  next?: string;
+};
+
+// FollowsResult is a page, or the daemon's refusal: code "sign_in_needed" when
+// the platform has to be signed in to first, or again, and "desktop_needed" when
+// only the desktop app can read its list.
+export type FollowsResult =
+  | { ok: true; page: FollowsPage }
+  | { ok: false; code: string; message: string };
+
+// AddStreamersParams adds several streamers in one step (streamer.add_many).
+// record_off adds them watched but not recorded.
+export type AddStreamersParams = {
+  streamers: { platform: string; username: string }[];
+  tags?: string[];
+  record_off?: boolean;
+};
+
+export type AddStreamersResult = {
+  results: {
+    platform: string;
+    username: string;
+    result: "added" | "already_added" | "refused";
+    // Why it was refused.
+    message?: string;
+  }[];
 };
 
 // CloudInterval mirrors vlapi.CloudInterval: the estimated polling interval for

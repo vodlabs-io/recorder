@@ -23,6 +23,8 @@ export const Subjects = {
   configFolders: "config.folders",
   streamerList: "streamer.list",
   streamerAdd: "streamer.add",
+  // Adds several at once, by platform and username. LOCAL-ONLY.
+  streamerAddMany: "streamer.add_many",
   streamerRecordOnce: "streamer.record_once",
   streamerRemove: "streamer.remove",
   streamerRemoveAll: "streamer.remove_all",
@@ -74,6 +76,8 @@ export const Subjects = {
   platformLoginRemove: "platformlogin.remove",
   platformLoginList: "platformlogin.list",
   platformLoginHealth: "platformlogin.health",
+  // Who the user follows on a platform, a page at a time.
+  platformLoginFollows: "platformlogin.follows",
   // Error and bug reports. Local-only: the user's answer, and their logs,
   // belong to this machine.
   reportsGet: "reports.get",
@@ -93,6 +97,10 @@ export const Subjects = {
   tagsDelete: "tags.delete",
   tagsColor: "tags.color",
 } as const;
+
+// FOLLOWS_TIMEOUT_MS sits above the daemon's own bound for a page of the follow
+// list (followsTimeout), which has the platform to wait for.
+export const FOLLOWS_TIMEOUT_MS = 65_000;
 
 // PROXY_TEST_TIMEOUT_MS sits above the daemon's own bound for a proxy test.
 export const PROXY_TEST_TIMEOUT_MS = 25_000;

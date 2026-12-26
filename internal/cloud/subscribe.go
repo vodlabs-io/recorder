@@ -46,6 +46,7 @@ type subscribeResponse struct {
 	SubscriptionID string                `json:"subscription_id"` // Unique ID for this subscription
 	// Rejected explains what is missing from StreamerIDs.
 	Rejected []subscribeRejection `json:"rejected,omitempty"`
+	Limits   *Limits              `json:"limits,omitempty"`
 }
 
 // A subscribeRejection is the cloud declining one entry of a subscription:
@@ -170,6 +171,7 @@ func (c *Client) subscribe(ctx context.Context, strIDs streamer.StreamerRefs) (s
 	c.mu.Unlock()
 
 	c.setSubscribed(true)
+	c.publishLimits(ctx, result.Limits)
 
 	log.Info("Subscribed",
 		"count", len(result.StreamerIDs),

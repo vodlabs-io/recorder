@@ -37,6 +37,8 @@ type serviceState struct {
 	// Nothing can be added or checked meanwhile. It clears on the next call
 	// the service accepts.
 	ClockSkewSec int64 `json:"clock_skew_sec,omitempty"`
+	// Limits is absent until the service has said.
+	Limits *Limits `json:"limits,omitempty"`
 }
 
 // publishServiceState records whether the service can be reached.
@@ -64,6 +66,7 @@ func (c *Client) publishServiceState(ctx context.Context, reachable bool, cause 
 	if prev := c.serviceState.Load(); prev != nil {
 		st.SubscribeError, st.SubscribeRetryAt, st.RateLimited = prev.SubscribeError, prev.SubscribeRetryAt, prev.RateLimited
 		st.ClockSkewSec = prev.ClockSkewSec
+		st.Limits = prev.Limits
 	}
 	c.storeServiceState(ctx, st)
 }

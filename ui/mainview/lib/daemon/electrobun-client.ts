@@ -141,13 +141,14 @@ const electrobunClient: DaemonClient = {
   // Platform logins run in the bun process (only it can open a webview and read
   // its cookie store). PRIVACY: cookies are captured in bun and handed to the
   // local daemon; they never reach the vodlabs cloud.
-  platformLogin: (platform) => req.platformLogin({ platform }),
+  platformLogin: (platform, opts) => req.platformLogin({ platform, fresh: opts?.fresh }),
   setPlatformCookies: async (params) => {
     await req.setPlatformCookies(params)
   },
   signOutPlatform: async (platform) => {
     await req.signOutPlatform({ platform })
   },
+  getFollows: (platform, page) => req.getFollows({ platform, page }),
   getGoogleSignIn: () => req.getGoogleSignIn({}),
   setGoogleSignInShared: (shared) => req.setGoogleSignInShared({ shared }),
   forgetGoogleSignIn: () => req.forgetGoogleSignIn({}),
@@ -199,6 +200,7 @@ const electrobunClient: DaemonClient = {
   cancelQuit: () => req.cancelQuit({}),
 
   addStreamer: (params) => req.addStreamer(params),
+  addStreamers: (params) => req.addStreamers(params),
   removeStreamer: (ref) => req.removeStreamer(ref),
   removeAllStreamers: () => req.removeAllStreamers({}),
   disableStreamer: (ref) => req.disableStreamer(ref),

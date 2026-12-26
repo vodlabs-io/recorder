@@ -23,10 +23,13 @@ export function PasteCookiesDialog({
   platform,
   open,
   onOpenChange,
+  onSaved,
 }: {
   platform: string | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  // Called with the platform once its login is stored.
+  onSaved?: (platform: string) => void
 }) {
   const [value, setValue] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -52,6 +55,7 @@ export function PasteCookiesDialog({
     setError(null)
     try {
       await getDaemonClient().setPlatformCookies({ platform, cookieHeader })
+      onSaved?.(platform)
       onOpenChange(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

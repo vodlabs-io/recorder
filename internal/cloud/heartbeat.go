@@ -85,11 +85,13 @@ func heartbeatRetryAfter(err error, retry time.Duration) time.Duration {
 	return retry
 }
 
-// heartbeatResponse is the heartbeat endpoint payload: version info plus the
-// current supported-platform list.
+// heartbeatResponse is the heartbeat endpoint payload: version info, the current
+// supported-platform list, and the limits, which a recorder that tracks no one
+// learns from nothing else.
 type heartbeatResponse struct {
 	version.Upstream
 	SupportedPlatforms []vlconfig.Platform `json:"supported_platforms"`
+	Limits             *Limits             `json:"limits,omitempty"`
 }
 
 // handleHeartbeat sends a heartbeat now and every heartbeatInterval after,
@@ -173,6 +175,7 @@ func (c *Client) heartbeat(ctx context.Context) error {
 		return fmt.Errorf("failed to parse response: %w", err)
 	}
 	c.applyPlatforms(result.SupportedPlatforms)
+	c.publishLimits(ctx, result.Limits)
 	c.lastUpstream.Store(&result.Upstream)
 	if c.onVersionChecked != nil {
 		c.onVersionChecked(ctx, result.Upstream)

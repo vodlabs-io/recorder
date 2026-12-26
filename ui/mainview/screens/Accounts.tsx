@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Info,
   ShieldCheck,
+  Users,
 } from "lucide-react"
 import {
   Table,
@@ -27,6 +28,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
+import { Banner } from "@/components/banner"
 import { ConnectionBanner } from "@/components/connection-banner"
 import { PasteCookiesDialog } from "@/components/paste-cookies-dialog"
 import { GoogleSignInCard } from "@/components/google-sign-in-card"
@@ -40,6 +42,7 @@ type Row = {
   platform: string
   displayName: string
   account: PlatformLoginView | null // null = not signed in
+  follows: boolean // whether Recorder can read who the user follows there
 }
 
 type SortCol = "platform" | "status" | "expires"
@@ -152,6 +155,8 @@ export function Accounts() {
   const [pastePlatform, setPastePlatform] = useState<string | null>(null)
   const [warnPlatform, setWarnPlatform] = useState<string | null>(null)
   const warning = warnPlatform ? signInWarning(warnPlatform) : null
+  // The platform just signed in to, whose follows the page offers to import.
+  const [offerPlatform, setOfferPlatform] = useState<string | null>(null)
 
   const client = getDaemonClient()
   const canWebviewLogin = client.capabilities.webviewLogin
@@ -178,6 +183,7 @@ export function Accounts() {
         platform: p.name,
         displayName: platformDisplayName(p.name),
         account: byPlatform.get(p.name) ?? null,
+        follows: p.follows != null,
       }))
     out.sort((a, b) => {
       let cmp = 0
@@ -204,12 +210,20 @@ export function Accounts() {
   }
 
   const openSignIn = (platform: string) =>
-    run(platform, () => client.platformLogin(platform)).then(readGoogle)
+    run(platform, async () => {
+      if (await client.platformLogin(platform)) setOfferPlatform(platform)
+    }).then(readGoogle)
   // A platform with a sign-in warning shows it first; Continue opens sign-in.
   const signIn = (platform: string) =>
     signInWarning(platform) ? setWarnPlatform(platform) : openSignIn(platform)
   const signOut = (platform: string) =>
     run(platform, () => client.signOutPlatform(platform))
+  const importFollows = (platform: string) => {
+    setOfferPlatform(null)
+    appStore.getState().openImportFollows(platform)
+  }
+  // Once the new login shows up as one that works.
+  const offer = rows.find((r) => r.platform === offerPlatform && r.follows && r.account?.healthy)
 
   return (
     <>
@@ -251,6 +265,26 @@ export function Accounts() {
               {/[.!?]$/.test(proxyRefused) ? "" : "."} Saved logins aren't renewed meanwhile.
             </p>
           </div>
+        )}
+
+        {offer && (
+          <Banner
+            tone="info"
+            icon={Users}
+            action={
+              <div className="flex gap-2">
+                <Button size="sm" variant="ghost" onClick={() => setOfferPlatform(null)}>
+                  Not now
+                </Button>
+                <Button size="sm" onClick={() => importFollows(offer.platform)}>
+                  Import follows
+                </Button>
+              </div>
+            }
+          >
+            You're signed in to {offer.displayName}. You can add the streamers you follow there in
+            one go.
+          </Banner>
         )}
 
         {error && <p className="text-xs text-destructive">{error}</p>}
@@ -329,6 +363,16 @@ export function Accounts() {
                               </>
                             ) : (
                               <>
+                                {row.follows && row.account?.healthy && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={rowBusy || !connected}
+                                    onClick={() => importFollows(row.platform)}
+                                  >
+                                    Import follows
+                                  </Button>
+                                )}
                                 {row.account && !row.account.healthy && canWebviewLogin && (
                                   <Button
                                     size="sm"
@@ -400,6 +444,7 @@ export function Accounts() {
         onOpenChange={(open) => {
           if (!open) setPastePlatform(null)
         }}
+        onSaved={setOfferPlatform}
       />
     </>
   )
