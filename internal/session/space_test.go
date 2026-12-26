@@ -57,8 +57,8 @@ func TestCanStartSession(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := testRegistry(t, tt.sampler)
-			if got := r.canStartSession(context.Background(), key); got != tt.want {
-				t.Errorf("canStartSession = %v, want %v", got, tt.want)
+			if got := r.CanStartSession(context.Background(), key); got != tt.want {
+				t.Errorf("CanStartSession = %v, want %v", got, tt.want)
 			}
 		})
 	}

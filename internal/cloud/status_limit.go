@@ -610,9 +610,22 @@ func (c *Client) retryStatusFetch(
 // handleFetchResult routes a completed on-demand status fetch. A plain fetch or
 // re-sign that hit a login wall while a login for the platform is stored is
 // escalated to an authenticated re-check instead of being dispatched, when the
-// platform's signed-in lookups allow one (see askSignedIn). Only non-authed
-// results escalate, so a still-restricted authed result cannot loop.
+// platform's signed-in lookups allow one (see askSignedIn) and a session would
+// use the stream (see standsBy). Only non-authed results escalate, so a
+// still-restricted authed result cannot loop.
 func (c *Client) handleFetchResult(ctx context.Context, str streamer.StreamerState, kind requestKind) {
+	if kind != kindAuthed && str.Status == streamer.StatusRestricted {
+		if why := c.standsBy(ctx, str.StreamerRef); why != standbyNone {
+			// Restricted here says only that a signed-out check gets no
+			// stream. A room already known to be live keeps that status.
+			if doc, err := vlstate.GetStreamerDoc(ctx, c.kv, str.StreamerKey); err == nil &&
+				(doc.Status == streamer.StatusLive || doc.Status == streamer.StatusPaused) {
+				str.Status = doc.Status
+			}
+			c.standBy(ctx, str, why)
+			return
+		}
+	}
 	switch {
 	case kind == kindAuthed:
 		// Every authenticated check, whoever asked for it, counts against the

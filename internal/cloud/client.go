@@ -86,6 +86,7 @@ type Client struct {
 	StatusReqPriCh  chan streamer.StreamerRef   // High-priority queue for streamer status requests
 	authStatusReqCh chan streamer.StreamerRef   // Queue for authenticated re-checks of restricted streamers we hold a login for
 	restricted      restrictedRechecks          // Rooms waiting on a further plain re-check
+	awaitingSpace   restrictedRechecks          // Live rooms waiting for space to record them
 	resigns         resignBackoff               // Live recordings whose re-signs keep failing, and when each may ask again
 	signIns         *signInLedger               // Signed-in lookups of the platforms in signInScarce
 	signInsOnce     sync.Once                   // Starts signIns for a client built without Init
@@ -102,6 +103,9 @@ type Client struct {
 	// once the session registry exists, while checks may already be running;
 	// unset reads as no session.
 	sessionActive atomic.Pointer[func(streamer.StreamerKey) bool]
+	// canStart reports whether there is space to start recording the streamer.
+	// Set with sessionActive; unset reads as space enough.
+	canStart atomic.Pointer[func(context.Context, streamer.StreamerKey) bool]
 	// reregistering is set while a lost identity is being replaced, so several
 	// refused calls start one registration between them. See noteResponse.
 	reregistering atomic.Bool

@@ -273,6 +273,10 @@ func (c *Client) handleStatusUpdate(ctx context.Context, str streamer.StreamerSt
 
 	switch str.Status {
 	case streamer.StatusLive, streamer.StatusPaused:
+		if why := c.standsBy(ctx, str.StreamerRef); why != standbyNone {
+			c.standBy(ctx, str, why)
+			return
+		}
 		if str.Status == streamer.StatusLive && c.holdsLookups(str.StreamerKey) {
 			// Nothing a check could find here would help: the session keeps
 			// its stream and takes the update's metadata.
@@ -283,6 +287,10 @@ func (c *Client) handleStatusUpdate(ctx context.Context, str streamer.StreamerSt
 		// request runs from this machine and returns URLs for a nearby edge.
 		c.StatusReqPriCh <- str.StreamerRef
 	case streamer.StatusRestricted:
+		if why := c.standsBy(ctx, str.StreamerRef); why != standbyNone {
+			c.standBy(ctx, str, why)
+			return
+		}
 		// With a platform login, re-check it authenticated (attaching our local
 		// cookies) to try to unlock it, when its signed-in lookups allow one.
 		// Otherwise re-check it plainly from this machine: some platforms

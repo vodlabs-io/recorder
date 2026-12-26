@@ -187,7 +187,7 @@ func (r *Registry) dispatch(ctx context.Context, str streamer.StreamerState) err
 		// Refuse rather than start a recording the disk cannot hold. The
 		// Streamer stays monitored and is reconsidered on its next update, so
 		// freeing space resumes recording without any further action.
-		if !r.canStartSession(ctx, str.StreamerKey) {
+		if !r.CanStartSession(ctx, str.StreamerKey) {
 			r.store.SetBlockedNoSpace(ctx, str.StreamerKey, true)
 			return nil
 		}
