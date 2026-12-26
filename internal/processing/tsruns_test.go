@@ -35,7 +35,7 @@ func tsSegmentsWith(t *testing.T, ffPath string, input []string, muxArgs ...stri
 			"-output_ts_offset", strconv.Itoa(2*i))
 		args = append(append(args, muxArgs...), "-f", "mpegts", "-y", name)
 		if b, err := exec.CommandContext(t.Context(), ffPath, args...).CombinedOutput(); err != nil {
-			t.Skipf("bundled ffmpeg cannot synthesise test media: %v: %s", err, b)
+			t.Fatalf("bundled ffmpeg cannot synthesise test media: %v: %s", err, b)
 		}
 		b, err := os.ReadFile(name)
 		if err != nil {

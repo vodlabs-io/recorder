@@ -98,7 +98,7 @@ func withoutPID(seg []byte, pid int) []byte {
 // it. Where such a track starts to carry sound partway, the sound is kept.
 func TestConcatGroupKeepsVideoBehindASilentAudioTrack(t *testing.T) {
 	ffPath := needFFmpeg(t)
-	sound := []string{"-f", "lavfi", "-i", "sine=r=44100", "-t", "2", "-c:a", "aac"}
+	sound := []string{"-f", "aac", "-i", silentADTS(t, 100), "-c:a", "copy"}
 	video := tsSegments(t, ffPath)
 	both := tsSegmentsWith(t, ffPath, sound, "-map", "0:v", "-map", "1:a")
 	behind := tsSegmentsWith(t, ffPath, sound, "-map", "1:a", "-map", "0:v")
@@ -144,7 +144,7 @@ func TestConcatGroupKeepsVideoBehindASilentAudioTrack(t *testing.T) {
 // lasts as long in a part that had to be remuxed as in one joined as it is.
 func TestConcatGroupKeepsAPauseInARemuxedPart(t *testing.T) {
 	ffPath := needFFmpeg(t)
-	sound := []string{"-f", "lavfi", "-i", "sine=r=44100", "-t", "2", "-c:a", "aac"}
+	sound := []string{"-f", "aac", "-i", silentADTS(t, 100), "-c:a", "copy"}
 	behind := tsSegmentsWith(t, ffPath, sound, "-map", "1:a", "-map", "0:v")
 	late := tsSegmentsWith(t, ffPath, sound, "-map", "1:a", "-map", "0:v", "-output_ts_offset", "60")
 
