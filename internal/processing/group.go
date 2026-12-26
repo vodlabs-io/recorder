@@ -155,9 +155,6 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		return nil
 	}
 
-	concatFilePath := filepath.Join(j.vod.BaseOutDir, "concat_list.txt")
-	defer os.Remove(concatFilePath)
-
 	var listed []concatInput
 	var runs []initRun
 	var parts []partInfo
@@ -234,16 +231,65 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		logger.Info("Init segment changes within the group; remuxing each run",
 			"output", filepath.Base(outPath), "runs", len(runs))
 	}
-	var playlists []string // the ones the join itself reads
+	playlists, err := j.joinInputs(ctx, logger, listed, runs, outPath, func(r initRun) bool {
+		return remux && r.init != nil
+	})
+	if err != nil {
+		return err
+	}
+	if j.newTracks && slices.ContainsFunc(runs, func(r initRun) bool { return r.init == nil }) {
+		// An MPEG-TS part can move its tracks to other PIDs partway, or list
+		// tracks that carry nothing ahead of the ones that do. ffmpeg passes
+		// over the media on the tracks it did not settle on and logs no error.
+		// Split the runs there, cut each down to its first video and audio
+		// track, and join those.
+		logger.Warn("Tracks turned up partway through the parts; remuxing each run and joining again",
+			"output", filepath.Base(outPath), "ffmpeg_notes", j.lastRun.notes)
+		var split []initRun
+		for _, r := range runs {
+			if r.init != nil {
+				split = append(split, r)
+				continue
+			}
+			trackRuns, err := tsTrackRuns(r.playlist)
+			if err != nil {
+				return fmt.Errorf("split %s where its tracks change: %w", filepath.Base(r.playlist), err)
+			}
+			for _, tr := range trackRuns {
+				if tr.playlist != r.playlist {
+					defer os.Remove(tr.playlist)
+				}
+			}
+			split = append(split, trackRuns...)
+		}
+		j.newTracks, j.unreadSec, j.stopRun = false, 0, ffmpegRun{}
+		if playlists, err = j.joinInputs(ctx, logger, nil, split, outPath, func(initRun) bool { return true }); err != nil {
+			return err
+		}
+	}
+	j.noteUnread(playlists...)
+	if err := j.verifyGroupLength(ctx, logger, inBytes, wantSec, outPath, parts); err != nil {
+		return err
+	}
+	return j.verifyGroupVideo(ctx, logger, outPath, parts)
+}
+
+// joinInputs joins the listed files, then the runs, into outPath. A run that
+// remux picks is remuxed on its own first. It returns the playlists the join
+// itself read.
+func (j *job) joinInputs(
+	ctx context.Context, logger *slog.Logger, listed []concatInput, runs []initRun, outPath string,
+	remux func(initRun) bool,
+) (playlists []string, err error) {
 	for _, r := range runs {
-		if !remux || r.init == nil {
+		if !remux(r) {
 			playlists = append(playlists, r.playlist)
 			listed = append(listed, playlistInput(logger, r.playlist))
 			continue
 		}
 		mp4, err := j.remuxRun(ctx, logger, r)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer os.Remove(mp4)
 		listed = append(listed, concatInput{path: mp4})
@@ -256,20 +302,15 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 			fmt.Fprintf(&sb, "duration %.3f\n", l.duration)
 		}
 	}
+	concatFilePath := filepath.Join(j.vod.BaseOutDir, "concat_list.txt")
+	defer os.Remove(concatFilePath)
 	if err := os.WriteFile(concatFilePath, []byte(sb.String()), 0o644); err != nil {
-		return fmt.Errorf("failed to write concat_list.txt: %w", err)
+		return nil, fmt.Errorf("failed to write concat_list.txt: %w", err)
 	}
-	j.writeLogFile(fmt.Sprintf("Concatenating group %s: %d parts\n", filepath.Base(outPath), len(inputs)))
+	j.writeLogFile(fmt.Sprintf("Concatenating group %s: %d parts\n", filepath.Base(outPath), len(j.groupInputs)))
 
 	hevc := len(listed) > 0 && hevcVideo(ctx, logger, listed[0].path)
-	if err := j.runFFmpeg(ctx, j.concatArgs(concatFilePath, outPath, hevc), outPath, logger); err != nil {
-		return err
-	}
-	j.noteUnread(playlists...)
-	if err := j.verifyGroupLength(ctx, logger, inBytes, wantSec, outPath, parts); err != nil {
-		return err
-	}
-	return j.verifyGroupVideo(ctx, logger, outPath, parts)
+	return playlists, j.runFFmpeg(ctx, j.concatArgs(concatFilePath, outPath, hevc), outPath, logger)
 }
 
 // concatInput is one entry of a group's concat list. A non-zero duration is
@@ -304,8 +345,9 @@ func playlistInput(logger *slog.Logger, playlist string) concatInput {
 }
 
 // verifyGroupLength fails a group whose output kept far less than its inputs
-// held, or lost more than lostSlackSec where ffmpeg stopped reading. ffmpeg
-// stops at a demux error it cannot get past, writes what it had and exits 0.
+// held, or lost more than lostSlackSec where ffmpeg stopped reading or passed
+// over a track. ffmpeg stops at a demux error it cannot get past, writes what
+// it had and exits 0.
 // The short output is removed and the error returns before deleteGroupInputs,
 // so the parts are kept. inBytes is the inputs' size on disk,
 // wantSec their playlist duration (0 when unknown), and parts describe them for
@@ -321,7 +363,7 @@ func (j *job) verifyGroupLength(
 	if j.unreadSec > 0 {
 		run = j.stopRun
 	}
-	stopped := run.stopped || j.unreadSec > 0
+	stopped := run.stopped || j.unreadSec > 0 || j.newTracks
 	var gotSec float64
 	if wantSec > 0 || stopped {
 		if probe, err := ffmpeg.Probe(ctx, logger, outPath); err == nil || errors.Is(err, ffmpeg.ErrNoVideo) {
@@ -347,6 +389,7 @@ func (j *job) verifyGroupLength(
 		"fragments", describeFragments(parts),
 		"ffmpeg_said", j.ffmpegSaid,
 		"ffmpeg_notes", run.notes,
+		"tracks_passed_over", j.newTracks,
 		"last_segment", run.segment,
 		"last_segment_boxes", segmentBoxes(j.vod.BaseOutDir, run.segment),
 		"non_monotonic_dts", j.ffmpegNonMonotonic,

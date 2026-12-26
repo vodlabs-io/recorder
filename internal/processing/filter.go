@@ -31,6 +31,9 @@ type filterWriter struct {
 	notes   []string
 	segment string
 	stopped bool
+	// newTracks is set when ffmpeg passed over a video or audio track that
+	// turned up after it had settled on the tracks to copy.
+	newTracks bool
 	// nonMonotonic counts "Non-monotonic DTS" lines: packets whose timestamp
 	// went backwards and were squeezed in after the one before.
 	nonMonotonic int
@@ -101,6 +104,7 @@ func (fw *filterWriter) follow(line string) {
 		strings.HasPrefix(line, "[out#") {
 		return
 	}
+	fw.newTracks = fw.newTracks || newTrackRe.MatchString(line)
 	fw.notes = append(fw.notes, shorten(line))
 	if len(fw.notes) > notesKept {
 		fw.notes = fw.notes[1:]
@@ -113,6 +117,7 @@ var (
 	// Windows prints the address without the 0x.
 	logContextRe  = regexp.MustCompile(`\[([^\]@]+?) @ (?:0x)?[0-9a-fA-F]+\]`)
 	openingRe     = regexp.MustCompile(`Opening '(.*)' for reading`)
+	newTrackRe    = regexp.MustCompile(`New (?:video|audio) stream with index`)
 	quotedRe      = regexp.MustCompile(`'[^']*'`)
 	leadContextRe = regexp.MustCompile(`^(\[[^\]]*\]\s*)*`)
 )

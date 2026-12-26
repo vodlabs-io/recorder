@@ -48,6 +48,9 @@ type job struct {
 	// stopRun is the latest run that left any.
 	unreadSec float64
 	stopRun   ffmpegRun
+	// newTracks is set when an ffmpeg run passed over a video or audio track,
+	// and all the media on it, because the track turned up partway.
+	newTracks bool
 	// ffmpegNonMonotonic counts the packets the latest ffmpeg run moved
 	// forward because their timestamp went backwards; ffmpegFirstNonMono is
 	// ffmpeg's first such line.
@@ -218,6 +221,7 @@ func (j *job) runFFmpeg(ctx context.Context, args []string, outputPath string, l
 	fw.flush()
 	j.ffmpegSaid = fw.said
 	j.lastRun = ffmpegRun{notes: strings.Join(fw.notes, " | "), segment: fw.segment, stopped: fw.stopped}
+	j.newTracks = j.newTracks || fw.newTracks
 	j.ffmpegNonMonotonic, j.ffmpegFirstNonMono = fw.nonMonotonic, fw.firstNonMono
 
 	if ctx.Err() != nil {
