@@ -84,6 +84,58 @@ func tsTrackRuns(playlist string) ([]initRun, error) {
 	})
 }
 
+// tsTracksReordered reports whether MPEG-TS runs list their video or audio at
+// different places in their program tables, such as video first in one and audio
+// first in another. The concat demuxer pairs the tracks of its inputs by place,
+// so joined as they are, one run's video would go into the other's audio.
+//
+// It is false when the runs carry more than one video codec: no remux makes
+// those one track.
+func tsTracksReordered(runs []initRun) bool {
+	var first []mpegts.Stream
+	var video byte
+	reordered := false
+	for _, r := range runs {
+		if r.init != nil {
+			continue
+		}
+		streams := tsStreams(r.playlist)
+		for _, s := range streams {
+			if !mpegts.IsVideo(s.Type) {
+				continue
+			}
+			if video != 0 && s.Type != video {
+				return false
+			}
+			video = s.Type
+		}
+		if first == nil {
+			first = streams
+		}
+		for i := range min(len(first), len(streams)) {
+			a, b := first[i].Type, streams[i].Type
+			reordered = reordered || mpegts.IsVideo(a) != mpegts.IsVideo(b) ||
+				mpegts.IsAudio(a) != mpegts.IsAudio(b)
+		}
+	}
+	return reordered
+}
+
+// tsStreams lists the streams of a playlist's first segment with a readable
+// program table.
+func tsStreams(playlist string) []mpegts.Stream {
+	for _, seg := range playlistSegmentPaths(playlist) {
+		head, err := readHead(seg, tsHeadBytes)
+		if err != nil {
+			continue
+		}
+		if streams, ok := mpegts.Streams(head); ok {
+			return streams
+		}
+	}
+	return nil
+}
+
 // tsSilent reports whether an MPEG-TS playlist's segments list audio but carry
 // none of it. An mp4 cannot hold such a track: nothing says what its sample
 // rate is. It is false when a segment cannot be read.
