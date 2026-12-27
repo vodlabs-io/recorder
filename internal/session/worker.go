@@ -294,7 +294,7 @@ func (w *worker) foldCrashedPart(cur *currentPart) {
 
 // crashedPartKey works out the codec configuration key of a part whose writer
 // never reported one. It is read back from what the part left on disk where
-// that tells: an FLV part's file, or an HLS part's MPEG-TS segments. Otherwise
+// that tells: an FLV part's file, or an HLS part's segments. Otherwise
 // a part that did not start on a codec change continues its group's.
 func (w *worker) crashedPartKey(cur *currentPart) string {
 	if w.output.WriterName == "flvwriter" && w.config.SanitizeFLV {

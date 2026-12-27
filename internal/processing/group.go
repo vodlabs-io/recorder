@@ -224,6 +224,13 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 			filepath.Base(outPath), len(inputs))
 	}
 
+	// One video track holds one codec. ffmpeg copies a second one in after the
+	// first without an error, and no player can decode it.
+	if codecs := videoCodecs(runs); len(codecs) > 1 {
+		return fmt.Errorf("group %s changes video codec (%s), which one file cannot hold; its parts are kept",
+			filepath.Base(outPath), strings.Join(codecs, ", "))
+	}
+
 	// Runs under differing inits are remuxed one by one and the results
 	// joined; the HLS demuxer applies only the first init it reads.
 	remux := mixedInits(runs)

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/vodlabs-io/recorder/internal/mpegts"
+	"github.com/vodlabs-io/recorder/internal/segcodec"
 )
 
 // tsClockSlack is how far, in 90 kHz ticks, a segment may start before the
@@ -22,8 +23,8 @@ const tsClockSlack = 90000 // 1s
 const tsHeadBytes = 512 << 10
 
 // tsResetRuns splits an MPEG-TS part playlist wherever the stream's clock goes
-// backwards, writing one playlist per stretch beside it (index.run00.m3u8, …).
-// A playlist whose clock only moves forward is returned as is.
+// backwards or its video codec changes, writing one playlist per stretch beside
+// it (index.run00.m3u8, …). A playlist that does neither is returned as is.
 //
 // An origin that restarts its encoder mid-broadcast starts its timestamps over,
 // often without the EXT-X-DISCONTINUITY tag, and MPEG-TS wraps its 33-bit clock
@@ -38,7 +39,15 @@ const tsHeadBytes = 512 << 10
 // cause a split.
 func tsResetRuns(playlist string) ([]initRun, error) {
 	prev, havePrev := int64(0), false
+	video := ""
 	return splitTS(playlist, func(head []byte) bool {
+		if v := segcodec.OfTS(head); v != "" {
+			changed := video != "" && v != video
+			if video = v; changed {
+				prev, havePrev = tsFirstPTS(head)
+				return true
+			}
+		}
 		pts, ok := tsFirstPTS(head)
 		if !ok {
 			return false
@@ -88,27 +97,14 @@ func tsTrackRuns(playlist string) ([]initRun, error) {
 // different places in their program tables, such as video first in one and audio
 // first in another. The concat demuxer pairs the tracks of its inputs by place,
 // so joined as they are, one run's video would go into the other's audio.
-//
-// It is false when the runs carry more than one video codec: no remux makes
-// those one track.
 func tsTracksReordered(runs []initRun) bool {
 	var first []mpegts.Stream
-	var video byte
 	reordered := false
 	for _, r := range runs {
 		if r.init != nil {
 			continue
 		}
 		streams := tsStreams(r.playlist)
-		for _, s := range streams {
-			if !mpegts.IsVideo(s.Type) {
-				continue
-			}
-			if video != 0 && s.Type != video {
-				return false
-			}
-			video = s.Type
-		}
 		if first == nil {
 			first = streams
 		}
@@ -119,6 +115,22 @@ func tsTracksReordered(runs []initRun) bool {
 		}
 	}
 	return reordered
+}
+
+// videoCodecs lists the distinct video codecs of the runs, in the order they
+// turn up. A run whose codec cannot be read adds none.
+func videoCodecs(runs []initRun) []string {
+	var codecs []string
+	for _, r := range runs {
+		codec := segcodec.OfInit(r.init)
+		if r.init == nil {
+			codec = segcodec.OfStreams(tsStreams(r.playlist))
+		}
+		if codec != "" && !slices.Contains(codecs, codec) {
+			codecs = append(codecs, codec)
+		}
+	}
+	return codecs
 }
 
 // tsStreams lists the streams of a playlist's first segment with a readable

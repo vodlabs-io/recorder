@@ -57,7 +57,7 @@ func TestConcatGroupJoinsPartsThatOrderTheirTracksDifferently(t *testing.T) {
 }
 
 func TestTSTracksReordered(t *testing.T) {
-	const h264, hevc, aac, metadata = 0x1b, 0x24, 0x0f, 0x15
+	const h264, aac, metadata = 0x1b, 0x0f, 0x15
 	run := func(types ...byte) initRun {
 		var streams []mpegts.Stream
 		for i, typ := range types {
@@ -79,7 +79,6 @@ func TestTSTracksReordered(t *testing.T) {
 		{"metadata ahead of them", []initRun{run(h264, aac), run(metadata, h264, aac)}, true},
 		{"metadata behind them", []initRun{run(h264, aac), run(h264, aac, metadata)}, false},
 		{"no audio in one", []initRun{run(h264), run(h264, aac)}, false},
-		{"other video codec too", []initRun{run(h264, aac), run(aac, hevc)}, false},
 	} {
 		if got := tsTracksReordered(tc.runs); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)

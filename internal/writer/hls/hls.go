@@ -7,6 +7,7 @@ package hls
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,14 +19,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/flvfix"
 	"github.com/vodlabs-io/recorder/internal/provenance"
+	"github.com/vodlabs-io/recorder/internal/segcodec"
 	"github.com/vodlabs-io/recorder/internal/stream"
 	"github.com/vodlabs-io/recorder/internal/writer/hlsingest"
 )
 
 const (
-	fmp4InitExt = ".mp4"
-	fmp4SegExt  = ".m4s"
+	fmp4InitPrefix = "init_"
+	fmp4InitExt    = ".mp4"
+	fmp4SegExt     = ".m4s"
 )
 
 // ffmpegSegmentExts are the segment extensions ffmpeg's HLS demuxer accepts
@@ -76,10 +80,15 @@ type Config struct {
 	// OnConfigKey, when set, receives the Part's configuration key as the
 	// Part finishes: the AAC configuration of its first MPEG-TS segment, or ""
 	// when that is unknown (no AAC audio, or fragmented MP4 segments), marked
-	// audio-only when the segments' program table lists no video.
+	// audio-only when the segments' program table lists no video, and with the
+	// video codec when that is not H.264.
 	OnConfigKey func(key string)
 }
 
+// Record records cfg.URL into cfg.OutDir until the Broadcast ends, ctx is
+// cancelled or the Origin fails. It returns flvfix.ErrConfigChange when the
+// Broadcast goes over to another video codec: the Part is complete up to there,
+// and the next one starts with the new codec.
 func Record(
 	ctx context.Context,
 	cfg Config,
@@ -95,6 +104,8 @@ func Record(
 	defer logger.Debug("Closed index.m3u8 file")
 	defer idxFile.Close()
 
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	sink := &archiveSink{
 		outDir:      cfg.OutDir,
 		idxFile:     idxFile,
@@ -104,8 +115,11 @@ func Record(
 		provenance:  cfg.Provenance,
 		onConfigKey: cfg.OnConfigKey,
 	}
+	if cfg.Tail != nil {
+		sink.stop = stop
+	}
 
-	return hlsingest.Run(ctx, hlsingest.Config{
+	err = hlsingest.Run(ctx, hlsingest.Config{
 		URL:          cfg.URL,
 		Variant:      cfg.Variant,
 		UserAgent:    cfg.UserAgent,
@@ -122,6 +136,12 @@ func Record(
 		SegmentRename:      cfg.SegmentRename,
 		Tail:               cfg.Tail,
 	}, client, logger, sink)
+	if sink.newVideo != "" {
+		logger.Info("Video codec changed; the recording goes on in a new part",
+			"from", sink.tracks.video, "to", sink.newVideo)
+		return flvfix.ErrConfigChange
+	}
+	return err
 }
 
 // archiveSink writes each segment to disk under a name of its own and keeps a
@@ -144,28 +164,80 @@ type archiveSink struct {
 	lastWrittenKeyLine string
 
 	onConfigKey func(key string)
-	// tracks is what the Part's MPEG-TS segments say of its tracks.
-	tracks tsTracks
+	// tracks is what the Part's segments say of its tracks.
+	tracks partTracks
+	// pendingInit is an init segment no fragment has been recorded under yet.
+	pendingInit []byte
+	// stop ends the ingest. It is nil when the next Part could not tell which
+	// segments this one holds, and would record them again.
+	stop func()
+	// newVideo is the codec the Broadcast went over to, "" until it does.
+	newVideo string
 }
 
-// Init writes an fMP4 initialisation segment and names it on the playlist,
-// ahead of the fragments it initialises.
-func (s *archiveSink) Init(m hlsingest.Map, body []byte) error {
+// errVideoCodecChanged refuses a segment that belongs in the next Part.
+var errVideoCodecChanged = errors.New("video codec changed")
+
+// Init takes an fMP4 initialisation segment. It is written ahead of the first
+// fragment it initialises: an ingest hands over the init of segments it then
+// skips, and those are no part of this recording.
+func (s *archiveSink) Init(_ hlsingest.Map, body []byte) error {
 	s.isFMP4 = true
-	name := fmt.Sprintf("init_%02d%s", s.initCount, fmp4InitExt)
-	s.initCount++
-	if err := os.WriteFile(filepath.Join(s.outDir, name), body, 0o644); err != nil {
+	s.pendingInit = body
+	return nil
+}
+
+// writeInit writes the pending init segment and names it on the playlist.
+func (s *archiveSink) writeInit() error {
+	if s.pendingInit == nil {
+		return nil
+	}
+	name := fmt.Sprintf("%s%02d%s", fmp4InitPrefix, s.initCount, fmp4InitExt)
+	if err := os.WriteFile(filepath.Join(s.outDir, name), s.pendingInit, 0o644); err != nil {
 		return fmt.Errorf("failed to write map file %s: %w", name, err)
 	}
+	s.initCount++
 	s.segLines = append(s.segLines, fmt.Sprintf("#EXT-X-MAP:URI=%q", name))
-	s.report(len(body))
+	s.report(len(s.pendingInit))
+	s.tracks.readInit(s.pendingInit)
+	s.pendingInit = nil
 	return nil
+}
+
+// codecChanged reports whether a segment is in another video codec than the
+// Part's, and ends the ingest if so. A segment that does not tell never is.
+//
+// A segment joined with a separate audio rendition is recorded on regardless:
+// the next Part could not tell which segments this one holds.
+func (s *archiveSink) codecChanged(seg hlsingest.Segment, body []byte) bool {
+	if s.stop == nil || s.tracks.video == "" || seg.AudioURI != "" {
+		return false
+	}
+	var video string
+	switch {
+	case s.pendingInit != nil:
+		video = segcodec.OfInit(s.pendingInit)
+	case !s.isFMP4 && !seg.IsFMP4:
+		video = segcodec.OfTS(body)
+	}
+	if video == "" || video == s.tracks.video {
+		return false
+	}
+	s.newVideo = video
+	s.stop()
+	return true
 }
 
 // Segment writes the segment and appends it to the playlist.
 func (s *archiveSink) Segment(seg hlsingest.Segment, body []byte) error {
 	if seg.IsFMP4 {
 		s.isFMP4 = true
+	}
+	if s.codecChanged(seg, body) {
+		return errVideoCodecChanged
+	}
+	if err := s.writeInit(); err != nil {
+		return err
 	}
 	s.recordKeyLine(seg.Key)
 
@@ -186,7 +258,7 @@ func (s *archiveSink) Segment(seg hlsingest.Segment, body []byte) error {
 		}
 	}
 	if !s.isFMP4 {
-		s.tracks.read(body)
+		s.tracks.readTS(body)
 	}
 	name := fmt.Sprintf("%06d%s", seg.Sequence, ext)
 	if err := os.WriteFile(filepath.Join(s.outDir, name), body, 0o644); err != nil {

@@ -2,28 +2,34 @@ package hls
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/vodlabs-io/recorder/internal/mpegts"
+	"github.com/vodlabs-io/recorder/internal/segcodec"
 )
 
 // audioOnlyKey marks the configuration key of a Part with no video. A merge
 // that starts on such a Part stops where video begins, so it is grouped apart.
 const audioOnlyKey = "audio-only"
 
-// tsTracks gathers a Part's configuration key from its MPEG-TS segments.
-type tsTracks struct {
-	// audioKey is read from the first segment that carries AAC; audioKnown
-	// stops the search there.
+// partTracks gathers a Part's configuration key from its segments.
+type partTracks struct {
+	// audioKey is read from the first MPEG-TS segment that carries AAC;
+	// audioKnown stops the search there.
 	audioKey   string
 	audioKnown bool
 	// noVideo is set when the first readable program table lists no video;
 	// tracksKnown stops the search there.
 	noVideo     bool
 	tracksKnown bool
+	// video is the codec of the first segment that tells: from its program
+	// table, or from the init segment it plays under.
+	video string
 }
 
-// read takes in the Part's next segment.
-func (t *tsTracks) read(body []byte) {
+// readTS takes in the Part's next MPEG-TS segment.
+func (t *partTracks) readTS(body []byte) {
 	if !t.audioKnown {
 		if cfg, ok := tsAudioConfig(body); ok {
 			t.audioKey, t.audioKnown = audioConfigKey(cfg), true
@@ -34,27 +40,58 @@ func (t *tsTracks) read(body []byte) {
 			t.noVideo, t.tracksKnown = !mpegts.HasVideo(streams), true
 		}
 	}
+	if t.video == "" {
+		t.video = segcodec.OfTS(body)
+	}
 }
 
-// configKey is the key the Session groups the Part by.
-func (t *tsTracks) configKey() string {
-	if t.noVideo {
+// readInit takes in the Part's next init segment.
+func (t *partTracks) readInit(body []byte) {
+	if t.video == "" {
+		t.video = segcodec.OfInit(body)
+	}
+}
+
+// configKey is the key the Session groups the Part by. H.264, which nearly
+// every Part is, goes unmarked.
+func (t *partTracks) configKey() string {
+	switch {
+	case t.noVideo:
 		return t.audioKey + ":" + audioOnlyKey
+	case t.video != "" && t.video != segcodec.H264:
+		return t.audioKey + ":" + t.video
 	}
 	return t.audioKey
 }
 
 // ConfigKeyOf reads a Part's configuration key back from its segment files,
 // given in recording order: the key its writer reports as the Part finishes.
-// ok is false when no segment is readable MPEG-TS, as in a fragmented-MP4 Part.
+// ok is false when neither its segments nor its init segments tell.
 func ConfigKeyOf(segments []string) (key string, ok bool) {
-	var t tsTracks
+	if len(segments) == 0 {
+		return "", false
+	}
+	var t partTracks
+	// ReadDir sorts by name, which is the order they were recorded in.
+	dir := filepath.Dir(segments[0])
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), fmp4InitPrefix) {
+			continue
+		}
+		if body, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil {
+			t.readInit(body)
+		}
+	}
+	if t.video != "" {
+		return t.configKey(), true
+	}
 	for _, path := range segments {
 		body, err := os.ReadFile(path)
 		if err != nil {
 			continue
 		}
-		t.read(body)
+		t.readTS(body)
 		if t.audioKnown && t.tracksKnown {
 			break
 		}
