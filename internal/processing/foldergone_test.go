@@ -66,6 +66,7 @@ func TestFailureLevel(t *testing.T) {
 		want slog.Level
 	}{
 		{"folder gone", fmt.Errorf("convert: %w", gone), slog.LevelWarn},
+		{"a session's failed groups", fmt.Errorf("1 %w (vod.mp4)", errGroupsFailed), slog.LevelWarn},
 		{"disk full", fmt.Errorf("ffmpeg failed: %w", errDiskFull), slog.LevelWarn},
 		{"other", errors.New("ffmpeg failed: exit status 1"), slog.LevelError},
 	} {

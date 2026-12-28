@@ -4,32 +4,53 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"time"
 )
 
-// runWorker starts the post-processing worker which processes jobs from the queue
+// jobRetryDelay is how long the worker waits before it goes back to a queue it
+// could not read or write.
+var jobRetryDelay = time.Minute
+
+// runWorker processes jobs from the queue until processCtx ends or no more can
+// arrive. A queue that cannot be read or written, as on a full disk, is tried
+// again after jobRetryDelay.
 func (s *Service) runWorker(processCtx context.Context) {
 	s.logger.Info("Started worker")
 	defer s.logger.Info("Stopped worker")
 
+	var retry <-chan time.Time
 	for {
-		// ok stays true for a space-recovery wake: only jobAvailable closing
-		// means there will be no more work.
+		// ok stays true for a space-recovery wake or a retry: only jobAvailable
+		// closing means there will be no more work.
 		ok := true
 		select {
 		case <-processCtx.Done():
 			return
 		case _, ok = <-s.jobAvailable:
 		case <-s.spaceAvailable:
+		case <-retry:
 		}
 		if processCtx.Err() != nil {
 			return
 		}
-		if err := s.processAllJobs(processCtx); err != nil {
+		var err error
+		if retry != nil {
+			// The job whose outcome could not be written is still marked as
+			// running, and a finalize job run ahead of it would not see it fail.
+			err = requeueStarted(processCtx, s.db)
+		}
+		if err == nil {
+			err = s.processAllJobs(processCtx)
+		}
+		retry = nil
+		if err != nil {
 			// A job cut short by shutdown is back to pending, not failed.
-			if processCtx.Err() == nil {
-				s.logger.Error("processAllJobs failed", "error", err)
+			if processCtx.Err() != nil {
+				return
 			}
-			return
+			s.logger.With().Log(processCtx, failureLevel(err), "processAllJobs failed",
+				"error", err, "retry_in", jobRetryDelay)
+			retry = time.After(jobRetryDelay)
 		}
 		if !ok {
 			return

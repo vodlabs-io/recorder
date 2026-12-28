@@ -23,10 +23,12 @@ func folderGone(dir string) error {
 }
 
 // failureLevel is the log level of a failed job. A full disk or a gone folder
-// is the user's to fix and the job's error says so, so it is only a warning and
-// stays out of error reports.
+// is the user's to fix and the job's error says so, and a failed group was
+// logged by its own job, so those are only warnings and stay out of error
+// reports.
 func failureLevel(err error) slog.Level {
-	if errors.Is(err, errDiskFull) || errors.Is(err, errFolderGone) || diskspace.IsNoSpace(err) {
+	if errors.Is(err, errDiskFull) || errors.Is(err, errFolderGone) || errors.Is(err, errGroupsFailed) ||
+		diskspace.IsNoSpace(err) || queueNoSpace(err) {
 		return slog.LevelWarn
 	}
 	return slog.LevelError

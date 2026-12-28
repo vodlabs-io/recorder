@@ -106,17 +106,20 @@ func (j *job) process(ctx context.Context, logger *slog.Logger, s *Service) erro
 		// final state is set by the finalize stage's onRecordingProcessed.
 		defer store.ClearProcessingState(ctx, j.strKey(), j.vod.SessionID)
 	case jobStageFinalize: // Final stage
-		defer func() { s.onRecordingProcessed(ctx, j.vod) }()
 		if j.vod.Stats.TotalBytes < recording.MinPartBytes {
-			j.vod.ProcessState = recording.ProcessRejected
 			if err := j.updateStatus(ctx, db, "rejected", "Total bytes too small"); err != nil {
 				return err
 			}
+			j.vod.ProcessState = recording.ProcessRejected
+			s.onRecordingProcessed(ctx, j.vod)
 			return nil
 		}
 	}
 	if err := j.updateStatus(ctx, db, "processing", ""); err != nil {
 		return err
+	}
+	if j.stage == jobStageFinalize {
+		defer func() { s.onRecordingProcessed(ctx, j.vod) }()
 	}
 	j.vod.ProcessState = recording.ProcessProcessing
 	store.SetProcessingState(ctx, j.strKey(), j.vod.SessionID, recording.ProcessProcessing)

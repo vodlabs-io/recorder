@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -162,8 +163,11 @@ func (s *Service) completedGroupsForSession(ctx context.Context, sessionID strin
 	return groups, rows.Err()
 }
 
-// failedGroupsErr returns an error naming the session's failed group outputs,
-// nil when none failed.
+// errGroupsFailed is a session that finishes failed because a group did.
+var errGroupsFailed = errors.New("group(s) failed")
+
+// failedGroupsErr returns errGroupsFailed naming the session's failed group
+// outputs, nil when none failed.
 func (s *Service) failedGroupsErr(ctx context.Context, sessionID string) error {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT group_output
@@ -189,6 +193,6 @@ func (s *Service) failedGroupsErr(ctx context.Context, sessionID string) error {
 	if len(failed) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%d group(s) failed (%s); raw parts are kept",
-		len(failed), strings.Join(failed, ", "))
+	return fmt.Errorf("%d %w (%s); raw parts are kept",
+		len(failed), errGroupsFailed, strings.Join(failed, ", "))
 }
