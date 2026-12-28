@@ -528,12 +528,17 @@ func (o *ingest) run(ctx context.Context, playlistURL string) error {
 		if len(media.Keys) > 0 {
 			effKey = &media.Keys[len(media.Keys)-1]
 		}
+		// The EXT-X-MAP in effect, carried down the playlist the same way.
+		effMap := media.Map
 		for _, seg := range media.Segments {
 			if seg == nil || seg.URI == "" {
 				continue
 			}
 			if len(seg.Keys) > 0 {
 				effKey = &seg.Keys[len(seg.Keys)-1]
+			}
+			if seg.Map != nil {
+				effMap = seg.Map
 			}
 
 			absSeg, err := absoluteURL(playlistURL, seg.URI)
@@ -580,16 +585,12 @@ func (o *ingest) run(ctx context.Context, playlistURL string) error {
 			// fragment handed over without one is undecodable: the map is a
 			// prerequisite for this segment, and a failure holds the segment
 			// back rather than skipping ahead.
-			segMap := seg.Map
-			if segMap == nil {
-				segMap = media.Map
-			}
-			if segMap != nil && segMap.URI != "" {
+			if effMap != nil && effMap.URI != "" {
 				isFMP4 = true
-				absMap, err := absoluteURL(playlistURL, segMap.URI)
+				absMap, err := absoluteURL(playlistURL, effMap.URI)
 				if err != nil {
 					pre.close()
-					return fmt.Errorf("resolve map URL %q: %w", segMap.URI, err)
+					return fmt.Errorf("resolve map URL %q: %w", effMap.URI, err)
 				}
 				if absMap != lastMapURI {
 					body, err := o.fetchRetry(ctx, absMap, fetchBudget)

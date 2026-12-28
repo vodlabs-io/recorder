@@ -1,11 +1,13 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/vllog"
 	"github.com/vodlabs-io/recorder/internal/vlstate"
 	"github.com/vodlabs-io/recorder/internal/writer"
+	"github.com/vodlabs-io/recorder/internal/writer/hls"
 	"github.com/vodlabs-io/recorder/internal/writer/hlsingest"
 )
 
@@ -647,5 +650,72 @@ func TestOpenResumeAlignsTheFolderWithTheDisk(t *testing.T) {
 	str.Username = "luna."
 	if got := r.takeResumable(str); got == nil || got.BaseOutDir != onDisk {
 		t.Errorf("takeResumable = %+v, want the session in %q", got, onDisk)
+	}
+}
+
+// tsAudioSegment is an MPEG-TS segment listing H.264 video and carrying one
+// AAC frame with the given channel count.
+func tsAudioSegment(channels byte) []byte {
+	packet := func(pid int, payload []byte) []byte {
+		stuff := 184 - len(payload) // an adaptation field of padding
+		pkt := []byte{0x47, 0x40 | byte(pid>>8), byte(pid), 0x30, byte(stuff - 1), 0}
+		pkt = append(pkt, bytes.Repeat([]byte{0xff}, stuff-2)...)
+		return append(pkt, payload...)
+	}
+	const pmtPID, videoPID, audioPID = 0x1000, 0x100, 0x101
+	pat := []byte{0, 0x00, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xe0 | pmtPID>>8, 0, 0, 0, 0, 0}
+	pmt := []byte{0, 0x02, 0xb0, 23, 0, 1, 0xc1, 0, 0, 0xe1, 0, 0xf0, 0,
+		0x1b, 0xe0 | videoPID>>8, videoPID & 0xff, 0xf0, 0,
+		0x0f, 0xe0 | audioPID>>8, audioPID & 0xff, 0xf0, 0,
+		0, 0, 0, 0}
+	audio := []byte{0, 0, 1, 0xc0, 0, 0, 0x80, 0x80, 5, 0x21, 0, 1, 0, 1,
+		0xff, 0xf1, 0x4c, channels << 6, 1, 0x1f, 0xfc, 0x20}
+	return slices.Concat(packet(0, pat), packet(pmtPID, pmt), packet(audioPID, audio))
+}
+
+// A crash in a session's first HLS part leaves no group and no reported key to
+// go by. The part's own segments give the key its writer would have reported,
+// so the resumed part joins it when the audio is the same and not otherwise.
+func TestCrashedFirstHLSPartKeepsItsKey(t *testing.T) {
+	keyOf := func(channels byte) string {
+		seg := filepath.Join(t.TempDir(), "000000.ts")
+		if err := os.WriteFile(seg, tsAudioSegment(channels), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		key, ok := hls.ConfigKeyOf([]string{seg})
+		if !ok || key == "" {
+			t.Fatalf("no key in a %d-channel segment", channels)
+		}
+		return key
+	}
+	for _, tc := range []struct {
+		name       string
+		resumed    string
+		wantGroups int
+	}{
+		{"same audio", keyOf(2), 1},
+		{"other audio", keyOf(1), 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _ := emitWorker(t, "hlswriter")
+			w.output.BaseOutDir = t.TempDir()
+			w.output.PartIndex = 1
+			dir := filepath.Join(w.output.BaseOutDir, "pt1_best")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			filler := append([]byte{0x47, 0x1f, 0xff, 0x10}, make([]byte, 184)...)
+			seg := append(tsAudioSegment(2), bytes.Repeat(filler, 1500)...)
+			if err := os.WriteFile(filepath.Join(dir, "000000.ts"), seg, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			w.foldCrashedPart(&currentPart{Stem: "pt1_best", Path: dir, Index: 1})
+
+			w.curPartKey = tc.resumed
+			w.completePart("pt2_best", 4<<20, false)
+			if w.groupSeq != tc.wantGroups {
+				t.Errorf("%d groups, want %d", w.groupSeq, tc.wantGroups)
+			}
+		})
 	}
 }

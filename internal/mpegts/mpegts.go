@@ -99,6 +99,25 @@ func Streams(body []byte) (streams []Stream, ok bool) {
 	return nil, false
 }
 
+// Carrying returns the PIDs an elementary stream's packet starts on in a
+// segment. A track a PMT lists can carry nothing at all.
+func Carrying(body []byte) map[int]bool {
+	pids := map[int]bool{}
+	for off := 0; off+PacketSize <= len(body); off += PacketSize {
+		pkt := body[off : off+PacketSize]
+		if pkt[0] != SyncByte {
+			break
+		}
+		if pkt[1]&0x40 == 0 {
+			continue
+		}
+		if p, ok := Payload(pkt); ok && len(p) >= 3 && p[0] == 0 && p[1] == 0 && p[2] == 1 {
+			pids[int(pkt[1]&0x1f)<<8|int(pkt[2])] = true
+		}
+	}
+	return pids
+}
+
 // IsVideo reports whether a PMT stream type carries video.
 func IsVideo(streamType byte) bool {
 	switch streamType {
@@ -110,6 +129,20 @@ func IsVideo(streamType byte) bool {
 		0x33, // VVC
 		0x42, // AVS
 		0xea: // VC-1
+		return true
+	}
+	return false
+}
+
+// IsAudio reports whether a stream type is audio.
+func IsAudio(streamType byte) bool {
+	switch streamType {
+	case 0x03, // MPEG-1 audio
+		0x04, // MPEG-2 audio
+		0x0f, // AAC in ADTS
+		0x11, // AAC in LATM
+		0x81, // AC-3
+		0x87: // E-AC-3
 		return true
 	}
 	return false
