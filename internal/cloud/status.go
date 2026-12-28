@@ -330,6 +330,10 @@ func (c *Client) recordWall(ctx context.Context, str streamer.StreamerState) {
 // dispatchStreamer sends the streamer to the session registry and updates its view doc.
 func (c *Client) dispatchStreamer(ctx context.Context, str streamer.StreamerState) {
 	log := c.logger.With("func", "dispatchStreamer")
+	if c.isDropped(str.StreamerRef) && !c.recording(str.StreamerKey) {
+		log.Debug("Not dispatching a streamer that is no longer tracked", "id", str.StreamerRef, "status", str.Status)
+		return
+	}
 	log.Debug("Dispatching streamer", "id", str.StreamerRef, "status", str.Status)
 
 	// Update the streamer's view doc. A removed streamer's state is torn down

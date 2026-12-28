@@ -72,6 +72,7 @@ type Client struct {
 	initialSubDone  bool                        // Whether the first subscription cycle has concluded (success, no-op or failure)
 	subscriptions   atomic.Value                // Currently subscribed streamer IDs
 	askedIDs        atomic.Value                // Streamer IDs the latest subscription cycle asked for
+	droppedIDs      atomic.Value                // Subscribed streamer IDs the latest cycle no longer asked for (see isDropped)
 	notWatched      atomic.Value                // []heldEntry: entries the latest subscription kept out for want of room or quota
 	askAgainAt      time.Time                   // When to ask again for the entries left out for the daily quota; zero when there are none (subscription-handler goroutine only)
 	logger          *vllog.FileLogger           // Logger for client operations
