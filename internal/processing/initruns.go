@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -213,6 +214,36 @@ func (j *job) remuxRun(ctx context.Context, logger *slog.Logger, r initRun) (str
 		return "", fmt.Errorf("remux %s: %w", filepath.Base(r.playlist), err)
 	}
 	j.noteUnread(r.playlist)
+	return out, nil
+}
+
+// firstWithSound returns the index of the first file with an audio track, -1
+// when none has one or they cannot be probed.
+func firstWithSound(ctx context.Context, logger *slog.Logger, files []string) int {
+	return slices.IndexFunc(files, func(path string) bool {
+		probe, err := ffmpeg.Probe(ctx, logger, path)
+		return (err == nil || errors.Is(err, ffmpeg.ErrNoVideo)) && probe.AudioCodec != ""
+	})
+}
+
+// addAudioTrack copies an MP4 that has no sound to one beside it that also has
+// an audio track set up like the one in sound, holding that one's first packet.
+func (j *job) addAudioTrack(ctx context.Context, logger *slog.Logger, mp4, sound string) (string, error) {
+	base := strings.TrimSuffix(mp4, ".mp4")
+	// ffmpeg starts each input at its earliest timestamp, so a packet in a file
+	// of its own lands at the start however late it comes in sound.
+	packet, out := base+".packet.mp4", base+".sound.mp4"
+	defer os.Remove(packet)
+	if err := j.runFFmpeg(ctx, []string{
+		"-i", sound, "-map", "0:a:0", "-frames:a", "1", "-c", "copy", "-y", packet,
+	}, packet, logger); err != nil {
+		return "", fmt.Errorf("take a packet of sound from %s: %w", filepath.Base(sound), err)
+	}
+	if err := j.runFFmpeg(ctx, []string{
+		"-i", mp4, "-i", packet, "-map", "0:v:0?", "-map", "1:a:0", "-c", "copy", "-y", out,
+	}, out, logger); err != nil {
+		return "", fmt.Errorf("add an audio track to %s: %w", filepath.Base(mp4), err)
+	}
 	return out, nil
 }
 

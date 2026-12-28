@@ -238,30 +238,33 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 		logger.Info("Init segment changes within the group; remuxing each run",
 			"output", filepath.Base(outPath), "runs", len(runs))
 	}
-	// So are MPEG-TS runs that order their tracks differently, which gives them
-	// all video first and audio second.
-	remuxTS := tsTracksReordered(runs)
-	if remuxTS {
+	// MPEG-TS runs whose tracks do not line up are split where those change, cut
+	// down to their first video and audio track, and joined after that.
+	hasTS := slices.ContainsFunc(runs, func(r initRun) bool { return r.init == nil })
+	realign := tsTracksReordered(runs)
+	var playlists []string
+	if realign {
+		// Joined as they are, one run's video goes into the other's audio.
 		logger.Info("Track order changes within the group; remuxing each run",
 			"output", filepath.Base(outPath), "runs", len(runs))
-	}
-	playlists, err := j.joinInputs(ctx, logger, listed, runs, outPath, func(r initRun) bool {
-		if r.init == nil {
-			return remuxTS
+	} else {
+		var err error
+		playlists, err = j.joinInputs(ctx, logger, listed, runs, outPath, func(r initRun) bool {
+			return r.init != nil && remux
+		})
+		if err != nil {
+			return err
 		}
-		return remux
-	})
-	if err != nil {
-		return err
+		if hasTS && j.newTracks {
+			// A part can move its tracks to other PIDs partway, or list tracks
+			// that carry nothing ahead of the ones that do. ffmpeg passes over
+			// the media on the tracks it did not settle on and logs no error.
+			realign = true
+			logger.Warn("Tracks turned up partway through the parts; remuxing each run and joining again",
+				"output", filepath.Base(outPath), "ffmpeg_notes", j.lastRun.notes)
+		}
 	}
-	if j.newTracks && slices.ContainsFunc(runs, func(r initRun) bool { return r.init == nil }) {
-		// An MPEG-TS part can move its tracks to other PIDs partway, or list
-		// tracks that carry nothing ahead of the ones that do. ffmpeg passes
-		// over the media on the tracks it did not settle on and logs no error.
-		// Split the runs there, cut each down to its first video and audio
-		// track, and join those.
-		logger.Warn("Tracks turned up partway through the parts; remuxing each run and joining again",
-			"output", filepath.Base(outPath), "ffmpeg_notes", j.lastRun.notes)
+	if realign {
 		var split []initRun
 		for _, r := range runs {
 			if r.init != nil {
@@ -280,6 +283,7 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 			split = append(split, trackRuns...)
 		}
 		j.newTracks, j.unreadSec, j.stopRun = false, 0, ffmpegRun{}
+		var err error
 		if playlists, err = j.joinInputs(ctx, logger, nil, split, outPath, func(initRun) bool { return true }); err != nil {
 			return err
 		}
@@ -288,16 +292,25 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 	if err := j.verifyGroupLength(ctx, logger, inBytes, wantSec, outPath, parts); err != nil {
 		return err
 	}
+	if err := j.verifyGroupSound(ctx, logger, outPath, parts); err != nil {
+		return err
+	}
 	return j.verifyGroupVideo(ctx, logger, outPath, parts)
 }
 
 // joinInputs joins the listed files, then the runs, into outPath. A run that
 // remux picks is remuxed on its own first. It returns the playlists the join
 // itself read.
+//
+// The concat demuxer takes its tracks from the first input alone, so where that
+// is a remuxed run with no sound and a later one has some, the first is given
+// an audio track to go with it.
 func (j *job) joinInputs(
 	ctx context.Context, logger *slog.Logger, listed []concatInput, runs []initRun, outPath string,
 	remux func(initRun) bool,
 ) (playlists []string, err error) {
+	var remuxed []string
+	firstRemuxed := len(listed) == 0 && len(runs) > 0 && remux(runs[0])
 	for _, r := range runs {
 		if !remux(r) {
 			playlists = append(playlists, r.playlist)
@@ -309,7 +322,21 @@ func (j *job) joinInputs(
 			return nil, err
 		}
 		defer os.Remove(mp4)
+		remuxed = append(remuxed, mp4)
 		listed = append(listed, concatInput{path: mp4})
+	}
+	if sound := firstWithSound(ctx, logger, remuxed); sound >= 0 {
+		j.sound = true
+		if sound > 0 && firstRemuxed {
+			logger.Info("Sound starts after the first run; giving that an audio track too",
+				"output", filepath.Base(outPath), "runs_without_sound", sound)
+			mp4, err := j.addAudioTrack(ctx, logger, remuxed[0], remuxed[sound])
+			if err != nil {
+				return nil, err
+			}
+			defer os.Remove(mp4)
+			listed[0].path = mp4
+		}
 	}
 
 	var sb strings.Builder
@@ -541,6 +568,27 @@ func (j *job) verifyGroupVideo(ctx context.Context, logger *slog.Logger, outPath
 	return fmt.Errorf("group %s has no video track (audio %q, %.0fs): "+
 		"the source's decoder configuration was unreadable; its parts are kept",
 		filepath.Base(outPath), probe.AudioCodec, probe.Duration)
+}
+
+// verifyGroupSound fails a group that came out with no sound though ffmpeg read
+// some in one of its runs, so its parts are kept.
+func (j *job) verifyGroupSound(ctx context.Context, logger *slog.Logger, outPath string, parts []partInfo) error {
+	if !j.sound {
+		return nil
+	}
+	probe, err := ffmpeg.Probe(ctx, logger, outPath)
+	if err != nil || probe.AudioCodec != "" {
+		return nil // no ffprobe in this build, or nothing lost
+	}
+	logger.Error("Group lost its sound",
+		"output", filepath.Base(outPath),
+		"duration_sec", probe.Duration,
+		"parts", describeParts(parts),
+		"ffmpeg_notes", j.lastRun.notes)
+	if err := os.Remove(outPath); err != nil && !os.IsNotExist(err) {
+		logger.Warn("Failed to remove the output without sound", "error", err)
+	}
+	return fmt.Errorf("group %s came out without the sound of its parts; they are kept", filepath.Base(outPath))
 }
 
 // groupLostVideo reports whether a probed group is missing video it should have
