@@ -100,6 +100,13 @@ func streamHost(rawURL string) string {
 	return u.Host
 }
 
+// How long the first retries after a drop wait, and what is added at random.
+// Variables so that a test need not wait them out.
+var (
+	shortLagDelay  = 5 * time.Second
+	lagDelayJitter = 3 * time.Second
+)
+
 // Run records the Session
 func (w *worker) Run(ctx context.Context) error {
 	defer w.finishSession()
@@ -113,9 +120,7 @@ func (w *worker) Run(ctx context.Context) error {
 	go w.runMetadataLog(metaDone)
 
 	const shortLagTimeout = 1 * time.Minute
-	const shortLagDelay = 5 * time.Second
 	const longLagDelay = 30 * time.Second
-	const lagDelayJitter = 3 * time.Second
 	const lagReportInterval = 2 * time.Minute
 	var lastLagReport time.Time
 	// The attempt a re-resolve was already asked for, so one failed attempt
@@ -124,6 +129,10 @@ func (w *worker) Run(ctx context.Context) error {
 	// How the last part that did not rotate wants the next attempt made.
 	var refreshAfterPart, skipLagDelay bool
 	var lagStart time.Time
+	// When the attempt being waited for is due, zero while none is. Status
+	// updates are taken in as they arrive without putting it off: they can come
+	// faster than any delay.
+	var retryAt time.Time
 	sessionStart := time.Now()
 	state := statusReceived
 
@@ -198,12 +207,15 @@ func (w *worker) Run(ctx context.Context) error {
 			if state == streamPaused {
 				w.store.SetSessionState(ctx, w.strKey, w.SessionID, recording.SessionPaused)
 			}
-			lagDelay := longLagDelay
-			if time.Since(lagStart) < shortLagTimeout {
-				lagDelay = addJitter(shortLagDelay, lagDelayJitter)
-			}
-			if state == streamLagging && skipLagDelay {
-				lagDelay = 0
+			if retryAt.IsZero() {
+				lagDelay := longLagDelay
+				if time.Since(lagStart) < shortLagTimeout {
+					lagDelay = addJitter(shortLagDelay, lagDelayJitter)
+				}
+				if state == streamLagging && skipLagDelay {
+					lagDelay = 0
+				}
+				retryAt = time.Now().Add(lagDelay)
 			}
 			select {
 			case <-ctx.Done():
@@ -212,8 +224,9 @@ func (w *worker) Run(ctx context.Context) error {
 			case <-w.notifyCh:
 				state = statusReceived
 				continue
-			case <-time.After(lagDelay):
+			case <-time.After(time.Until(retryAt)):
 			}
+			retryAt = time.Time{}
 			if state == streamLagging {
 				// A part ends for reasons that say nothing about the stream — a
 				// playlist poll out of retries, a codec change, a split limit —
