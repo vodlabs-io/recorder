@@ -388,6 +388,7 @@ func (c *Client) serve(
 			return // every status is fetched again once the block lifts
 		}
 		if errors.Is(err, errNotSubscribed) {
+			c.unanswered.forget(id)
 			log.Info("Status check refused: not in this client's subscription", "id", id, "kind", kind)
 			return
 		}
@@ -411,6 +412,7 @@ func (c *Client) serve(
 				// Park it for a desktop app to release, and set it aside for
 				// the login sweep so it doesn't spend the platform's allowance.
 				c.parked.park(id)
+				c.unanswered.forget(id)
 				c.sweep.noteUnrunnable(id.StreamerKey, time.Now())
 				log.Info("Cloud cannot run this check yet; parked for a browser context",
 					"id", id, "kind", kind, "reason", err)
@@ -423,6 +425,13 @@ func (c *Client) serve(
 					"id", id, "error", err, "next_resign_after", c.resigns.failed(time.Now(), id))
 				return
 			}
+			if kind != kindStream && c.unanswered.tracks(id) {
+				// This check has already been given up on once, so it gets the
+				// one attempt: retries would only ask the same question again.
+				log.Warn("Status check failed again; asking again later",
+					"id", id, "kind", kind, "error", err, "next_check_after", c.askAgainLater(ctx, id, kind))
+				return
+			}
 			log.Warn("Failed to fetch status", "id", id, "kind", kind, "error", err)
 			c.retryStatusFetch(ctx, log, l, id, kind)
 			return
@@ -433,6 +442,7 @@ func (c *Client) serve(
 		if kind == kindStream {
 			c.resigns.succeeded(id)
 		}
+		c.unanswered.forget(id)
 		c.logStreamers(streamer.List{str})
 		c.handleFetchResult(ctx, str, kind)
 	})
@@ -542,7 +552,8 @@ var (
 // pushes an update only when a status changes, so a dropped fetch would strand
 // an already-live streamer without a recording. Retries spend tokens like first
 // attempts; once the platform starts holding off, the request is re-queued to
-// run after the hold.
+// run after the hold. One given up on is asked for again later (see
+// unansweredChecks).
 func (c *Client) retryStatusFetch(
 	ctx context.Context,
 	log *slog.Logger,
@@ -566,6 +577,7 @@ func (c *Client) retryStatusFetch(
 			return
 		}
 		if errors.Is(err, errNotSubscribed) {
+			c.unanswered.forget(id)
 			log.Info("Status check refused: not in this client's subscription", "id", id, "kind", kind)
 			return
 		}
@@ -584,6 +596,7 @@ func (c *Client) retryStatusFetch(
 		if kind == kindStream {
 			c.resigns.succeeded(id)
 		}
+		c.unanswered.forget(id)
 		log.Info("Status fetch recovered", "id", id, "kind", kind, "attempt", attempt)
 		c.logStreamers(streamer.List{str})
 		c.handleFetchResult(ctx, str, kind)
@@ -603,6 +616,10 @@ func (c *Client) retryStatusFetch(
 		// The session asks again before its next attempt, and until a re-sign
 		// succeeds those wait out a growing delay (see resignBackoff).
 		args = append(args, "next_resign_after", c.resigns.failed(time.Now(), id))
+	} else {
+		// Nothing else asks before the cloud's next announcement, which may not
+		// come during this broadcast.
+		args = append(args, "next_check_after", c.askAgainLater(ctx, id, kind))
 	}
 	log.Log(ctx, level, "Giving up on status fetch", args...)
 }

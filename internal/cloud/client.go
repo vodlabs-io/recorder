@@ -89,6 +89,7 @@ type Client struct {
 	restricted      restrictedRechecks          // Rooms waiting on a further plain re-check
 	awaitingSpace   restrictedRechecks          // Live rooms waiting for space to record them
 	resigns         resignBackoff               // Live recordings whose re-signs keep failing, and when each may ask again
+	unanswered      unansweredChecks            // Streamers whose status check was given up on, and is asked for again later
 	signIns         *signInLedger               // Signed-in lookups of the platforms in signInScarce
 	signInsOnce     sync.Once                   // Starts signIns for a client built without Init
 	sweep           *loginSweep                 // Schedule for platforms this daemon must poll itself(see status_sweep.go)

@@ -625,6 +625,7 @@ func (c *Client) applySubscriptionDiff(subscribedIDs streamer.StreamerRefs) {
 			// Drop any sweep schedule with it, so an untracked streamer does not
 			// hold an entry for the life of the daemon.
 			c.sweep.forget(id.StreamerKey)
+			c.unanswered.forget(id)
 			str := streamer.StreamerState{
 				StreamerRef: id,
 				Status:      streamer.StatusRemoved,

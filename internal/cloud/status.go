@@ -260,6 +260,10 @@ func (c *Client) logStreamers(streamers streamer.List) {
 
 // handleStatusUpdate decides what to do with updated streamer status.
 func (c *Client) handleStatusUpdate(ctx context.Context, str streamer.StreamerState) {
+	// What the cloud announces now settles, or asks afresh, what an earlier
+	// check could not find out.
+	c.unanswered.forget(str.StreamerRef)
+
 	// Carry the identity fields into the doc regardless of status. Live/paused
 	// updates go to StatusReqPriCh (a local re-fetch) rather than store.SetStatus,
 	// so these would otherwise only land on the next re-fetch; the setters make it
