@@ -477,6 +477,9 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		log.Debug("Added streamer to one-shot list", "key", p.ID.StreamerKey)
 	}
 
+	// Set when no one is tracked on the cloud any more. Acted on last, so that
+	// a slow answer doesn't hold up letting go of the streamers removed.
+	release := false
 	if remoteSubscribed {
 		// Reconnect to NATS with new JWT
 		if err := c.connect(); err != nil {
@@ -500,6 +503,8 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		// status limiter and the scrape handler to go ahead against a
 		// connection that was never opened.
 		c.setSubscribed(false)
+	} else {
+		release = true
 	}
 
 	c.applySubscriptionDiff(subscribedIDs)
@@ -513,7 +518,33 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		log.Debug("Failed to write subscription_count", "error", err)
 	}
 
+	if release {
+		c.releaseSubscription(ctx)
+	}
 	return nil
+}
+
+// releaseSubscription tells the cloud that this client no longer tracks anyone
+// there, once per subscription it held. The cloud otherwise keeps the last list
+// it granted, and goes on counting it against this client and its network. A
+// release that fails is left for the next cycle: nothing here waits on it.
+func (c *Client) releaseSubscription(ctx context.Context) {
+	log := c.logger.With("func", "releaseSubscription")
+
+	c.mu.RLock()
+	held := c.subscriptionID != ""
+	c.mu.RUnlock()
+	if !held {
+		return
+	}
+	if _, _, err := c.subscribe(ctx, streamer.StreamerRefs{}); err != nil {
+		log.Info("Failed to release the subscription", "error", err)
+		return
+	}
+	c.setSubscribed(false) // nothing connects for it
+	c.mu.Lock()
+	c.subscriptionID = ""
+	c.mu.Unlock()
 }
 
 // closeSubscription stops the handlers of the current subscription, letting the
