@@ -62,7 +62,7 @@ RUN mkdir -p /rootfs/config /rootfs/recordings /rootfs/cache \
 # Debian here. They exist for amd64 only; on arm64 this stage stays empty.
 # The packages are unpacked on the build platform without running their
 # install scripts, so an arm64 build machine needs no QEMU for it.
-FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS intel
+FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS intel
 ARG TARGETARCH
 RUN mkdir -p /intel \
     && if [ "$TARGETARCH" = amd64 ]; then \
