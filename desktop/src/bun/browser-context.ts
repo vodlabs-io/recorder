@@ -39,6 +39,7 @@ import type { PlatformInfo } from "../../../shared/types";
 import { createPartitionedWindow } from "./partitioned-window";
 import { refusedByProxy } from "./proxy-gate";
 import { MUTE_MEDIA, muteWebview } from "./webview-mute";
+import { keepOffTaskbar } from "./win-taskbar";
 
 type BrowserFetchRequest = {
   platform: string;
@@ -489,6 +490,8 @@ function createContext(partition: string, state: Partition): FetchContext {
   // is never painted on Windows (see partitioned-window.ts). This view is
   // hidden either way, but there is no reason to keep the broken shape.
   const { win, view } = createPartitionedWindow(fetchWindowOptions(frame), partition);
+  // Before a rendered request first shows it.
+  keepOffTaskbar(win);
   // Platform pages autoplay with sound; nobody is watching this one.
   muteWebview(view);
 
