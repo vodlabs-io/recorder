@@ -306,7 +306,12 @@ func (w *worker) initPart() error {
 	if w.resume != nil && w.resumeWindow > 0 {
 		w.carryover.OnHLSPlace(placeSaver(w.resume.dir, w.SessionID, w.logger))
 	}
+	w.splitPart = nil
+	if _, ok := w.writer.(writer.StreamSplitter); ok {
+		w.splitPart = make(chan struct{})
+	}
 	w.writerCfg = &writer.Config{
+		Split:     w.splitPart,
 		Carryover: w.carryover,
 		StreamURL: w.selectedStream.URL,
 		Headers:   w.downloadHeaders(),

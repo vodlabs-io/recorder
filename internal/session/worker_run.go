@@ -111,8 +111,9 @@ var (
 func (w *worker) Run(ctx context.Context) error {
 	defer w.finishSession()
 	// Writer state outliving a Part — the FLV stream held open across a
-	// codec-configuration rotation — is released however the session ends.
-	defer w.carryover.Close()
+	// codec-configuration rotation or a split — is released however the session
+	// ends. The first Part creates it, so it is looked up only then.
+	defer func() { w.carryover.Close() }()
 	// Stopped before finishSession runs (defers unwind in reverse), so the
 	// final reading it takes is the last word on the sidecar.
 	metaDone := make(chan struct{})
@@ -323,7 +324,7 @@ func (w *worker) Run(ctx context.Context) error {
 			close(progressCh)
 			<-progressDone
 			// Consume the pending split atomically; nil if none was triggered.
-			splitKey := w.splitPending.Swap(nil)
+			split := w.splitPending.Swap(nil)
 			// A codec configuration change ends the part cleanly; the next
 			// part records the new config and opens a group of its own.
 			configChange := errors.Is(err, flvfix.ErrConfigChange)
@@ -375,14 +376,14 @@ func (w *worker) Run(ctx context.Context) error {
 			// this part joined, since a part's config key only arrives as it
 			// finishes. A part dropped above joins no group, but the group the
 			// split named is over its limit either way.
-			if splitKey != nil {
-				w.closeGroup(*splitKey, false)
+			if split != nil {
+				w.closeSplitGroup(*split)
 			}
 			w.afterConfigChange = configChange
 			w.saveCheckpoint(nil)
 			// After a split or config change the stream is still live: loop
 			// straight back into recording without the lag delay.
-			if (splitKey != nil || configChange) && ctx.Err() == nil {
+			if (split != nil || configChange) && ctx.Err() == nil {
 				w.logger.Info("Resuming recording after part rotation",
 					"next_part_index", w.output.PartIndex,
 					"config_change", configChange)

@@ -17,6 +17,9 @@
 // continue losslessly. The tag carrying the new configuration stays buffered
 // until then, so a caller that drops the sanitizer instead loses it — and with
 // it the only announcement of the new configuration the stream will make.
+//
+// RequestSplit ends the output the same way at the next point a file can start,
+// with ErrSplit.
 package flvfix
 
 import (
@@ -33,6 +36,11 @@ import (
 // materially changed. The current output is complete and valid; continuing
 // requires a new output (see RotateOutput).
 var ErrConfigChange = errors.New("flv codec configuration changed")
+
+// ErrSplit is returned by Write when the output has reached the split point
+// RequestSplit asked for. The current output is complete and valid; the media
+// from that point on needs a new output (see RotateOutput).
+var ErrSplit = errors.New("flv output reached its split point")
 
 // UnsupportedVideoError is returned by Write when the stream's video is in a
 // codec the recorder cannot convert to MP4, such as AV1 under its unofficial
@@ -162,11 +170,17 @@ type Sanitizer struct {
 	scriptSeen   bool
 	mediaEmitted bool
 
-	// Rotation handshake: the tag that carries the new config stays in the
-	// buffer; RotateOutput clears the matching active config and reprocesses.
+	// splitWanted ends the output at the next split point (see RequestSplit).
+	splitWanted bool
+
+	// Rotation handshake: the tag that carries the new config, or the first one
+	// past a split, stays in the buffer; RotateOutput clears the matching active
+	// config and reprocesses.
 	pendingRotate  bool
+	pendingSplit   bool // the pending rotation is a split, not a config change
 	pendingIsVideo bool
 	pendingKey     string
+	splitLead      int64 // where the first tag past the pending split lands
 
 	// Per-config timeline snapshots let RotateOutput resume a previously seen
 	// config's output file: the offline repairer appends recurring configs to
@@ -259,14 +273,14 @@ func (s *Sanitizer) Written() int64 { return s.written }
 func (s *Sanitizer) Stats() Stats { return s.stats }
 
 // Write feeds raw stream bytes. It always consumes all of p (buffering any
-// incomplete trailing unit) and may return ErrConfigChange, an
+// incomplete trailing unit) and may return ErrConfigChange, ErrSplit, an
 // *UnsupportedVideoError, errSinkWrite, or a previously sticky error.
 func (s *Sanitizer) Write(p []byte) (int, error) {
 	if s.err != nil {
 		return 0, s.err
 	}
 	if s.pendingRotate {
-		return 0, ErrConfigChange
+		return 0, s.rotateErr()
 	}
 	s.stats.bytesIn += int64(len(p))
 	s.compact()
@@ -280,15 +294,15 @@ func (s *Sanitizer) Write(p []byte) (int, error) {
 // Finish signals end of input. Buffered data that only a future byte could
 // validate is resolved definitively: resync candidates needing more data are
 // rejected, and a trailing partial unit is dropped (nothing partial is ever
-// emitted). Returns ErrConfigChange if a config change is still pending; the
-// caller may RotateOutput and call Finish again.
+// emitted). Returns ErrConfigChange or ErrSplit if a rotation is still pending;
+// the caller may RotateOutput and call Finish again.
 func (s *Sanitizer) Finish() error {
 	if s.err != nil {
 		return s.err
 	}
 	s.eof = true
 	if s.pendingRotate {
-		return ErrConfigChange
+		return s.rotateErr()
 	}
 	err := s.process()
 	if n := len(s.buf) - s.start; n > 0 && err == nil && !s.pendingRotate {
@@ -321,20 +335,67 @@ func (s *Sanitizer) Reanchor() {
 	s.reanchor = true
 }
 
-// RotateOutput finishes the config-change handshake begun by an
-// ErrConfigChange result: subsequent output goes to next. Content is not
-// lost; processing resumes from the tag that carried the new config.
+// RequestSplit asks for the output to end where another can take over: before
+// the next video keyframe, or the next audio tag of a stream without video. The
+// Write that reaches it returns ErrSplit, and the tag it stopped at stays
+// buffered for RotateOutput. A stream that sends no more keyframes never
+// reaches one.
+func (s *Sanitizer) RequestSplit() { s.splitWanted = true }
+
+// rotateErr names the pending rotation.
+func (s *Sanitizer) rotateErr() error {
+	if s.pendingSplit {
+		return ErrSplit
+	}
+	return ErrConfigChange
+}
+
+// atSplitPoint reports whether the output can end before this media tag, and
+// the next begin with it. A tag that would be dropped as a replay is not such a
+// point: a new output restarts the timeline, and would record it again.
+func (s *Sanitizer) atSplitPoint(tag []byte, stream int, keyframe bool) bool {
+	if !s.splitWanted || !s.mediaEmitted || s.dedupActive || s.reanchor {
+		return false
+	}
+	if stream == streamVideo && !keyframe || stream == streamAudio && s.videoCfgID != nil {
+		return false
+	}
+	return tagTimestamp(tag)+s.offset > s.lastOut[stream]
+}
+
+// maxSplitLead is how far behind the video the audio of a live stream may be
+// interleaved. A split's new output starts its video that much later, so the
+// audio still to come has a place before it.
+const maxSplitLead = 500 // ms
+
+// splitAt leaves the output at tag, which RotateOutput takes up again.
+func (s *Sanitizer) splitAt(tag []byte) {
+	s.pendingRotate, s.pendingSplit = true, true
+	s.pendingKey = s.ConfigKey()
+	s.splitLead = 0
+	if last := s.lastOut[streamAudio]; last >= 0 && s.videoCfgID != nil {
+		if lead := tagTimestamp(tag) + s.offset - last - 1; lead > 0 && lead <= maxSplitLead {
+			s.splitLead = lead
+		}
+	}
+}
+
+// RotateOutput finishes the handshake begun by an ErrConfigChange or ErrSplit
+// result: subsequent output goes to next. Content is not lost; processing
+// resumes from the tag that carried the new config, or that the split stopped
+// at.
 //
 // When the new config was seen before (hasResumeState), next should be that
 // config's earlier output opened for append: the timeline continues where
 // that file left off. Otherwise next is treated as a fresh file and receives
 // an FLV header and the new configuration, with the timeline restarting at 0.
+// A split always takes a fresh file.
 func (s *Sanitizer) RotateOutput(next io.Writer) error {
 	if s.err != nil {
 		return s.err
 	}
 	if !s.pendingRotate {
-		return errors.New("flvfix: no pending config change to rotate")
+		return errors.New("flvfix: no pending rotation")
 	}
 	// Preserve the outgoing config's timeline so a later flip back can
 	// continue its file.
@@ -342,21 +403,27 @@ func (s *Sanitizer) RotateOutput(next io.Writer) error {
 		s.snapshots[key] = timelineSnapshot{lastOut: s.lastOut, frameGap: s.frameGap}
 	}
 	snap, resume := s.snapshots[s.pendingKey]
-	if s.opts.NoResume {
+	if s.opts.NoResume || s.pendingSplit {
 		resume = false
 	}
 
 	s.out = next
-	s.pendingRotate = false
-	s.stats.configChanges++
-
+	baseOut := int64(0)
+	switch {
+	case s.pendingSplit:
+		// Both configs carry over.
+		baseOut = s.splitLead
+		s.stats.splits++
 	// The config of the stream that did NOT change carries over; the changed
 	// stream's config is re-adopted from the pending tag still in the buffer.
-	if s.pendingIsVideo {
+	case s.pendingIsVideo:
 		s.videoCfgID, s.videoCfgTag = nil, nil
-	} else {
+		s.stats.configChanges++
+	default:
 		s.audioCfgID, s.audioCfgTag = nil, nil
+		s.stats.configChanges++
 	}
+	s.pendingRotate, s.pendingSplit, s.splitWanted = false, false, false
 	s.offsetSet = false
 	s.lastVidIn = -1
 	s.endDedup()
@@ -376,7 +443,7 @@ func (s *Sanitizer) RotateOutput(next io.Writer) error {
 	}
 
 	s.lastOut = [2]int64{-1, -1}
-	s.baseOut = 0
+	s.baseOut = baseOut
 	s.videoCfgEmitted, s.audioCfgEmitted = false, false
 	s.mediaEmitted = false
 	if err := s.emitFileHeader(); err != nil {
@@ -460,8 +527,8 @@ func (s *Sanitizer) process() error {
 		if err != nil {
 			return err
 		}
-		if !consumed { // config change: tag stays for RotateOutput
-			return ErrConfigChange
+		if !consumed { // tag stays for RotateOutput
+			return s.rotateErr()
 		}
 		s.consume(need)
 	}
@@ -603,8 +670,8 @@ func plausibleNext(nxt []byte, maxTagSize int) bool {
 }
 
 // handleTag routes one complete tag (header+payload+prevsize in full). Returns
-// consumed=false when the tag triggers a config-change rotation and must be
-// reprocessed after RotateOutput.
+// consumed=false when the tag triggers a rotation and must be reprocessed after
+// RotateOutput.
 func (s *Sanitizer) handleTag(full []byte) (consumed bool, err error) {
 	// A stream that opens mid-flow (no leading FLV header) must still produce
 	// a recognizable file.
@@ -633,6 +700,10 @@ func (s *Sanitizer) handleTag(full []byte) (consumed bool, err error) {
 			s.stats.preConfigTags++
 			return true, nil
 		}
+		if s.atSplitPoint(tag, streamAudio, false) {
+			s.splitAt(tag)
+			return false, nil
+		}
 		return true, s.onMedia(full, streamAudio, false)
 	case tagVideo:
 		if codec := unsupportedVideo(payload); codec != "" {
@@ -653,6 +724,10 @@ func (s *Sanitizer) handleTag(full []byte) (consumed bool, err error) {
 		if s.videoCfgID == nil {
 			s.stats.preConfigTags++
 			return true, nil
+		}
+		if s.atSplitPoint(tag, streamVideo, vi.keyframe) {
+			s.splitAt(tag)
+			return false, nil
 		}
 		return true, s.onMedia(full, streamVideo, vi.keyframe)
 	}

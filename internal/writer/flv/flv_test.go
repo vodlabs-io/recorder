@@ -320,3 +320,84 @@ func TestUnsupportedVideoEndsThePart(t *testing.T) {
 		t.Fatalf("made %d requests, want 1", got)
 	}
 }
+
+// TestSplitReadsOnFromTheSameStream checks that a split ends one file and
+// starts the next without reopening the stream: its URL is refused by then, as
+// one a platform signs for an hour is on a later connection.
+func TestSplitReadsOnFromTheSameStream(t *testing.T) {
+	split := make(chan struct{})
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) > 1 {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Write(fileHeader())
+		w.Write(vCfg(0, 0x41))
+		w.Write(aCfg(0))
+		w.Write(gop(0, 2000))
+		w.(http.Flusher).Flush()
+		<-split
+		// Enough reads for the part to see the request before the keyframe.
+		for ts := int64(2000); ts < 12000; ts += 2000 {
+			time.Sleep(20 * time.Millisecond)
+			w.Write(gop(ts, ts+2000))
+			w.(http.Flusher).Flush()
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	handoff := &Handoff{}
+	defer handoff.Close()
+	var keys []string
+	cfg := Config{
+		URL: srv.URL, OutDir: dir, Sanitize: true, Handoff: handoff, Split: split,
+		Retries: 0, ReconnectDelay: time.Millisecond,
+		OnConfigKey: func(k string) { keys = append(keys, k) },
+	}
+	time.AfterFunc(50*time.Millisecond, func() { close(split) })
+	if err := recordPart(t, t.Context(), cfg, "pt1.ts"); !errors.Is(err, flvfix.ErrSplit) {
+		t.Fatalf("part 1: want ErrSplit, got %v", err)
+	}
+	if !handoff.Parked() {
+		t.Fatal("part 1 did not hand the stream on")
+	}
+
+	cfg.Split = nil
+	if err := recordPart(t, t.Context(), cfg, "pt2.ts"); !errors.Is(err, vlerror.ErrConnectFailed) {
+		t.Fatalf("part 2: want the re-open after the end to be refused, got %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Errorf("made %d requests, want the stream and one after its end", got)
+	}
+	frames := mediaTags(t, filepath.Join(dir, "pt1.ts")) + mediaTags(t, filepath.Join(dir, "pt2.ts"))
+	if want := 6 * 150; frames != want {
+		t.Errorf("both parts hold %d media tags, want all %d", frames, want)
+	}
+	if len(keys) != 2 || keys[0] == "" || keys[0] != keys[1] {
+		t.Errorf("config keys = %q, want the same one twice", keys)
+	}
+	if got := videoConfigs(t, filepath.Join(dir, "pt2.ts")); len(got) != 1 || got[0] != 0x41 {
+		t.Errorf("part 2 video configs = %x, want one 0x41", got)
+	}
+}
+
+// mediaTags counts the audio and video tags of an output file, sequence headers
+// aside.
+func mediaTags(t *testing.T, path string) int {
+	t.Helper()
+	out, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for pos := 13; pos+15 <= len(out); {
+		size := int(out[pos+1])<<16 | int(out[pos+2])<<8 | int(out[pos+3])
+		if out[pos+12] != 0 {
+			n++
+		}
+		pos += 11 + size + 4
+	}
+	return n
+}

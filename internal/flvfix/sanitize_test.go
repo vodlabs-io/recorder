@@ -835,3 +835,143 @@ func TestOneUnsupportedVideoTagIsDropped(t *testing.T) {
 		}
 	}
 }
+
+// splitAfter feeds src to a sanitizer, asks for a split once the input has
+// passed cut bytes, and returns the outputs in order.
+func splitAfter(t *testing.T, src []byte, cut int) (outs []*bytes.Buffer, s *Sanitizer) {
+	t.Helper()
+	outs = []*bytes.Buffer{{}}
+	s = New(outs[0], nil, Options{NoResume: true})
+	s.rawTimestamps = true
+	for i := 0; i < len(src); i += 7 {
+		if i >= cut && i-7 < cut {
+			s.RequestSplit()
+		}
+		_, err := s.Write(src[i:min(i+7, len(src))])
+		for errors.Is(err, ErrSplit) {
+			outs = append(outs, &bytes.Buffer{})
+			err = s.RotateOutput(outs[len(outs)-1])
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	return outs, s
+}
+
+// TestSplitKeepsEveryFrame checks that a split ends one output right before a
+// keyframe and starts the next with it, configuration first, so that no frame
+// is lost or recorded twice.
+func TestSplitKeepsEveryFrame(t *testing.T) {
+	head := stream(fileHeader(), scriptTag(), vCfgTag(0, 0x41, 30), aCfgTag(0),
+		gopSegment(0, 2000), gopSegment(2000, 3000))
+	src := stream(head, gopSegment(3000, 4000), gopSegment(4000, 6000))
+
+	// The request comes in the middle of the GOP that starts at 3000.
+	outs, s := splitAfter(t, src, len(head)+200)
+	if len(outs) != 2 {
+		t.Fatalf("got %d outputs, want 2", len(outs))
+	}
+	first, second := parseOutput(t, outs[0].Bytes()), parseOutput(t, outs[1].Bytes())
+	checkInvariants(t, first)
+	checkInvariants(t, second)
+
+	whole, _, err := run(t, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := parseOutput(t, whole.Bytes())
+	for _, typ := range []byte{tagVideo, tagAudio} {
+		n1, n2 := len(mediaTimestamps(first, typ)), len(mediaTimestamps(second, typ))
+		if total := len(mediaTimestamps(want, typ)); n1+n2 != total {
+			t.Errorf("type %d: %d+%d media tags, want %d", typ, n1, n2, total)
+		}
+	}
+	if v := mediaTimestamps(first, tagVideo); v[len(v)-1] != 3960 {
+		t.Errorf("first output's video ends at %d, want 3960", v[len(v)-1])
+	}
+	var firstVideo []byte
+	for _, tag := range second {
+		if tag.typ == tagVideo && tag.payload[1] != 0 {
+			firstVideo = tag.payload
+			break
+		}
+	}
+	if firstVideo[0] != 0x17 {
+		t.Errorf("second output's video starts with %x, want a keyframe", firstVideo)
+	}
+	if st := s.Stats(); st.splits != 1 || st.configChanges != 0 {
+		t.Errorf("splits=%d configChanges=%d, want 1 and 0", st.splits, st.configChanges)
+	}
+}
+
+// TestSplitKeepsLateAudio checks that the audio a stream interleaves behind its
+// video has a place in the output a split opens.
+func TestSplitKeepsLateAudio(t *testing.T) {
+	src := stream(fileHeader(), vCfgTag(0, 0x41, 30), aCfgTag(0))
+	for ts := int64(0); ts < 4000; ts += 40 {
+		if ts%1000 == 0 {
+			src = append(src, vKey(ts)...)
+		} else {
+			src = append(src, vInter(ts)...)
+		}
+		if ts >= 200 {
+			src = append(src, aRaw(ts-200)...)
+		}
+	}
+	outs, s := splitAfter(t, src, len(src)/2)
+	if len(outs) != 2 {
+		t.Fatalf("got %d outputs, want 2", len(outs))
+	}
+	if n := s.Stats().negativeTsTags; n != 0 {
+		t.Errorf("%d audio tags had no place in the new output", n)
+	}
+	second := parseOutput(t, outs[1].Bytes())
+	checkInvariants(t, second)
+	video, audio := mediaTimestamps(second, tagVideo), mediaTimestamps(second, tagAudio)
+	if got := video[0] - audio[0]; got != 200 {
+		t.Errorf("video starts %d ms after the audio, want 200", got)
+	}
+}
+
+// TestSplitAudioOnly checks that a stream with no video splits at any tag.
+func TestSplitAudioOnly(t *testing.T) {
+	src := stream(fileHeader(), aCfgTag(0))
+	for ts := int64(0); ts < 2000; ts += 20 {
+		src = append(src, aRaw(ts)...)
+	}
+	outs, _ := splitAfter(t, src, len(src)/2)
+	if len(outs) != 2 {
+		t.Fatalf("got %d outputs, want 2", len(outs))
+	}
+	n := 0
+	for _, out := range outs {
+		tags := parseOutput(t, out.Bytes())
+		checkInvariants(t, tags)
+		n += len(mediaTimestamps(tags, tagAudio))
+	}
+	if n != 100 {
+		t.Errorf("%d audio tags in both outputs, want 100", n)
+	}
+}
+
+// TestSplitWaitsOutAReplay checks that a keyframe the Origin repeats after a
+// reconnect is not taken for a split point: the new output would record what
+// the first already holds.
+func TestSplitWaitsOutAReplay(t *testing.T) {
+	head := stream(fileHeader(), vCfgTag(0, 0x41, 30), aCfgTag(0), gopSegment(0, 3000))
+	src := stream(head, fileHeader(), vCfgTag(1000, 0x41, 30), aCfgTag(1000),
+		gopSegment(1000, 2000), gopSegment(2000, 3000), gopSegment(3000, 4000), gopSegment(4000, 5000))
+	outs, _ := splitAfter(t, src, len(head))
+	if len(outs) != 2 {
+		t.Fatalf("got %d outputs, want 2", len(outs))
+	}
+	first := mediaTimestamps(parseOutput(t, outs[0].Bytes()), tagVideo)
+	second := mediaTimestamps(parseOutput(t, outs[1].Bytes()), tagVideo)
+	if got := first[len(first)-1] + second[len(second)-1] - second[0]; got > 4960 {
+		t.Errorf("the two outputs hold %d ms of video, more than the 4960 ms sent", got)
+	}
+}

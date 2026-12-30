@@ -31,13 +31,14 @@ func flvVideoTag(ts uint32, data []byte) []byte {
 }
 
 // TestLagWaitOutlastsUpdates pins that status updates arriving faster than the
-// lag delay do not put off the next attempt. A split closes a connection whose
-// URL has expired since, so the next part is refused and the session has to
-// come round to asking for a fresh URL.
+// lag delay do not put off the next attempt. The stream sends no keyframe to
+// split at, so the split closes a connection whose URL has expired since: the
+// next part is refused and the session has to come round to asking for a fresh
+// URL.
 func TestLagWaitOutlastsUpdates(t *testing.T) {
-	delay, jitter := shortLagDelay, lagDelayJitter
-	shortLagDelay, lagDelayJitter = 500*time.Millisecond, time.Millisecond
-	t.Cleanup(func() { shortLagDelay, lagDelayJitter = delay, jitter })
+	delay, jitter, grace := shortLagDelay, lagDelayJitter, splitGrace
+	shortLagDelay, lagDelayJitter, splitGrace = 500*time.Millisecond, time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() { shortLagDelay, lagDelayJitter, splitGrace = delay, jitter, grace })
 
 	var mu sync.Mutex
 	opened := map[string]int{}
@@ -57,10 +58,12 @@ func TestLagWaitOutlastsUpdates(t *testing.T) {
 		_, _ = rw.Write([]byte("FLV\x01\x01\x00\x00\x00\x09\x00\x00\x00\x00"))
 		_, _ = rw.Write(flvVideoTag(0, append([]byte{0x17, 0, 0, 0, 0}, avcConfig...)))
 		frame := append([]byte{0x17, 1, 0, 0, 0}, make([]byte, 32<<10)...)
+		inter := append([]byte{0x27}, frame[1:]...)
 		for ts := uint32(0); req.Context().Err() == nil; ts += 50 {
 			if _, err := rw.Write(flvVideoTag(ts, frame)); err != nil {
 				return
 			}
+			frame = inter
 			rw.(http.Flusher).Flush()
 			time.Sleep(50 * time.Millisecond)
 		}
