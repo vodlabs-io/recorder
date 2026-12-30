@@ -317,4 +317,14 @@ describe("fetchWindowOptions", () => {
     expect(opts.url).toBe("about:blank");
     expect(opts.sandbox).toBe(true);
   });
+
+  test("builds it without a title bar, by the option each platform reads", () => {
+    const frame = { x: 0, y: 0, width: 2, height: 2 };
+    for (const platform of ["win32", "linux"] as const) {
+      expect(fetchWindowOptions(frame, platform).titleBarStyle).toBe("hidden");
+    }
+    const mac = fetchWindowOptions(frame, "darwin");
+    expect(mac.styleMask).toMatchObject({ Borderless: true, Titled: false });
+    expect(mac.titleBarStyle).toBe("default");
+  });
 });

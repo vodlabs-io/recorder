@@ -457,7 +457,7 @@ type Frame = { x: number; y: number; width: number; height: number };
 // otherwise shows and activates a new window, and on Windows a shown window
 // takes the foreground (out of a fullscreen game, too). The window is rebuilt
 // after every idle close, so it must never appear.
-export function fetchWindowOptions(frame: Frame) {
+export function fetchWindowOptions(frame: Frame, platform: NodeJS.Platform = process.platform) {
   return {
     title: "…",
     frame,
@@ -469,6 +469,10 @@ export function fetchWindowOptions(frame: Frame) {
     // Borderless: AppKit moves a titled window when it is shown, and only a
     // titled one can join a tab group.
     styleMask: { Borderless: true, Titled: false, Closable: false, Miniaturizable: false, Resizable: false },
+    // Windows and Linux read this instead of styleMask. On Windows a title bar
+    // leaves a window of renderFrame()'s size no room for a page, and one with
+    // none gets no webview.
+    titleBarStyle: platform === "darwin" ? ("default" as const) : ("hidden" as const),
   };
 }
 
