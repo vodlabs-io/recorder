@@ -88,6 +88,7 @@ type Client struct {
 	authStatusReqCh chan streamer.StreamerRef   // Queue for authenticated re-checks of restricted streamers we hold a login for
 	restricted      restrictedRechecks          // Rooms waiting on a further plain re-check
 	awaitingSpace   restrictedRechecks          // Live rooms waiting for space to record them
+	resigning       resignsUnderWay             // Live recordings with a re-sign asked for and not yet settled
 	resigns         resignBackoff               // Live recordings whose re-signs keep failing, and when each may ask again
 	unanswered      unansweredChecks            // Streamers whose status check was given up on, and is asked for again later
 	signIns         *signInLedger               // Signed-in lookups of the platforms in signInScarce

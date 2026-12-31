@@ -233,6 +233,10 @@ func (c *Client) rateLimitStatusRequests(ctx context.Context) {
 		case kind == kindAuthed:
 			lane = l.authPri
 		case kind == kindStream:
+			if !c.resigning.begin(id) {
+				log.Debug("Re-sign already under way; this request is answered with it", "id", id)
+				continue
+			}
 			lane = l.stream
 		case backlog:
 			// Keep the daemon-wide split intact per platform: a batch that
@@ -249,6 +253,7 @@ func (c *Client) rateLimitStatusRequests(ctx context.Context) {
 			// would hold up every other platform behind this one.
 			log.Warn("Platform request lane is full, dropping request",
 				"platform", id.Platform, "id", id, "kind", kind)
+			c.resigning.settler(id, kind)()
 		}
 	}
 }
@@ -377,6 +382,15 @@ func (c *Client) serve(
 	// fetch carries on writing view docs and dispatching after it returns, and
 	// nothing could otherwise tell whether any were still doing so.
 	c.fetchWg.Go(func() {
+		// Settled however this ends, except by going back in the lane, and
+		// before a result is dispatched: a session may ask again at once.
+		settle := c.resigning.settler(id, kind)
+		requeued := false
+		defer func() {
+			if !requeued {
+				settle()
+			}
+		}()
 		var str streamer.StreamerState
 		var err error
 		if l.local {
@@ -405,7 +419,7 @@ func (c *Client) serve(
 				return
 			}
 			if holding && !errors.Is(err, ErrCheckNotRunnable) {
-				requeueHeld(log, l, id, kind)
+				requeued = requeueHeld(log, l, id, kind)
 				return
 			}
 			if errors.Is(err, ErrCheckNotRunnable) {
@@ -433,7 +447,7 @@ func (c *Client) serve(
 				return
 			}
 			log.Warn("Failed to fetch status", "id", id, "kind", kind, "error", err)
-			c.retryStatusFetch(ctx, log, l, id, kind)
+			requeued = c.retryStatusFetch(ctx, log, l, id, kind, settle)
 			return
 		}
 		if l.noteSuccess() {
@@ -443,6 +457,7 @@ func (c *Client) serve(
 			c.resigns.succeeded(id)
 		}
 		c.unanswered.forget(id)
+		settle()
 		c.logStreamers(streamer.List{str})
 		c.handleFetchResult(ctx, str, kind)
 	})
@@ -483,8 +498,9 @@ func logHold(log *slog.Logger, id streamer.StreamerRef, kind requestKind, starte
 // back in its lane, where the lane waits out the hold before running it again.
 // Dropping it instead would strand an already-live streamer: the cloud pushes an
 // update only when a status changes. Each failure re-queues only itself, so a
-// hold still admits one round of probes per expiry rather than a retry storm.
-func requeueHeld(log *slog.Logger, l *platformLimiter, id streamer.StreamerRef, kind requestKind) {
+// hold still admits one round of probes per expiry rather than a retry storm. It
+// reports whether the request is back in its lane.
+func requeueHeld(log *slog.Logger, l *platformLimiter, id streamer.StreamerRef, kind requestKind) bool {
 	lane := l.highPri
 	switch kind {
 	case kindAuthed:
@@ -494,9 +510,11 @@ func requeueHeld(log *slog.Logger, l *platformLimiter, id streamer.StreamerRef, 
 	}
 	select {
 	case lane <- id:
+		return true
 	default:
 		log.Warn("Platform request lane is full, dropping held request",
 			"platform", l.platform, "id", id, "kind", kind)
+		return false
 	}
 }
 
@@ -552,40 +570,41 @@ var (
 // pushes an update only when a status changes, so a dropped fetch would strand
 // an already-live streamer without a recording. Retries spend tokens like first
 // attempts; once the platform starts holding off, the request is re-queued to
-// run after the hold. One given up on is asked for again later (see
-// unansweredChecks).
+// run after the hold, which it reports. One given up on is asked for again later
+// (see unansweredChecks). settle is called before a result is dispatched (see
+// resignsUnderWay).
 func (c *Client) retryStatusFetch(
 	ctx context.Context,
 	log *slog.Logger,
 	l *platformLimiter,
 	id streamer.StreamerRef,
 	kind requestKind,
-) {
+	settle func(),
+) (requeued bool) {
 	var lastErr error
 	for attempt := 1; attempt <= statusFetchRetries; attempt++ {
 		select {
 		case <-time.After(time.Duration(attempt) * statusFetchRetryBackoff):
 		case <-ctx.Done():
-			return
+			return false
 		}
 		if !c.takeTokens(ctx, l, kind) {
-			return
+			return false
 		}
 
 		str, err := c.fetchSingleStatus(ctx, id, c.signsIn(id.Platform, kind), kind == kindStream)
 		if errors.Is(err, errBlocked) {
-			return
+			return false
 		}
 		if errors.Is(err, errNotSubscribed) {
 			c.unanswered.forget(id)
 			log.Info("Status check refused: not in this client's subscription", "id", id, "kind", kind)
-			return
+			return false
 		}
 		if err != nil {
 			if started, holding := l.noteFailure(time.Now(), id.StreamerKey); holding {
 				logHold(log, id, kind, started, err)
-				requeueHeld(log, l, id, kind)
-				return
+				return requeueHeld(log, l, id, kind)
 			}
 			log.Debug("Status fetch retry failed",
 				"id", id, "kind", kind, "attempt", attempt, "error", err)
@@ -598,9 +617,10 @@ func (c *Client) retryStatusFetch(
 		}
 		c.unanswered.forget(id)
 		log.Info("Status fetch recovered", "id", id, "kind", kind, "attempt", attempt)
+		settle()
 		c.logStreamers(streamer.List{str})
 		c.handleFetchResult(ctx, str, kind)
-		return
+		return false
 	}
 	// The error is what Sentry titles the event by; without it every give-up
 	// reads "None", whatever went wrong. A failure of this machine's own
@@ -622,6 +642,7 @@ func (c *Client) retryStatusFetch(
 		args = append(args, "next_check_after", c.askAgainLater(ctx, id, kind))
 	}
 	log.Log(ctx, level, "Giving up on status fetch", args...)
+	return false
 }
 
 // handleFetchResult routes a completed on-demand status fetch. A plain fetch or
