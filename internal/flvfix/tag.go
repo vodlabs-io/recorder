@@ -1,5 +1,7 @@
 package flvfix
 
+import "fmt"
+
 // Low-level FLV tag constants and payload inspection helpers. Only the minimum
 // needed to sanitize a stream is parsed: tag framing, timestamps, keyframe and
 // sequence-header (codec config) detection for AVC-style video and AAC audio.
@@ -77,6 +79,25 @@ func parseVideoInfo(p []byte) videoInfo {
 		vi.endOfSeq = p[1] == 2
 	}
 	return vi
+}
+
+// unsupportedVideo names the codec of a classic-layout video tag payload that
+// neither this package nor ffmpeg can read, or returns "" for H.264 (codec id
+// 7) and HEVC (the unofficial id 12). Enhanced FLV names its codec by fourCC,
+// which ffmpeg reads, so it is not judged here.
+func unsupportedVideo(p []byte) string {
+	if len(p) == 0 || p[0]&0x80 != 0 {
+		return ""
+	}
+	switch codec := p[0] & 0x0f; codec {
+	case 7, 12:
+		return ""
+	case 13:
+		// The unofficial AV1 id, beside HEVC's 12.
+		return "av1"
+	default:
+		return fmt.Sprintf("codec id %d", codec)
+	}
 }
 
 // compositionTimeOffset returns where a video tag payload keeps its composition

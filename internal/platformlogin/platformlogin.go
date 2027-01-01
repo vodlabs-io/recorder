@@ -64,9 +64,14 @@ func Delete(ctx context.Context, kv jetstream.KeyValue, platform string) error {
 
 // PublishAll writes a status doc for every stored login. The local KV is
 // recreated on each daemon start, so this is called at startup to repopulate the
-// Accounts table from the persistent cookie store.
+// Accounts table from the persistent cookie store. It fails with
+// platformauth.ErrLocked while the store can't be opened.
 func PublishAll(ctx context.Context, kv jetstream.KeyValue, store *platformauth.Store) error {
-	for _, st := range store.List() {
+	list, err := store.TryList()
+	if err != nil {
+		return err
+	}
+	for _, st := range list {
 		if err := Put(ctx, kv, st); err != nil {
 			return err
 		}

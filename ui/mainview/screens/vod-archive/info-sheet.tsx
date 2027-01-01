@@ -11,6 +11,10 @@ import {
 } from "@/components/ui/sheet"
 import { getDaemonClient, type RetentionForecast, type VOD } from "@/lib/daemon"
 import { FavoriteButton, ProtectionSection } from "./cleanup"
+import { TagChip } from "@/components/tags/tag-chip"
+import { TagMenu } from "@/components/tags/tag-picker"
+import { sameTagName, tagsOf } from "@/lib/tags"
+import { useTagIndex, useTags } from "@/state/use-tags"
 import {
   platformDisplayName,
   streamerChannelURL,
@@ -25,6 +29,7 @@ import {
   Film,
   FolderOpen,
   Loader2,
+  Tag as TagIcon,
   TriangleAlert,
 } from "lucide-react"
 import {
@@ -58,6 +63,8 @@ type Props = {
   onOpenChange: (open: boolean) => void
   // When cleanup is expected to delete it, if within a week.
   due?: RetentionForecast
+  // Filters the archive to one Tag.
+  onTagClick: (name: string) => void
 }
 
 // Row is one label/value line. Values are right-aligned and tabular so the
@@ -106,6 +113,67 @@ function Section({
       </h3>
       <div className="flex flex-col gap-1.5 text-sm">{children}</div>
     </section>
+  )
+}
+
+// TagsSection shows the Streamer's Tags; a click on one filters the archive to
+// it. Tags belong to the Streamer, so an edit here reaches every VOD of theirs,
+// and it is saved at once.
+function TagsSection({ s, onTagClick }: { s: VOD; onTagClick: (name: string) => void }) {
+  const { supported } = useTags()
+  const index = useTagIndex()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!supported || !s.platform || !s.username) return null
+  const tags = tagsOf(index, s.platform, s.username)
+  const names = tags.map((t) => t.name)
+
+  async function toggle(name: string) {
+    const has = names.some((n) => sameTagName(n, name))
+    setBusy(true)
+    setError(null)
+    try {
+      await getDaemonClient().assignTags(
+        [{ platform: s.platform, username: s.username }],
+        has ? [] : [name],
+        has ? [name] : [],
+      )
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Section title="Tags">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {tags.map((t) => (
+          <TagChip
+            key={t.name}
+            name={t.name}
+            color={t.color}
+            title={`Show VODs tagged ${t.name}`}
+            onClick={() => onTagClick(t.name)}
+          />
+        ))}
+        <TagMenu
+          selected={names}
+          onToggle={(name) => void toggle(name)}
+          trigger={
+            <Button variant="outline" size="sm" className="h-6 px-2 text-xs" disabled={busy}>
+              <TagIcon className="size-3.5" />
+              {tags.length > 0 ? "Edit" : "Add tag"}
+            </Button>
+          }
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Tags belong to the streamer, so a change here applies to all of{" "}
+        <bdi>{s.display_name || s.username}</bdi>'s VODs.
+      </p>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+    </Section>
   )
 }
 
@@ -170,6 +238,7 @@ export function RecordingInfoSheet({
   readOnly,
   onOpenChange,
   due,
+  onTagClick,
 }: Props) {
   return (
     <Sheet open={s !== null} onOpenChange={onOpenChange}>
@@ -181,7 +250,9 @@ export function RecordingInfoSheet({
         className="data-[side=right]:sm:max-w-md"
         aria-describedby={undefined}
       >
-        {s && <InfoBody s={s} canOpen={canOpen} readOnly={readOnly} due={due} />}
+        {s && (
+          <InfoBody s={s} canOpen={canOpen} readOnly={readOnly} due={due} onTagClick={onTagClick} />
+        )}
       </SheetContent>
     </Sheet>
   )
@@ -192,11 +263,13 @@ function InfoBody({
   canOpen,
   readOnly,
   due,
+  onTagClick,
 }: {
   s: VOD
   canOpen: boolean
   readOnly: boolean
   due?: RetentionForecast
+  onTagClick: (name: string) => void
 }) {
   const files = s.files ?? []
   const busy = s.state !== "ready"
@@ -279,6 +352,8 @@ function InfoBody({
             </Button>
           )}
         </div>
+
+        <TagsSection s={s} onTagClick={onTagClick} />
 
         {titles.length > 0 && (
           // The one part of the panel written by a person rather than measured,

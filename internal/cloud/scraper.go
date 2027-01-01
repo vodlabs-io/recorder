@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -534,10 +535,21 @@ func (h *scrapeHandler) respond(msg *nats.Msg, host string, resp scrapeResponse)
 	}
 
 	if err := msg.Respond(respData); err != nil {
-		log.Error("Failed to send scrape response", "error", err)
+		respondFailed(log, "Failed to send scrape response", err)
 		return false
 	}
 	return true
+}
+
+// respondFailed logs a reply that could not be sent. One lost to a closed
+// connection is a warning: the daemon is disconnecting, and the requester
+// gives up on it by its own timeout.
+func respondFailed(log *slog.Logger, msg string, err error) {
+	if errors.Is(err, nats.ErrConnectionClosed) || errors.Is(err, nats.ErrConnectionDraining) {
+		log.Warn(msg, "error", err)
+		return
+	}
+	log.Error(msg, "error", err)
 }
 
 // maxPayload returns the payload ceiling the cloud NATS server negotiated, or 0
@@ -729,7 +741,7 @@ func (h *scrapeHandler) respondWithError(msg *nats.Msg, errMsg string) {
 	resp := scrapeResponse{Error: errMsg}
 	respData, _ := json.Marshal(resp)
 	if err := msg.Respond(respData); err != nil {
-		log.Error("Failed to send error response", "error", err)
+		respondFailed(log, "Failed to send error response", err)
 	}
 }
 

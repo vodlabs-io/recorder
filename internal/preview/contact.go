@@ -148,27 +148,21 @@ func ellipsize(f font.Face, s string, max int) string {
 	return string(r) + "…"
 }
 
-var (
-	faceOnce           sync.Once
-	headerFace, stampF font.Face
-	faceErr            error
-)
+// boldFont is Go Bold, which ships inside golang.org/x/image.
+var boldFont = sync.OnceValues(func() (*opentype.Font, error) { return opentype.Parse(gobold.TTF) })
 
-// faces are Go Bold, which ships inside golang.org/x/image, at the header
-// and timestamp sizes.
-func faces() (font.Face, font.Face, error) {
-	faceOnce.Do(func() {
-		ft, err := opentype.Parse(gobold.TTF)
-		if err != nil {
-			faceErr = err
-			return
-		}
-		if headerFace, faceErr = opentype.NewFace(ft, &opentype.FaceOptions{Size: headerFontSize, DPI: 72, Hinting: font.HintingFull}); faceErr != nil {
-			return
-		}
-		stampF, faceErr = opentype.NewFace(ft, &opentype.FaceOptions{Size: stampFontSize, DPI: 72, Hinting: font.HintingFull})
-	})
-	return headerFace, stampF, faceErr
+// faces are boldFont at the header and timestamp sizes. Each sheet needs its
+// own: a face draws into buffers it keeps, so two sheets can't share one.
+func faces() (header, stamp font.Face, err error) {
+	ft, err := boldFont()
+	if err != nil {
+		return nil, nil, err
+	}
+	if header, err = opentype.NewFace(ft, &opentype.FaceOptions{Size: headerFontSize, DPI: 72, Hinting: font.HintingFull}); err != nil {
+		return nil, nil, err
+	}
+	stamp, err = opentype.NewFace(ft, &opentype.FaceOptions{Size: stampFontSize, DPI: 72, Hinting: font.HintingFull})
+	return header, stamp, err
 }
 
 // drawFit scales src to fit r, centred, keeping its aspect ratio.

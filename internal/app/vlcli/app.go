@@ -29,6 +29,8 @@ func (a *App) Commands() []*cli.Command {
 	return []*cli.Command{
 		a.statusCommand(),
 		a.streamerCommand(),
+		a.importCommand(),
+		a.tagsCommand(),
 		a.vodsCommand(),
 		a.cleanupCommand(),
 		a.platformsCommand(),
@@ -36,6 +38,7 @@ func (a *App) Commands() []*cli.Command {
 		a.mergeCommand(),
 		a.queueCommand(),
 		a.configCommand(),
+		a.proxyCommand(),
 		a.reportCommand(),
 		a.cloudCommand(),
 		a.shareCommand(),

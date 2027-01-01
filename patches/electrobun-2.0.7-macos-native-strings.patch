@@ -1,0 +1,475 @@
+diff --git a/package/src/native/macos/nativeWrapper.mm b/package/src/native/macos/nativeWrapper.mm
+index b722374..346335b 100644
+--- a/package/src/native/macos/nativeWrapper.mm
++++ b/package/src/native/macos/nativeWrapper.mm
+@@ -416,6 +416,31 @@ typedef void (*callAsyncJavascriptCompletionHandler)(const char *messageId,
+ //
+ // DEADLOCK PREVENTION: If called recursively (e.g., during URL scheme
+ // handling), queues the callback for later execution to prevent deadlocks.
++// Optional webview event handler that takes ownership of the event strings.
++static std::atomic<WebviewEventHandler> g_ownedWebviewEventHandler{nullptr};
++
++extern "C" void setOwnedWebviewEventHandler(WebviewEventHandler handler) {
++  g_ownedWebviewEventHandler.store(handler);
++}
++
++// Frees a string this library allocated and handed over: an owned webview
++// event's name and detail, or a string an export returned.
++extern "C" void freeNativeString(char *str) { free(str); }
++
++// Sends a webview event as heap copies of name and detail. A registered owned
++// handler receives them and must release both with freeNativeString; without
++// one they go to the view's handler and are never freed.
++static void sendWebviewEvent(WebviewEventHandler viewHandler,
++                             uint32_t webviewId, const char *name,
++                             const char *detail) {
++  if (!viewHandler) {
++    return;
++  }
++  WebviewEventHandler owned = g_ownedWebviewEventHandler.load();
++  (owned ? owned : viewHandler)(webviewId, strdup(name),
++                                strdup(detail ? detail : ""));
++}
++
+ static const char *callJsCallbackFromMainSync(const char * (^callback)(void)) {
+   NSLog(@"callJSCallbackFromMainSync 1");
+   if (!jsWorkerQueue) {
+@@ -2473,8 +2498,8 @@ - (void)webView:(WKWebView *)webView
+             @"{\"url\":\"%@\",\"isCmdClick\":true,\"modifierFlags\":%lu}",
+             newURL.absoluteString,
+             (unsigned long)navigationAction.modifierFlags];
+-    self.zigEventHandler(self.webviewId, strdup("new-window-open"),
+-                         strdup([eventData UTF8String]));
++    sendWebviewEvent(self.zigEventHandler, self.webviewId, "new-window-open",
++                     [eventData UTF8String]);
+     decisionHandler(WKNavigationActionPolicyCancel);
+     return;
+   }
+@@ -2499,8 +2524,8 @@ - (void)webView:(WKWebView *)webView
+   NSString *eventData = [NSString
+       stringWithFormat:@"{\"url\":\"%@\",\"allowed\":%@}",
+                        newURL.absoluteString, shouldAllow ? @"true" : @"false"];
+-  self.zigEventHandler(self.webviewId, strdup("will-navigate"),
+-                       strdup([eventData UTF8String]));
++  sendWebviewEvent(self.zigEventHandler, self.webviewId, "will-navigate",
++                   [eventData UTF8String]);
+ 
+   // Check if this navigation action should trigger a download
+   if (navigationAction.shouldPerformDownload) {
+@@ -2536,16 +2561,16 @@ - (void)webView:(WKWebView *)webView
+ 
+   NSString *urlString = webView.URL.absoluteString ?: @"";
+   if (urlString.length > 0) {
+-    self.zigEventHandler(self.webviewId, strdup("did-navigate"),
+-                         strdup(urlString.UTF8String));
++    sendWebviewEvent(self.zigEventHandler, self.webviewId, "did-navigate",
++                     urlString.UTF8String);
+   }
+ }
+ - (void)webView:(WKWebView *)webView
+     didCommitNavigation:(WKNavigation *)navigation {
+   NSString *urlString = webView.URL.absoluteString ?: @"";
+   if (urlString.length > 0) {
+-    self.zigEventHandler(self.webviewId, strdup("did-commit-navigation"),
+-                         strdup(urlString.UTF8String));
++    sendWebviewEvent(self.zigEventHandler, self.webviewId,
++                     "did-commit-navigation", urlString.UTF8String);
+   }
+ }
+ 
+@@ -2634,8 +2659,8 @@ - (void)download:(WKDownload *)download
+       NSString *eventData =
+           [[NSString alloc] initWithData:jsonData
+                                 encoding:NSUTF8StringEncoding];
+-      self.zigEventHandler(self.webviewId, strdup("download-started"),
+-                           strdup([eventData UTF8String]));
++      sendWebviewEvent(self.zigEventHandler, self.webviewId, "download-started",
++                       [eventData UTF8String]);
+     }
+ 
+     completionHandler(destinationURL);
+@@ -2666,8 +2691,8 @@ - (void)downloadDidFinish:(WKDownload *)download API_AVAILABLE(macos(11.3)) {
+                                                          error:nil];
+     NSString *eventData = [[NSString alloc] initWithData:jsonData
+                                                 encoding:NSUTF8StringEncoding];
+-    self.zigEventHandler(self.webviewId, strdup("download-completed"),
+-                         strdup([eventData UTF8String]));
++    sendWebviewEvent(self.zigEventHandler, self.webviewId, "download-completed",
++                     [eventData UTF8String]);
+ 
+     // Clean up
+     [self.downloadPaths
+@@ -2703,8 +2728,8 @@ - (void)download:(WKDownload *)download
+                                                          error:nil];
+     NSString *eventData = [[NSString alloc] initWithData:jsonData
+                                                 encoding:NSUTF8StringEncoding];
+-    self.zigEventHandler(self.webviewId, strdup("download-failed"),
+-                         strdup([eventData UTF8String]));
++    sendWebviewEvent(self.zigEventHandler, self.webviewId, "download-failed",
++                     [eventData UTF8String]);
+ 
+     // Clean up
+     [self.downloadPaths
+@@ -2725,8 +2750,8 @@ - (void)observeValueForKeyPath:(NSString *)keyPath
+     if (self.zigEventHandler) {
+       NSString *eventData =
+           [NSString stringWithFormat:@"{\"progress\":%d}", percent];
+-      self.zigEventHandler(self.webviewId, strdup("download-progress"),
+-                           strdup([eventData UTF8String]));
++      sendWebviewEvent(self.zigEventHandler, self.webviewId, "download-progress",
++                       [eventData UTF8String]);
+     }
+   }
+ }
+@@ -2752,11 +2777,8 @@ - (WKWebView *)webView:(WKWebView *)webView
+             (unsigned long)navigationAction.modifierFlags];
+ 
+     if (self.zigEventHandler) {
+-      // Use strdup to create a persistent copy of the string for the FFI
+-      // callback
+-      char *eventDataCopy = strdup([eventData UTF8String]);
+-      self.zigEventHandler(self.webviewId, strdup("new-window-open"),
+-                           eventDataCopy);
++      sendWebviewEvent(self.zigEventHandler, self.webviewId,
++                       "new-window-open", [eventData UTF8String]);
+     } else {
+       NSLog(@"[NEW_WINDOW] ERROR: zigEventHandler is NULL!");
+     }
+@@ -3036,6 +3058,15 @@ - (instancetype)initWithWebviewId:(uint32_t)webviewId
+   if (self) {
+     self.webviewId = webviewId;
+     self.isSandboxed = sandbox;
++    // The view is created after this returns, from copies of the caller's
++    // strings.
++    const std::string urlCopy(url ? url : "");
++    const std::string partitionCopy(partitionIdentifier ? partitionIdentifier
++                                                        : "");
++    const std::string electrobunPreloadCopy(
++        electrobunPreloadScript ? electrobunPreloadScript : "");
++    const std::string customPreloadCopy(customPreloadScript ? customPreloadScript
++                                                            : "");
+     NSString *viewsRootString = (viewsRoot && strlen(viewsRoot) > 0)
+                                     ? [NSString stringWithUTF8String:viewsRoot]
+                                     : nil;
+@@ -3049,7 +3080,7 @@ - (instancetype)initWithWebviewId:(uint32_t)webviewId
+           [[WKWebViewConfiguration alloc] init];
+ 
+       configuration.websiteDataStore =
+-          createDataStoreForPartition(partitionIdentifier);
++          createDataStoreForPartition(partitionCopy.c_str());
+ 
+       [configuration.preferences setValue:@YES
+                                    forKey:@"developerExtrasEnabled"];
+@@ -3238,13 +3269,13 @@ - (instancetype)initWithWebviewId:(uint32_t)webviewId
+         [self setPassthrough:YES];
+       }
+ 
+-      [self addPreloadScriptToWebView:electrobunPreloadScript];
++      [self addPreloadScriptToWebView:electrobunPreloadCopy.c_str()];
+ 
+       // Note: For custom preload scripts we support either inline js or a
+       // views:// style url to a js file in the bundled views folder.
+-      if (strncmp(customPreloadScript, "views://", 8) == 0) {
+-        NSData *scriptData =
+-            readViewsFileWithRoot(customPreloadScript, viewsRootString);
++      if (strncmp(customPreloadCopy.c_str(), "views://", 8) == 0) {
++        NSData *scriptData = readViewsFileWithRoot(customPreloadCopy.c_str(),
++                                                   viewsRootString);
+         if (scriptData) {
+           NSString *scriptString =
+               [[NSString alloc] initWithData:scriptData
+@@ -3253,14 +3284,15 @@ - (instancetype)initWithWebviewId:(uint32_t)webviewId
+           [self updateCustomPreloadScript:scriptCString];
+         }
+       } else {
+-        [self updateCustomPreloadScript:customPreloadScript];
++        [self updateCustomPreloadScript:customPreloadCopy.c_str()];
+       }
+ 
+       // Only load URL if it's provided and no HTML content exists
+-      if (url && strlen(url) > 0) {
++      if (!urlCopy.empty()) {
+         // Initialization already owns the main queue. Start this navigation
+         // before any loadURL/loadHTML calls queued immediately after creation.
+-        [self loadURLOnMainThread:[NSString stringWithUTF8String:url]];
++        [self loadURLOnMainThread:[NSString
++                                      stringWithUTF8String:urlCopy.c_str()]];
+       }
+ 
+       // associate
+@@ -6488,9 +6520,8 @@ virtual void OnPaint(CefRefPtr<CefBrowser> browser, PaintElementType type,
+             EscapeJavaScriptString(std::string([destinationPath UTF8String]));
+         std::string eventData = "{\"filename\":\"" + escapedFilename +
+                                 "\",\"path\":\"" + escapedPath + "\"}";
+-        // Use strdup to create persistent copies for the FFI callback
+-        webview_event_handler_(webview_id_, strdup("download-started"),
+-                               strdup(eventData.c_str()));
++        sendWebviewEvent(webview_event_handler_, webview_id_,
++                         "download-started", eventData.c_str());
+       }
+ 
+       // Continue the download to the specified path without showing a dialog
+@@ -6527,9 +6558,8 @@ void OnDownloadUpdated(CefRefPtr<CefBrowser> browser,
+                                 "\",\"path\":\"" + escapedPath + "\"}";
+         NSLog(@"DEBUG CEF Download: Sending event data - %s",
+               eventData.c_str());
+-        // Use strdup to create persistent copies for the FFI callback
+-        webview_event_handler_(webview_id_, strdup("download-completed"),
+-                               strdup(eventData.c_str()));
++        sendWebviewEvent(webview_event_handler_, webview_id_,
++                         "download-completed", eventData.c_str());
+       }
+ 
+       // Clean up
+@@ -6547,9 +6577,8 @@ void OnDownloadUpdated(CefRefPtr<CefBrowser> browser,
+         std::string escapedPath = EscapeJavaScriptString(path);
+         std::string eventData = "{\"filename\":\"\",\"path\":\"" + escapedPath +
+                                 "\",\"error\":\"Download canceled\"}";
+-        // Use strdup to create persistent copies for the FFI callback
+-        webview_event_handler_(webview_id_, strdup("download-failed"),
+-                               strdup(eventData.c_str()));
++        sendWebviewEvent(webview_event_handler_, webview_id_,
++                         "download-failed", eventData.c_str());
+       }
+ 
+       // Clean up
+@@ -6561,8 +6590,8 @@ void OnDownloadUpdated(CefRefPtr<CefBrowser> browser,
+         if (webview_event_handler_) {
+           std::string eventData =
+               "{\"progress\":" + std::to_string(percent) + "}";
+-          webview_event_handler_(webview_id_, strdup("download-progress"),
+-                                 strdup(eventData.c_str()));
++          sendWebviewEvent(webview_event_handler_, webview_id_,
++                           "download-progress", eventData.c_str());
+         }
+       }
+     }
+@@ -6630,9 +6659,8 @@ bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                                 std::to_string((unsigned long)modifierFlags) +
+                                 "}";
+         if (webview_event_handler_) {
+-          // Use strdup to create a persistent copy for the FFI callback
+-          webview_event_handler_(webview_id_, strdup("new-window-open"),
+-                                 strdup(eventData.c_str()));
++          sendWebviewEvent(webview_event_handler_, webview_id_,
++                           "new-window-open", eventData.c_str());
+         }
+         return true; // Cancel the navigation
+       }
+@@ -6676,8 +6704,8 @@ bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+     if (webview_event_handler_) {
+       std::string eventData = "{\"url\":\"" + escapedUrl + "\",\"allowed\":" +
+                               (shouldAllow ? "true" : "false") + "}";
+-      webview_event_handler_(webview_id_, strdup("will-navigate"),
+-                             strdup(eventData.c_str()));
++      sendWebviewEvent(webview_event_handler_, webview_id_, "will-navigate",
++                       eventData.c_str());
+     }
+     return !shouldAllow; // Return true to cancel the navigation
+   }
+@@ -6711,37 +6739,17 @@ virtual void OnLoadStart(CefRefPtr<CefBrowser> browser,
+                            TransitionType transition_type) override {
+     if (frame->IsMain() && webview_event_handler_) {
+       std::string url = frame->GetURL().ToString();
+-      char *eventCopy = strdup("did-commit-navigation");
+-      char *urlCopy = strdup(url.c_str());
+-      webview_event_handler_(webview_id_, eventCopy, urlCopy);
+-
+-      // The FFI callback may marshal to another thread before reading the
+-      // strings.
+-      dispatch_after(
+-          dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+-          dispatch_get_main_queue(), ^{
+-            free((void *)eventCopy);
+-            free((void *)urlCopy);
+-          });
++      sendWebviewEvent(webview_event_handler_, webview_id_,
++                       "did-commit-navigation", url.c_str());
+     }
+   }
+ 
+   void OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                  int httpStatusCode) override {
+     if (frame->IsMain() && webview_event_handler_) {
+-      // Create a persistent copy of the URL string using strdup
+-      // The callback is invoked asynchronously and the local std::string would
+-      // be destroyed
+       std::string url = frame->GetURL().ToString();
+-      char *urlCopy = strdup(url.c_str());
+-      webview_event_handler_(webview_id_, "did-navigate", urlCopy);
+-
+-      // Free the memory after giving the callback time to execute
+-      dispatch_after(
+-          dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+-          dispatch_get_main_queue(), ^{
+-            free((void *)urlCopy);
+-          });
++      sendWebviewEvent(webview_event_handler_, webview_id_, "did-navigate",
++                       url.c_str());
+     }
+   }
+ 
+@@ -6845,11 +6853,8 @@ bool OnBeforePopup(
+ 
+     // Send the new window event
+     if (webview_event_handler_) {
+-      // Use strdup to create a persistent copy of the string for the FFI
+-      // callback
+-      char *eventDataCopy = strdup(eventData.c_str());
+-      webview_event_handler_(webview_id_, strdup("new-window-open"),
+-                             eventDataCopy);
++      sendWebviewEvent(webview_event_handler_, webview_id_, "new-window-open",
++                       eventData.c_str());
+     } else {
+       NSLog(@"[CEF_NEW_WINDOW] ERROR: webview_event_handler_ is NULL!");
+     }
+@@ -7800,6 +7805,15 @@ - (instancetype)initWithWebviewId:(uint32_t)webviewId
+   if (self) {
+     self.webviewId = webviewId;
+     self.isSandboxed = sandbox;
++    // The view is created after this returns, from copies of the caller's
++    // strings.
++    const std::string urlCopy(url ? url : "");
++    const std::string partitionCopy(partitionIdentifier ? partitionIdentifier
++                                                        : "");
++    const std::string electrobunPreloadCopy(
++        electrobunPreloadScript ? electrobunPreloadScript : "");
++    const std::string customPreloadCopy(customPreloadScript ? customPreloadScript
++                                                            : "");
+     {
+       std::lock_guard<std::mutex> lock(webviewAllowedProtocolsMutex);
+       webviewAllowedProtocols[webviewId] = {allowViewsProtocol,
+@@ -7854,7 +7868,7 @@ CefRect cefBounds((int)frame.origin.x, (int)adjustedY,
+       }
+ 
+       CefRefPtr<CefRequestContext> requestContext =
+-          CreateRequestContextForPartition(partitionIdentifier, webviewId);
++          CreateRequestContextForPartition(partitionCopy.c_str(), webviewId);
+ 
+       // Global scheme handler is already registered in
+       // getOrCreateRequestContext()
+@@ -7871,12 +7885,12 @@ new ElectrobunClient(webviewId, eventBridgeHandler, bunBridgeHandler,
+       }
+ 
+       // store the script values
+-      [self addPreloadScriptToWebView:electrobunPreloadScript];
++      [self addPreloadScriptToWebView:electrobunPreloadCopy.c_str()];
+ 
+       // Note: For custom preload scripts we support either inline js or a
+       // views:// style url to a js file in the bundled views folder.
+-      if (strncmp(customPreloadScript, "views://", 8) == 0) {
+-        NSData *scriptData = readViewsFile(customPreloadScript);
++      if (strncmp(customPreloadCopy.c_str(), "views://", 8) == 0) {
++        NSData *scriptData = readViewsFile(customPreloadCopy.c_str());
+         if (scriptData) {
+           NSString *scriptString =
+               [[NSString alloc] initWithData:scriptData
+@@ -7885,7 +7899,7 @@ new ElectrobunClient(webviewId, eventBridgeHandler, bunBridgeHandler,
+           [self updateCustomPreloadScript:scriptCString];
+         }
+       } else {
+-        [self updateCustomPreloadScript:customPreloadScript];
++        [self updateCustomPreloadScript:customPreloadCopy.c_str()];
+       }
+ 
+       // Note: We must create a browser with about:blank first so that
+@@ -7955,14 +7969,14 @@ new ElectrobunClient(webviewId, eventBridgeHandler, bunBridgeHandler,
+           NSString *pendingUrl = self.pendingURLString;
+           self.pendingURLString = nil;
+           [self loadURL:[pendingUrl UTF8String]];
+-        } else if (url && url[0] != '\0') {
+-          self.browser->GetMainFrame()->LoadURL(CefString(url));
++        } else if (!urlCopy.empty()) {
++          self.browser->GetMainFrame()->LoadURL(CefString(urlCopy));
+         }
+       } else if (!self.browser) {
+         NSLog(@"ERROR CEF: CreateBrowserSync returned null for webview %u "
+               @"(partition: %s) — initial URL not loaded",
+               webviewId,
+-              partitionIdentifier ? partitionIdentifier : "(default)");
++              partitionCopy.empty() ? "(default)" : partitionCopy.c_str());
+       }
+     };
+ 
+@@ -8755,18 +8769,18 @@ - (void)windowDidResignKey:(NSNotification *)notification {
+     AbstractView *created =
+         [[ImplClass alloc] initWithWebviewId:webviewId
+                                       window:window
+-                                         url:strdup(url)
++                                         url:url
+                                        frame:frame
+                                   autoResize:autoResize
+-                         partitionIdentifier:strdup(partitionIdentifier)
++                         partitionIdentifier:partitionIdentifier
+                           navigationCallback:navigationCallback
+                          webviewEventHandler:webviewEventHandler
+                           eventBridgeHandler:eventBridgeHandler
+                             bunBridgeHandler:bunBridgeHandler
+                        internalBridgeHandler:internalBridgeHandler
+-                     electrobunPreloadScript:strdup(electrobunPreloadScript)
+-                         customPreloadScript:strdup(customPreloadScript)
+-                                   viewsRoot:strdup(viewsRoot)
++                     electrobunPreloadScript:electrobunPreloadScript
++                         customPreloadScript:customPreloadScript
++                                   viewsRoot:viewsRoot
+                                  transparent:transparent
+                                      sandbox:sandbox
+                           allowViewsProtocol:allowViewsProtocol
+@@ -11360,7 +11374,11 @@ static unsigned short keyCodeFromString(NSString *key) {
+   NSString *filterStr =
+       filterJson ? [NSString stringWithUTF8String:filterJson] : @"{}";
+ 
+-  __block char *result = strdup("[]");
++  // The cookie store may answer after the wait gives up; a late answer is
++  // dropped, and the caller gets its own copy either way.
++  __block NSString *resultJson = nil;
++  __block BOOL settled = NO;
++  NSObject *resultLock = [[NSObject alloc] init];
+   waitForMainThreadAsyncCompletion(
+       5 * NSEC_PER_SEC, ^(dispatch_semaphore_t completionSemaphore) {
+         @autoreleasepool {
+@@ -11426,18 +11444,26 @@ static unsigned short keyCodeFromString(NSString *key) {
+                                                 options:0
+                                                   error:&error];
+             if (!error) {
+-              NSString *resultJson =
++              NSString *json =
+                   [[NSString alloc] initWithData:jsonData
+                                         encoding:NSUTF8StringEncoding];
+-              free(result);
+-              result = strdup([resultJson UTF8String]);
++              @synchronized(resultLock) {
++                if (!settled) {
++                  resultJson = json;
++                }
++              }
+             }
+ 
+             dispatch_semaphore_signal(completionSemaphore);
+           }];
+         }
+       });
+-  return result;
++  NSString *json;
++  @synchronized(resultLock) {
++    settled = YES;
++    json = resultJson;
++  }
++  return strdup(json ? json.UTF8String : "[]");
+ }
+ 
+ // Set a cookie for a partition (WKWebView)
+@@ -11488,6 +11514,13 @@ static unsigned short keyCodeFromString(NSString *key) {
+     properties[NSHTTPCookieSecure] = @"TRUE";
+   }
+ 
++  // HttpOnly. Foundation has no public key for it; "HttpOnly" is the one
++  // NSHTTPCookie reads. WebKit ignores a cookie without it that would replace
++  // an HttpOnly one.
++  if ([cookieDict[@"httpOnly"] boolValue]) {
++    properties[@"HttpOnly"] = @"TRUE";
++  }
++
+   // Expiration date
+   if (cookieDict[@"expirationDate"]) {
+     NSTimeInterval timestamp = [cookieDict[@"expirationDate"] doubleValue];

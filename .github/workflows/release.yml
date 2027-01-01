@@ -37,14 +37,15 @@ jobs:
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
-      WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+      # Empty on a manual run, which builds unsigned: Azure takes the signing
+      # login only from the release environment.
+      WINDOWS_SIGN_ACCOUNT: ${{ github.event_name == 'push' && vars.WINDOWS_SIGN_ACCOUNT || '' }}
       WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
       # Creates the Sentry release; those steps are skipped while unset.
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
     steps:
-      # A tag push publishes, so check before anything is built.
-      # macOS builds are never published unsigned; Windows ones are, with a
-      # warning, until the Artifact Signing account is set up.
+      # A tag push publishes, so check before anything is built: neither macOS
+      # nor Windows builds are published unsigned.
       - name: Require signing configuration
         if: github.event_name == 'push'
         run: |
@@ -54,9 +55,12 @@ jobs:
               exit 1
             fi
           done
-          if [ -z "$WINDOWS_SIGN_ACCOUNT" ]; then
-            echo "::warning::WINDOWS_SIGN_ACCOUNT is not set; publishing unsigned vod.exe and vlrecd.exe"
-          fi
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID WINDOWS_SIGN_ENDPOINT WINDOWS_SIGN_ACCOUNT WINDOWS_SIGN_PROFILE; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Variable $name is not set; refusing to publish unsigned Windows builds"
+              exit 1
+            fi
+          done
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,7 +124,7 @@ jobs:
       - name: Create Sentry release
         if: steps.sentry_version.outcome == 'success'
         continue-on-error: true
-        uses: getsentry/action-release@2e505a70ff06dac263413242aa3617fec90134e5 # v3.9.1
+        uses: getsentry/action-release@83a53cd388fe80bdcb17f99958e3639774b6df01 # v3.9.2
         env:
           SENTRY_ORG: vodlabs
           SENTRY_PROJECT: recorder
@@ -234,11 +238,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15 # Apple Silicon
+          - runner: macos-26 # Apple Silicon
             name: macos-arm64
             installer: '*macos-arm64*.dmg'
             friendly: VodLabs-Recorder-macOS-arm64.dmg
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             name: macos-x64
             installer: '*macos-x64*.dmg'
             friendly: VodLabs-Recorder-macOS-x64.dmg
@@ -260,7 +264,9 @@ jobs:
     env:
       # Read by scripts/sign-win-bundle.ts during the Windows build.
       WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
-      WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+      # Empty on a manual run, which builds unsigned: Azure takes the signing
+      # login only from the release environment.
+      WINDOWS_SIGN_ACCOUNT: ${{ github.event_name == 'push' && vars.WINDOWS_SIGN_ACCOUNT || '' }}
       WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -334,13 +340,14 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
-      # Without the configuration the Windows app builds unsigned, with a
-      # warning on tag pushes. Signing happens inside the build, in the
-      # postBuild hook.
-      - name: Warn about an unsigned Windows build
+      # Tag pushes never build the Windows app unsigned; manual runs always do.
+      # Signing happens inside the build, in the postBuild hook.
+      - name: Refuse an unsigned Windows build
         if: runner.os == 'Windows' && github.event_name == 'push' && env.WINDOWS_SIGN_ACCOUNT == ''
         shell: bash
-        run: echo "::warning::WINDOWS_SIGN_ACCOUNT is not set; publishing an unsigned Windows build"
+        run: |
+          echo "::error::Variable WINDOWS_SIGN_ACCOUNT is not set; refusing to publish an unsigned Windows build"
+          exit 1
 
       - name: Set up Windows signing
         id: winsigning
@@ -399,8 +406,12 @@ jobs:
           done
 
       # Setup.exe is stamped while packaging and signed after it (see
-      # scripts/sign-win-installer.ts), so confirm the installer users run, and
-      # every binary the app ships, carries a valid signature.
+      # scripts/sign-win-installer.ts). The app ships as a .tar.zst bundle, both
+      # inside the installer and as the update file; the build folder holds
+      # working copies that Electrobun changes after packing. So unpack what
+      # ships and confirm every binary in it carries a valid signature,
+      # including the extension-less Resources\uninstall, which the updater
+      # runs.
       - name: Verify Windows signatures
         if: steps.winsigning.outcome == 'success'
         shell: pwsh
@@ -410,8 +421,31 @@ jobs:
           foreach ($zip in Get-ChildItem artifacts -Filter '${{ matrix.installer }}') {
             Expand-Archive -LiteralPath $zip.FullName -DestinationPath $staging -Force
           }
-          $files = @(Get-ChildItem $staging, build -Recurse -File -Include *.exe, *.dll)
+          # -Force: the installer's payload folder is hidden.
+          $bundles = @(Get-ChildItem $staging, artifacts -Recurse -File -Force -Filter '*.tar.zst')
+          if ($bundles.Count -lt 2) { throw "Expected the installer's bundle and the update bundle, found $($bundles.Count)" }
+          # Windows' own tar: Git's GNU tar reads D:\... as a remote host.
+          $tar = Join-Path $env:SystemRoot System32 tar.exe
+          $i = 0
+          foreach ($bundle in $bundles) {
+            $dir = Join-Path $staging "bundle-$i"
+            $i++
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $env:SRC = $bundle.FullName
+            $env:DST = Join-Path $dir 'bundle.tar'
+            bun -e 'await Bun.write(process.env.DST, Bun.zstdDecompressSync(new Uint8Array(await Bun.file(process.env.SRC).arrayBuffer())))'
+            if ($LASTEXITCODE) { throw "Could not decompress $($bundle.FullName)" }
+            & $tar -xf $env:DST -C $dir
+            if ($LASTEXITCODE) { throw "Could not unpack $($bundle.FullName)" }
+            Remove-Item -LiteralPath $env:DST
+          }
+          $files = @(Get-ChildItem $staging -Recurse -File -Force -Include *.exe, *.dll)
+          $helpers = @(Get-ChildItem $staging -Recurse -File -Force | Where-Object { $_.Name -eq 'uninstall' -and $_.Directory.Name -eq 'Resources' })
+          if ($helpers.Count -ne $bundles.Count) { throw "Expected Resources\uninstall in each of $($bundles.Count) bundles, found $($helpers.Count)" }
+          $files += $helpers
           if (-not ($files | Where-Object Name -like '*Setup*.exe')) { throw 'No Setup exe found in the installer zip' }
+          if (@($files | Where-Object Name -eq 'launcher.exe').Count -ne $bundles.Count) { throw 'A bundle holds no launcher.exe' }
+          Write-Output "Checking $($files.Count) binaries from $($bundles.Count) bundles and the installer"
           $bad = $files | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' }
           if ($bad) {
             $bad | ForEach-Object { Write-Output "::error::Not validly signed: $($_.FullName)" }
@@ -446,7 +480,7 @@ jobs:
       # Adds the installers to the release goreleaser created.
       - name: Publish to release
         if: github.event_name == 'push'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ github.ref_name }}
           files: artifacts/*
@@ -481,9 +515,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15 # Apple Silicon
+          - runner: macos-26 # Apple Silicon
             arch: arm64
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             arch: amd64
     runs-on: ${{ matrix.runner }}
     permissions:

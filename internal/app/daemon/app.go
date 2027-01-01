@@ -12,6 +12,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/vodlabs-io/recorder/internal/cloud"
+	"github.com/vodlabs-io/recorder/internal/diskspace"
 	"github.com/vodlabs-io/recorder/internal/encoding"
 	"github.com/vodlabs-io/recorder/internal/platformauth"
 	"github.com/vodlabs-io/recorder/internal/processing"
@@ -65,8 +66,11 @@ type App struct {
 	shareSvc    atomic.Pointer[sharing.Service] // Sharing, once started; nil if unavailable
 	dl          atomic.Pointer[downloads]       // The Download queue, once started; nil if unavailable
 	errCh       chan error                      // Fatal error channel
+	diskRecheck chan chan []diskspace.Root      // Asks the disk monitor to sample now
 	// flushReports sends queued error reports; set by startErrorReports.
 	flushReports func()
+	// proxy is the saved proxy login, once read.
+	proxy proxyState
 }
 
 func New(ctx context.Context) (*App, error) {
@@ -92,11 +96,15 @@ func New(ctx context.Context) (*App, error) {
 		return nil, err
 	}
 
-	return &App{
-		k:      k,
-		appCfg: cfg,
-		errCh:  make(chan error, 1),
-	}, nil
+	a := &App{
+		k:           k,
+		appCfg:      cfg,
+		errCh:       make(chan error, 1),
+		diskRecheck: make(chan chan []diskspace.Root),
+	}
+	// Before anything connects.
+	a.loadProxy()
+	return a, nil
 }
 
 func (a *App) cleanup() {

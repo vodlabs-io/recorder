@@ -3,6 +3,7 @@ package cloud
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -22,9 +23,13 @@ const (
 
 // registrationState is the published document.
 type registrationState struct {
-	// Registered is false only before this daemon has ever obtained an
-	// identity. Once true it stays true: the credentials are on disk.
+	// Registered is false while this daemon runs without an identity: it has
+	// never obtained one, or can't read the one it has. Once true it stays true
+	// for as long as the daemon runs.
 	Registered bool `json:"registered"`
+	// Locked is set, with Registered false, when an identity is stored but
+	// can't be read, as from a keychain that isn't unlocked yet.
+	Locked bool `json:"locked,omitempty"`
 	// Error is the last failure, for a UI to show rather than leaving the user
 	// to read container logs.
 	Error string `json:"error,omitempty"`
@@ -58,18 +63,42 @@ func (c *Client) publishRegistration(ctx context.Context, st registrationState) 
 	}
 }
 
-// retryRegistration re-attempts registration until it succeeds or ctx ends,
-// then runs the cloud startup that Init had to skip. It reports whether the
-// daemon ended up registered. The daemon stays up meanwhile so its UIs can show
-// why it is not registered.
-func (c *Client) retryRegistration(ctx context.Context) bool {
+// reportNoIdentity logs and publishes why this daemon has no identity to work
+// with.
+func (c *Client) reportNoIdentity(ctx context.Context, err error, attempts int) {
+	locked := errors.Is(err, errIdentityLocked)
+	if locked {
+		c.logger.Warn("Can't read this recorder's identity; cloud work waits until it can be read",
+			"attempts", attempts, "error", err)
+	} else if attempts == 1 {
+		c.logger.Error("Registration failed; the daemon will keep retrying", "error", err)
+	} else {
+		c.logger.Warn("Registration retry failed", "attempts", attempts, "error", err)
+	}
+	c.publishRegistration(ctx, registrationState{
+		Locked: locked, Error: err.Error(), Attempts: attempts,
+	})
+}
+
+// retryRegistration re-attempts, after Init failed with last, to load this
+// daemon's identity or register one, until that succeeds or ctx ends. It then
+// runs the cloud startup that Init had to skip. It reports whether the daemon
+// ended up registered. The daemon stays up meanwhile so its UIs can show why it
+// is not registered.
+func (c *Client) retryRegistration(ctx context.Context, last error) bool {
 	log := c.logger.With("func", "retryRegistration")
 	delay := registerRetryMin
-	for attempt := 1; ; attempt++ {
+	for attempts := 2; ; attempts++ {
+		wait := delay
+		if errors.Is(last, errIdentityLocked) {
+			wait = identityLockedRetry
+		} else {
+			delay = nextRegisterDelay(delay)
+		}
 		select {
 		case <-ctx.Done():
 			return false
-		case <-time.After(jitter(delay)):
+		case <-time.After(jitter(wait)):
 		}
 		if c.isBlocked() {
 			// The block's probe asks instead; register once it lifts.
@@ -79,17 +108,12 @@ func (c *Client) retryRegistration(ctx context.Context) bool {
 			delay = registerRetryMin
 		}
 
-		if err := c.register(ctx); err != nil {
-			log.Warn("Registration retry failed",
-				"attempt", attempt, "retry_in", delay.String(), "error", err)
-			c.publishRegistration(ctx, registrationState{
-				Error: err.Error(), Attempts: attempt,
-			})
-			delay = nextRegisterDelay(delay)
+		if last = c.obtainIdentity(ctx); last != nil {
+			c.reportNoIdentity(ctx, last, attempts)
 			continue
 		}
 
-		log.Info("Registered after retrying", "attempts", attempt)
+		log.Info("Obtained an identity after retrying", "attempts", attempts)
 		c.publishRegistration(ctx, registrationState{Registered: true})
 		c.startCloudWork(ctx)
 		return true

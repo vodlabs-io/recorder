@@ -10,6 +10,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/agora"
 	"github.com/vodlabs-io/recorder/internal/flvfix"
 	"github.com/vodlabs-io/recorder/internal/recording"
+	"github.com/vodlabs-io/recorder/internal/stream"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
 	"github.com/vodlabs-io/recorder/internal/vlerror"
@@ -40,6 +41,38 @@ func reconnectPlan(err error, partBytes int64) (freshURL, skipDelay bool) {
 	return true, partBytes > 0
 }
 
+// restrictedKeepsStream names the platforms where a broadcast read restricted
+// is still live, and only a signed-out check is refused its stream URL: TikTok
+// withholds an age-restricted room's stream that way, while the stream a
+// session already holds goes on playing.
+var restrictedKeepsStream = map[string]bool{
+	"tiktok": true,
+}
+
+// recordsThrough reports whether a session on platform records on with held,
+// the stream it already has, once its streamer reads status, which gives no
+// stream URL. It keeps trying that stream until the streamer goes offline or
+// comes back with fresh URLs. auth_required says the broadcast is live and only
+// the platform login was turned away, so it does on every platform.
+func recordsThrough(status streamer.LiveStatus, platform string, held *stream.Stream) bool {
+	if held == nil {
+		return false
+	}
+	return status == streamer.StatusAuthRequired ||
+		(status == streamer.StatusRestricted && restrictedKeepsStream[platform])
+}
+
+// asksFreshURL reports whether the attempt after a hole asks for freshly signed
+// stream URLs first. A room read restricted, or closed to the login, gives a
+// check no URL to sign, so none is asked for while it reads so: the status that
+// opens it again arrives unasked.
+func asksFreshURL(status streamer.LiveStatus, refreshAfterPart, lastWasEmpty bool, gap time.Duration) bool {
+	if status == streamer.StatusRestricted || status == streamer.StatusAuthRequired {
+		return false
+	}
+	return refreshAfterPart || lastWasEmpty || gap >= stallTimeout
+}
+
 // unmonitoredStallLimit is how long a session on a no_monitor platform may go
 // without data before it ends. Nothing reports such a streamer offline, so a
 // stream that ended while its last check still read live would otherwise keep
@@ -48,7 +81,8 @@ const unmonitoredStallLimit = 3 * time.Minute
 
 // endsUnmonitored reports whether a session that has recorded nothing for gap
 // should end because nothing here can see its streamer's status: its platform is
-// never monitored, or tells nobody but a signed-in viewer and hasLogin is false.
+// never monitored, or tells nobody but a signed-in viewer and hasLogin, whether
+// a login the platform accepts is stored, is false.
 func endsUnmonitored(platform string, hasLogin bool, gap time.Duration) bool {
 	if gap < unmonitoredStallLimit {
 		return false
@@ -66,12 +100,20 @@ func streamHost(rawURL string) string {
 	return u.Host
 }
 
+// How long the first retries after a drop wait, and what is added at random.
+// Variables so that a test need not wait them out.
+var (
+	shortLagDelay  = 5 * time.Second
+	lagDelayJitter = 3 * time.Second
+)
+
 // Run records the Session
 func (w *worker) Run(ctx context.Context) error {
 	defer w.finishSession()
 	// Writer state outliving a Part — the FLV stream held open across a
-	// codec-configuration rotation — is released however the session ends.
-	defer w.carryover.Close()
+	// codec-configuration rotation or a split — is released however the session
+	// ends. The first Part creates it, so it is looked up only then.
+	defer func() { w.carryover.Close() }()
 	// Stopped before finishSession runs (defers unwind in reverse), so the
 	// final reading it takes is the last word on the sidecar.
 	metaDone := make(chan struct{})
@@ -79,9 +121,7 @@ func (w *worker) Run(ctx context.Context) error {
 	go w.runMetadataLog(metaDone)
 
 	const shortLagTimeout = 1 * time.Minute
-	const shortLagDelay = 5 * time.Second
 	const longLagDelay = 30 * time.Second
-	const lagDelayJitter = 3 * time.Second
 	const lagReportInterval = 2 * time.Minute
 	var lastLagReport time.Time
 	// The attempt a re-resolve was already asked for, so one failed attempt
@@ -90,6 +130,10 @@ func (w *worker) Run(ctx context.Context) error {
 	// How the last part that did not rotate wants the next attempt made.
 	var refreshAfterPart, skipLagDelay bool
 	var lagStart time.Time
+	// When the attempt being waited for is due, zero while none is. Status
+	// updates are taken in as they arrive without putting it off: they can come
+	// faster than any delay.
+	var retryAt time.Time
 	sessionStart := time.Now()
 	state := statusReceived
 
@@ -116,8 +160,16 @@ func (w *worker) Run(ctx context.Context) error {
 				// to record, and unlike a transient failure there is no point
 				// retrying.
 				return errors.New("streamer account is unavailable")
-			case streamer.StatusRestricted:
-				return errors.New("stream is restricted")
+			case streamer.StatusRestricted, streamer.StatusAuthRequired:
+				if !recordsThrough(str.Status, w.strKey.Platform, w.selectedStream) {
+					if str.Status == streamer.StatusAuthRequired {
+						return errors.New("stream needs a platform login")
+					}
+					return errors.New("stream is restricted")
+				}
+				w.logger.Info("No stream URL while the streamer reads so; recording on with the stream the session holds",
+					"status", str.Status)
+				state = streamLagging
 			case streamer.StatusOffline:
 				state = streamerOffline
 				continue
@@ -134,7 +186,7 @@ func (w *worker) Run(ctx context.Context) error {
 			}
 			if str.Status == streamer.StatusLive || w.selectedStream == nil {
 				if err := w.initStream(*str); err != nil {
-					return fmt.Errorf("failed to initialize stream: %w", err)
+					return fmt.Errorf("%w: %w", errStreamInit, err)
 				}
 			}
 		case sessionCancelled:
@@ -150,18 +202,21 @@ func (w *worker) Run(ctx context.Context) error {
 				w.logFinalStats()
 				return nil
 			} else {
-				return fmt.Errorf("streamer is offline")
+				return w.nothingRecorded()
 			}
 		case streamLagging, streamPaused:
 			if state == streamPaused {
 				w.store.SetSessionState(ctx, w.strKey, w.SessionID, recording.SessionPaused)
 			}
-			lagDelay := longLagDelay
-			if time.Since(lagStart) < shortLagTimeout {
-				lagDelay = addJitter(shortLagDelay, lagDelayJitter)
-			}
-			if state == streamLagging && skipLagDelay {
-				lagDelay = 0
+			if retryAt.IsZero() {
+				lagDelay := longLagDelay
+				if time.Since(lagStart) < shortLagTimeout {
+					lagDelay = addJitter(shortLagDelay, lagDelayJitter)
+				}
+				if state == streamLagging && skipLagDelay {
+					lagDelay = 0
+				}
+				retryAt = time.Now().Add(lagDelay)
 			}
 			select {
 			case <-ctx.Done():
@@ -170,15 +225,21 @@ func (w *worker) Run(ctx context.Context) error {
 			case <-w.notifyCh:
 				state = statusReceived
 				continue
-			case <-time.After(lagDelay):
+			case <-time.After(time.Until(retryAt)):
 			}
+			retryAt = time.Time{}
 			if state == streamLagging {
 				// A part ends for reasons that say nothing about the stream — a
 				// playlist poll out of retries, a codec change, a split limit —
 				// and usually resumes within seconds. A lag is a hole in the
 				// recording, so the gap since the last byte is what decides.
 				gap := w.dataGap(sessionStart)
-				hasLogin := w.cookies != nil && w.cookies.Has(w.strKey.Platform)
+				var status streamer.LiveStatus
+				if cur := w.str.Load(); cur != nil {
+					status = cur.Status
+				}
+				hasLogin := w.cookies != nil && w.cookies.Has(w.strKey.Platform) &&
+					status != streamer.StatusAuthRequired
 				if endsUnmonitored(w.strKey.Platform, hasLogin, gap) {
 					w.logger.Info("No data for too long on a platform nothing monitors; treating the stream as ended",
 						"idle", gap.Round(time.Second))
@@ -199,7 +260,7 @@ func (w *worker) Run(ctx context.Context) error {
 				// honouring can never succeed: ask for a freshly signed one and
 				// wait for it here. Some platforms sign a URL for only a few
 				// tens of seconds, so the reply is applied and recorded immediately.
-				needsFreshURL := refreshAfterPart || w.lastRecordingWasEmpty() || gap >= stallTimeout
+				needsFreshURL := asksFreshURL(status, refreshAfterPart, w.lastRecordingWasEmpty(), gap)
 				if needsFreshURL && refreshedAtAttempt != w.recAttempts {
 					w.requestFreshStreams()
 					refreshedAtAttempt = w.recAttempts
@@ -215,7 +276,7 @@ func (w *worker) Run(ctx context.Context) error {
 							continue
 						}
 						if err := w.initStream(*str); err != nil {
-							return fmt.Errorf("failed to initialize stream: %w", err)
+							return fmt.Errorf("%w: %w", errStreamInit, err)
 						}
 						w.logger.Info("Applied fresh stream URLs", "host", streamHost(w.selectedStream.URL))
 					case <-time.After(streamRefreshWait):
@@ -225,7 +286,7 @@ func (w *worker) Run(ctx context.Context) error {
 			state = streamRecording
 		case streamRecording:
 			if err := w.initPart(); err != nil {
-				return fmt.Errorf("failed to initialize part: %w", err)
+				return fmt.Errorf("%w: %w", errPartInit, err)
 			}
 			wLogger := w.logger.With("writer", w.writer.Name())
 			recordCtx, cancelRecord := context.WithCancel(ctx)
@@ -239,6 +300,7 @@ func (w *worker) Run(ctx context.Context) error {
 				Start:             w.output.CurrentPart.StartTime,
 				AfterConfigChange: w.afterConfigChange,
 			})
+			startPlace := w.carryover.HLSPlace()
 			// One channel per part, so no increment outlives the part that
 			// earned it.
 			progressCh := make(chan int64, progressBufSize)
@@ -254,6 +316,7 @@ func (w *worker) Run(ctx context.Context) error {
 				progressCh)
 			w.output.CurrentPart.EndTime = time.Now()
 			w.recAttempts++
+			w.lastPartErr = err
 			cancelRecord() // Ensure recording context is cancelled
 			// Record has returned, so no sender remains: closing ends the
 			// listener, and waiting for it settles this part's byte total
@@ -261,13 +324,17 @@ func (w *worker) Run(ctx context.Context) error {
 			close(progressCh)
 			<-progressDone
 			// Consume the pending split atomically; nil if none was triggered.
-			splitKey := w.splitPending.Swap(nil)
+			split := w.splitPending.Swap(nil)
 			// A codec configuration change ends the part cleanly; the next
 			// part records the new config and opens a group of its own.
 			configChange := errors.Is(err, flvfix.ErrConfigChange)
 			// An Agora broadcaster sending the other video codec: rejoin in it.
 			var codecErr *agora.CodecError
 			codecMismatch := errors.As(err, &codecErr)
+			// Video in a codec the recorder cannot convert: record another
+			// variant.
+			var unsupported *flvfix.UnsupportedVideoError
+			unrecordable := errors.As(err, &unsupported)
 			prevMismatch := w.codecMismatched
 			w.codecMismatched = codecMismatch
 			refreshAfterPart, skipLagDelay = reconnectPlan(err, w.output.CurrentPart.Bytes)
@@ -294,9 +361,13 @@ func (w *worker) Run(ctx context.Context) error {
 						"part_index", w.output.PartIndex,
 						"part_bytes", w.output.CurrentPart.Bytes,
 						"min_part_bytes", recording.MinPartBytes)
+				} else if err != nil && ctx.Err() == nil {
+					w.logger.Info("No data recorded for part", "part_index", w.output.PartIndex, "error", err)
 				} else {
 					w.logger.Info("No data recorded for part", "part_index", w.output.PartIndex)
 				}
+				// What it held is still to record.
+				w.carryover.SeedHLSPlace(startPlace)
 				if err := w.deleteEmptyPart(); err != nil {
 					w.logger.Warn("Failed to delete empty part", "error", err)
 				}
@@ -305,14 +376,14 @@ func (w *worker) Run(ctx context.Context) error {
 			// this part joined, since a part's config key only arrives as it
 			// finishes. A part dropped above joins no group, but the group the
 			// split named is over its limit either way.
-			if splitKey != nil {
-				w.closeGroup(*splitKey, false)
+			if split != nil {
+				w.closeSplitGroup(*split)
 			}
 			w.afterConfigChange = configChange
 			w.saveCheckpoint(nil)
 			// After a split or config change the stream is still live: loop
 			// straight back into recording without the lag delay.
-			if (splitKey != nil || configChange) && ctx.Err() == nil {
+			if (split != nil || configChange) && ctx.Err() == nil {
 				w.logger.Info("Resuming recording after part rotation",
 					"next_part_index", w.output.PartIndex,
 					"config_change", configChange)
@@ -331,6 +402,12 @@ func (w *worker) Run(ctx context.Context) error {
 					state = streamerOffline
 					continue
 				}
+			}
+			if unrecordable && ctx.Err() == nil {
+				if w.skipVariant(unsupported.Codec) {
+					continue
+				}
+				return fmt.Errorf("%w: %w", errNoVariant, err)
 			}
 			state = streamLagging
 		}

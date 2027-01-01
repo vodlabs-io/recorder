@@ -2,7 +2,10 @@ import { wsconnect } from "@nats-io/nats-core"
 import { DaemonSession } from "@shared/daemon/session"
 import {
   Subjects,
+  FOLLOWS_TIMEOUT_MS,
   BUG_REPORT_TIMEOUT_MS,
+  PROXY_TEST_TIMEOUT_MS,
+  STORAGE_RECHECK_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
   RETENTION_TIMEOUT_MS,
   SHARING_TIMEOUT_MS,
@@ -17,6 +20,8 @@ import type {
   VODDeleteManyResponse,
   VODCancelMovesResponse,
   AddStreamerResult,
+  AddStreamersResult,
+  FollowsPage,
   VODListPage,
   VODPreviews,
   CloudIntervals,
@@ -29,17 +34,25 @@ import type {
   PlatformInfo,
   QuitPrompt,
   StartAtLogin,
+  GoogleSignInState,
+  StorageRecheck,
   StreamersSnapshot,
   UpdateState,
   UserConfig,
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxySettings,
+  ProxyState,
+  ProxyTestResult,
 } from "@shared/types"
+import { proxySaveResult } from "@shared/daemon/proxy"
+import { followsResult } from "@shared/daemon/follows"
 import type { DaemonClient } from "./client"
 import { retentionMethods, type RetentionMethods } from "./retention-methods"
 import { sharingMethods, type SharingMethods } from "./sharing-methods"
 import { downloadMethods, type DownloadMethods } from "./download-methods"
+import { tagsMethods, type TagsMethods } from "./tags-methods"
 import { mediaUrls, type MediaUrls } from "./media-urls"
 
 // A few requests make the daemon wait on a remote answer before it can reply,
@@ -115,7 +128,8 @@ const APP_UPDATE_UNAVAILABLE: UpdateState["app"] = {
 // The cleanup, sign-in, Sharing and Download calls are mixed in by the
 // constructor.
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export interface WebDaemonClient extends RetentionMethods, SharingMethods, DownloadMethods {}
+export interface WebDaemonClient
+  extends RetentionMethods, SharingMethods, DownloadMethods, TagsMethods {}
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class WebDaemonClient implements DaemonClient {
@@ -135,6 +149,8 @@ export class WebDaemonClient implements DaemonClient {
     // Recordings live on the daemon's machine; the daemon serves them.
     browserMedia: true,
     inPagePlayer: true,
+    // The proxy is set in the desktop app, whose own connections it covers.
+    proxySettings: false,
   }
 
   private readonly session: DaemonSession
@@ -158,6 +174,7 @@ export class WebDaemonClient implements DaemonClient {
       downloadMethods((subject, payload) =>
         this.session.request(subject, payload ?? {}, DOWNLOAD_TIMEOUT_MS),
       ),
+      tagsMethods((subject, payload) => this.session.request(subject, payload ?? {})),
     )
     this.urls = webUrls(opts.base)
     this.session = new DaemonSession({
@@ -238,6 +255,12 @@ export class WebDaemonClient implements DaemonClient {
     this.session.request<UserConfig>(Subjects.configSet, cfg)
   getFolderSuggestions = () =>
     this.session.request<FolderSuggestion[]>(Subjects.configFolders)
+  recheckStorage = () =>
+    this.session.request<StorageRecheck>(
+      Subjects.storageRecheck,
+      {},
+      STORAGE_RECHECK_TIMEOUT_MS,
+    )
 
   getErrorReports = () =>
     this.session.request<ErrorReportsState>(Subjects.reportsGet)
@@ -245,6 +268,14 @@ export class WebDaemonClient implements DaemonClient {
     this.session.request<ErrorReportsState>(Subjects.reportsSet, { enabled })
   sendBugReport = (req: BugReportRequest) =>
     this.session.request<BugReportResult>(Subjects.reportsBug, req, BUG_REPORT_TIMEOUT_MS)
+
+  getProxy = () => this.session.request<ProxyState>(Subjects.proxyGet)
+  setProxy = (s: ProxySettings) =>
+    proxySaveResult(() => this.session.request<ProxyState>(Subjects.proxySet, s))
+  testProxy = (s: ProxySettings | null) =>
+    this.session.request<ProxyTestResult>(Subjects.proxyTest, { settings: s }, PROXY_TEST_TIMEOUT_MS)
+  forgetProxyLogin = () =>
+    proxySaveResult(() => this.session.request<ProxyState>(Subjects.proxyForget))
 
   // Platform logins. The browser can't open a native webview to read another
   // site's cookies (webviewLogin capability is false), so platformLogin is
@@ -261,11 +292,29 @@ export class WebDaemonClient implements DaemonClient {
       platform: params.platform,
       account: params.account,
       cookie_header: params.cookieHeader,
+      sign_in: true,
     })
   }
   signOutPlatform = async (platform: string) => {
     await this.session.request(Subjects.platformLoginRemove, { platform })
   }
+  getFollows = (platform: string, page?: string) =>
+    followsResult(() =>
+      this.session.request<FollowsPage>(
+        Subjects.platformLoginFollows,
+        { platform, page },
+        FOLLOWS_TIMEOUT_MS,
+      ),
+    )
+
+  // Sign-in windows, and so the Google sign-in they share, are the desktop
+  // app's alone.
+  getGoogleSignIn = () =>
+    Promise.resolve<GoogleSignInState>({ supported: false, shared: false, held: false })
+  setGoogleSignInShared = () =>
+    Promise.resolve<GoogleSignInState>({ supported: false, shared: false, held: false })
+  forgetGoogleSignIn = () =>
+    Promise.resolve<GoogleSignInState>({ supported: false, shared: false, held: false })
 
   listVodsPage = (offset: number, limit: number, rescan = false) =>
     this.session.request<VODListPage>(Subjects.vodsList, { offset, limit, rescan })
@@ -358,10 +407,12 @@ export class WebDaemonClient implements DaemonClient {
     return this.connection
   }
 
-  addStreamer = ({ monitor, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
+  addStreamers = (params: Parameters<DaemonClient["addStreamers"]>[0]) =>
+    this.session.request<AddStreamersResult>(Subjects.streamerAddMany, params)
+  addStreamer = ({ monitor, tags, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
     this.session.request<AddStreamerResult>(
       monitor ? Subjects.streamerAdd : Subjects.streamerRecordOnce,
-      refPayload(ref),
+      { ...refPayload(ref), ...(tags?.length ? { tags } : {}) },
       CLOUD_ROUNDTRIP_TIMEOUT_MS,
     )
   removeStreamer = (ref: Parameters<DaemonClient["removeStreamer"]>[0]) =>

@@ -40,7 +40,7 @@ func (a *App) vodsCommand() *cli.Command {
 				Name:    "list",
 				Aliases: []string{"ls"},
 				Usage:   "List recorded sessions, newest first",
-				Flags: []cli.Flag{
+				Flags: append([]cli.Flag{
 					jsonFlag(),
 					&cli.StringFlag{Name: "platform", Aliases: []string{"p"},
 						Usage: "Only show sessions for this platform"},
@@ -55,7 +55,7 @@ func (a *App) vodsCommand() *cli.Command {
 					&cli.BoolFlag{Name: "favorites", Usage: "Only show favorites"},
 					&cli.BoolFlag{Name: "protected", Usage: "Only show recordings protected from cleanup"},
 					&cli.BoolFlag{Name: "deleting-soon", Usage: "Only show recordings cleanup deletes within a week"},
-				},
+				}, tagFilterFlags("recordings of streamers")...),
 				Action: a.runVodsList,
 			},
 		}, a.markCommands()...),
@@ -77,6 +77,23 @@ func (a *App) runVodsList(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	sessions := filterVODs(res.Sessions, cmd.String("platform"), cmd.String("username"))
+	if cmd.IsSet("tag") || cmd.Bool("untagged") {
+		ix, err := a.fetchTagIndex()
+		if err != nil {
+			return err
+		}
+		tf, err := newTagFilter(cmd, ix)
+		if err != nil {
+			return err
+		}
+		kept := sessions[:0:0]
+		for _, v := range sessions {
+			if tf.keep(ix.of(v.Platform, v.Username)) {
+				kept = append(kept, v)
+			}
+		}
+		sessions = kept
+	}
 	if cmd.Bool("favorites") || cmd.Bool("protected") {
 		kept := sessions[:0:0]
 		for _, v := range sessions {

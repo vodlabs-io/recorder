@@ -1,4 +1,4 @@
-# VodLabs Recorder in Docker. See docs/docker.md.
+# VodLabs Recorder in Docker. See https://vodlabs.io/docs/docker/.
 #
 #   docker compose up -d
 #   docker compose exec recorder vod web url

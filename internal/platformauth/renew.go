@@ -181,7 +181,7 @@ func (s *Store) replaceCookie(platform, name, old, value string) (Session, error
 		}
 		sess.Cookies = append(sess.Cookies, c)
 	}
-	sess.Healthy = true
+	sess.Healthy, sess.Refused = true, false
 	sessions[platform] = sess
 	return sess, s.save(sessions)
 }

@@ -28,6 +28,9 @@ type streamerListItem struct {
 	SplitSize       string `json:"split_size"`
 	SplitDuration   string `json:"split_duration"`
 	ArchiveDir      string `json:"archive_dir"`
+	// Tags comes from tags.list, not streamer.list; null from a daemon older
+	// than Tags.
+	Tags []string `json:"tags"`
 }
 
 func (a *App) streamerListCommand() *cli.Command {
@@ -35,14 +38,14 @@ func (a *App) streamerListCommand() *cli.Command {
 		Name:    "list",
 		Aliases: []string{"ls"},
 		Usage:   "List tracked streamers with their status and settings",
-		Flags: []cli.Flag{
+		Flags: append([]cli.Flag{
 			jsonFlag(),
 			&cli.StringFlag{
 				Name:    "platform",
 				Aliases: []string{"p"},
 				Usage:   "Only show streamers on this platform",
 			},
-		},
+		}, tagFilterFlags("streamers")...),
 		Action: a.runStreamerList,
 	}
 }
@@ -56,11 +59,25 @@ func (a *App) runStreamerList(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	items := *res
+	ix, err := a.fetchTagIndex()
+	if err != nil {
+		return err
+	}
+	tf, err := newTagFilter(cmd, ix)
+	if err != nil {
+		return err
+	}
+	if ix != nil {
+		for i := range items {
+			items[i].Tags = append([]string{}, ix.of(items[i].Platform, items[i].Username)...)
+		}
+	}
 
-	if p := strings.ToLower(cmd.String("platform")); p != "" {
+	p := strings.ToLower(cmd.String("platform"))
+	if p != "" || tf != nil {
 		kept := items[:0]
 		for _, it := range items {
-			if it.Platform == p {
+			if (p == "" || it.Platform == p) && (tf == nil || tf.keep(it.Tags)) {
 				kept = append(kept, it)
 			}
 		}
@@ -79,12 +96,20 @@ func (a *App) runStreamerList(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	if len(items) == 0 {
+		if p != "" || tf != nil {
+			fmt.Println("No streamers match.")
+			return nil
+		}
 		fmt.Printf("No streamers tracked. Add one with '%s record <url>'.\n", RootCommandName)
 		return nil
 	}
 
 	w := newTable()
-	fmt.Fprintln(w, "PLATFORM\tUSERNAME\tSTATUS\tRECORD\tVARIANT\tMODE")
+	header := "PLATFORM\tUSERNAME\tSTATUS\tRECORD\tVARIANT\tMODE"
+	if ix != nil {
+		header += "\tTAGS"
+	}
+	fmt.Fprintln(w, header)
 	for _, it := range items {
 		name := it.Username
 		if it.DisplayName != "" && it.DisplayName != it.Username {
@@ -101,8 +126,12 @@ func (a *App) runStreamerList(ctx context.Context, cmd *cli.Command) error {
 		case !it.Monitor:
 			mode = "paused"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s",
 			dash(it.Platform), name, dash(it.Status), yesNo(it.Record), dash(it.Variant), mode)
+		if ix != nil {
+			fmt.Fprintf(w, "\t%s", dash(strings.Join(it.Tags, ", ")))
+		}
+		fmt.Fprintln(w)
 	}
 	return w.Flush()
 }

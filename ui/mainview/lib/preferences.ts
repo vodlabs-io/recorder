@@ -13,6 +13,9 @@ export interface Preferences {
   player: "app" | "os"
   // Whether the note on playing HEVC recordings on Windows has been answered.
   hevc_hint_seen: boolean
+  // The Tag filters each screen remembers (a TagFilter each).
+  dashboard_tag_filter: { tags: string[]; untagged: boolean }
+  archive_tag_filter: { tags: string[]; untagged: boolean }
 }
 
 const PREFS_KEY = "vodlabs-recorder-preferences"

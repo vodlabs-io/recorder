@@ -58,7 +58,7 @@ func (a *App) SetErrorReports(on bool) error {
 	path := a.appCfg.Daemon.ConfigFilePath
 	a.cfgMu.RUnlock()
 	a.cfgFileMu.Lock()
-	err := writeErrorReports(path, on)
+	err := writeConfigKey(path, "error_reports.enabled", on)
 	a.cfgFileMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("failed to persist config: %w", err)
@@ -71,9 +71,9 @@ func (a *App) SetErrorReports(on bool) error {
 	return nil
 }
 
-// writeErrorReports sets [error_reports] enabled in config.toml, keeping the
-// file's other keys, as writeUserConfig does.
-func writeErrorReports(path string, on bool) error {
+// writeConfigKey sets one key in config.toml, keeping the file's other keys, as
+// writeUserConfig does.
+func writeConfigKey(path, key string, value any) error {
 	if path == "" {
 		return fmt.Errorf("config file path is empty")
 	}
@@ -84,7 +84,7 @@ func writeErrorReports(path string, on bool) error {
 	if err := k.Load(file.Provider(path), toml.Parser()); err != nil {
 		return fmt.Errorf("failed to load config file: %w", err)
 	}
-	k.Set("error_reports.enabled", on)
+	k.Set(key, value)
 	b, err := toml.Parser().Marshal(k.Raw())
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)

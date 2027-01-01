@@ -3,11 +3,13 @@ package vodhls
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/Eyevinn/mp4ff/mp4"
@@ -65,9 +67,14 @@ func TestPlanCutsAtKeyframesAndKeepsEverySample(t *testing.T) {
 	var stream bytes.Buffer
 	stream.Write(p.Init())
 	for n := range d {
-		if err := p.WriteSegment(&stream, f, n); err != nil {
+		var seg bytes.Buffer
+		if err := p.WriteSegment(&seg, f, n); err != nil {
 			t.Fatal(err)
 		}
+		if bytes.Contains(seg.Bytes(), []byte("moov")) {
+			t.Fatalf("segment %d carries an init segment", n)
+		}
+		stream.Write(seg.Bytes())
 	}
 	out, err := mp4.DecodeFile(bytes.NewReader(stream.Bytes()))
 	if err != nil {
@@ -106,6 +113,122 @@ func TestPlanCutsAtKeyframesAndKeepsEverySample(t *testing.T) {
 	}
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("decode: %v %s", err, b)
+	}
+}
+
+// switchFixture records an H.264 + AAC MP4 whose video switches resolution
+// at 4 s and back at 8 s, keeping the new parameter sets in band, as a
+// stream's MPEG-TS parts joined into one file do.
+func switchFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	frame := []byte{0xFF, 0xF1, 0x4C, 0x40, 0x01, 0xBF, 0xFC, 0x00, 0xc8, 0x00, 0x80, 0x23, 0x80}
+	audio := filepath.Join(dir, "silence.aac")
+	if err := os.WriteFile(audio, bytes.Repeat(frame, 4*48000/1024+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var list strings.Builder
+	for i, size := range []string{"320x240", "160x128", "320x240"} {
+		part := filepath.Join(dir, "part"+strconv.Itoa(i)+".ts")
+		cmd, err := ffmpeg.Command(context.Background(), slog.Default(),
+			"-hide_banner", "-loglevel", "error",
+			"-f", "lavfi", "-i", "testsrc=size="+size+":rate=30:duration=4",
+			"-f", "aac", "-i", audio,
+			"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-bf", "2",
+			"-g", "30", "-keyint_min", "30", "-sc_threshold", "0",
+			"-c:a", "copy", "-shortest", "-output_ts_offset", strconv.Itoa(4*i), part)
+		if err != nil {
+			t.Skip(err)
+		}
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Skipf("no usable ffmpeg: %v %s", err, b)
+		}
+		fmt.Fprintf(&list, "file '%s'\n", part)
+	}
+	listPath := filepath.Join(dir, "list.txt")
+	if err := os.WriteFile(listPath, []byte(list.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "vod.mp4")
+	cmd, err := ffmpeg.Command(context.Background(), slog.Default(),
+		"-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", out)
+	if err != nil {
+		t.Skip(err)
+	}
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("join: %v %s", err, b)
+	}
+	return out
+}
+
+func TestSegmentsCarryInitsForInBandParameterSets(t *testing.T) {
+	f, err := os.Open(switchFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	p, err := NewPlan(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.params == nil || p.params.width != 320 {
+		t.Fatalf("init parameter sets %+v", p.params)
+	}
+	got := map[uint32]uint32{}
+	switched := false
+	for n := range p.Durations() {
+		var seg bytes.Buffer
+		if err := p.WriteSegment(&seg, f, n); err != nil {
+			t.Fatal(err)
+		}
+		// Each segment starts under Init and ends under it.
+		cur := p.params
+		data := seg.Bytes()
+		r := bytes.NewReader(data)
+		var pos uint64
+		for r.Len() > 0 {
+			box, err := mp4.DecodeBox(pos, r)
+			if err != nil {
+				t.Fatalf("segment %d: %v", n, err)
+			}
+			switch b := box.(type) {
+			case *mp4.MoovBox:
+				avcC := b.Trak.Mdia.Minf.Stbl.Stsd.AvcX.AvcC
+				if cur, err = newParamSets(avcC.SPSnalus, avcC.PPSnalus); err != nil {
+					t.Fatal(err)
+				}
+				if cur.key != p.params.key {
+					switched = true
+					if w := b.Trak.Tkhd.Width >> 16; int(w) != cur.width {
+						t.Fatalf("segment %d: tkhd width %d for %dx%d", n, w, cur.width, cur.height)
+					}
+				}
+			case *mp4.MoofBox:
+				for _, traf := range b.Trafs {
+					got[traf.Tfhd.TrackID] += traf.Trun.SampleCount()
+					if traf.Tfhd.TrackID != p.tracks[0].id {
+						continue
+					}
+					first := b.StartPos + uint64(traf.Trun.DataOffset)
+					sample := data[first : first+uint64(traf.Trun.Samples[0].Size)]
+					if in := cur.inBand(sample); in.key != cur.key {
+						t.Fatalf("segment %d: %dx%d keyframe under %dx%d parameter sets", n, in.width, in.height, cur.width, cur.height)
+					}
+				}
+			}
+			pos += box.Size()
+		}
+		if cur.key != p.params.key {
+			t.Fatalf("segment %d ends under %dx%d", n, cur.width, cur.height)
+		}
+	}
+	if !switched {
+		t.Fatal("no segment switched parameter sets")
+	}
+	for _, tr := range p.tracks {
+		if got[tr.id] != uint32(len(tr.durs)) {
+			t.Fatalf("track %d: %d of %d samples", tr.id, got[tr.id], len(tr.durs))
+		}
 	}
 }
 

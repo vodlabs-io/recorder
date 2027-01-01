@@ -89,3 +89,42 @@ func TestSlowOriginIsReadAtItsOwnPace(t *testing.T) {
 		t.Errorf("%d downloads at once, want at most %d", peak.Load(), maxParallelFetches)
 	}
 }
+
+// TestRepeatedSegmentURLIsFetchedOnce serves a playlist that lists one segment
+// URL twice. The segment is downloaded and written once, and the ones after it
+// still follow in order.
+func TestRepeatedSegmentURLIsFetchedOnce(t *testing.T) {
+	var fetches atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/live/media.m3u8", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n"+
+			"#EXTINF:1,\na.ts\n#EXTINF:1,\na.ts\n#EXTINF:1,\nb.ts\n#EXT-X-ENDLIST\n")
+	})
+	mux.HandleFunc("/live/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/live/a.ts" {
+			fetches.Add(1)
+		}
+		fmt.Fprint(w, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/live/"), ".ts"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sink := &capture{}
+	err := Run(ctx, Config{
+		URL:            srv.URL + "/live/media.m3u8",
+		PollInterval:   10 * time.Millisecond,
+		Retries:        3,
+		LiveEdgeWindow: time.Hour, // adopt the whole first window
+	}, srv.Client(), slog.New(slog.DiscardHandler), sink)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got := strings.Join(sink.bodies(), " "); got != "a b" {
+		t.Errorf("handed over %q, want %q", got, "a b")
+	}
+	if n := fetches.Load(); n != 1 {
+		t.Errorf("downloaded the repeated segment %d times, want once", n)
+	}
+}

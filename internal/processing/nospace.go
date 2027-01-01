@@ -3,6 +3,9 @@ package processing
 import (
 	"errors"
 	"os/exec"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // errDiskFull is a job that stopped because the disk it writes to is full.
@@ -18,4 +21,11 @@ func ffmpegNoSpace(err error) bool {
 	}
 	code := exitErr.ExitCode()
 	return code == 228 || uint32(code) == 0xffffffe4
+}
+
+// queueNoSpace reports whether the job queue's database could not grow because
+// its disk is full.
+func queueNoSpace(err error) bool {
+	var dbErr *sqlite.Error
+	return errors.As(err, &dbErr) && dbErr.Code() == sqlite3.SQLITE_FULL
 }

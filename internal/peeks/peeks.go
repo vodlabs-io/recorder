@@ -61,7 +61,6 @@ var (
 
 var (
 	streamPattern = regexp.MustCompile(`^[0-9]{1,20}$`)
-	csrfPattern   = regexp.MustCompile(`<meta name="csrf-token" content="([^"]+)"`)
 	// tokenExpiry reads the expiry a stream URL's path token carries:
 	// /<token>,<unix seconds>/.
 	tokenExpiry = regexp.MustCompile(`^/[^/]*,([0-9]{9,11})/`)
@@ -115,8 +114,8 @@ func Open(ctx context.Context, raw string, client *http.Client, userAgent string
 	if userAgent == "" {
 		userAgent = useragent.Fallback
 	}
-	// The join needs the session cookie the site hands out with its pages,
-	// kept apart from the shared client's.
+	// The join needs the cookie the site's session endpoint hands out, kept
+	// apart from the shared client's.
 	jar, _ := cookiejar.New(nil)
 	api := *client
 	api.Jar = jar
@@ -239,18 +238,24 @@ func paid(n json.Number) bool {
 	return err == nil && f > 0
 }
 
-// session reads a page, for the session cookie and the CSRF token the API's
-// POSTs need.
+// session asks the site's session endpoint for the session cookie and the
+// CSRF token the API's POSTs need.
 func (s *Seat) session(ctx context.Context) error {
-	body, err := s.do(ctx, http.MethodGet, "/", nil)
+	body, err := s.do(ctx, http.MethodGet, "/api/pwa/session", nil)
 	if err != nil {
 		return fmt.Errorf("peeks session: %w", err)
 	}
-	m := csrfPattern.FindSubmatch(body)
-	if m == nil {
-		return errors.New("peeks page carries no CSRF token")
+	var r struct {
+		Response string `json:"response"`
+		CSRF     string `json:"csrf"`
 	}
-	s.csrf = string(m[1])
+	if err := json.Unmarshal(body, &r); err != nil {
+		return fmt.Errorf("decode peeks session: %w", err)
+	}
+	if r.CSRF == "" {
+		return fmt.Errorf("peeks session carries no CSRF token: %s", r.Response)
+	}
+	s.csrf = r.CSRF
 	return nil
 }
 

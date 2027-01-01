@@ -136,6 +136,23 @@ export type ServiceState = {
   // clock is that many seconds from its own: nothing can be added or checked
   // until the clock is fixed. Cleared by the next call the service accepts.
   clock_skew_sec?: number;
+  // How many streamers the service lets this recorder track; absent until it
+  // has said.
+  limits?: ServiceLimits;
+};
+
+// ServiceLimits mirrors cloud.Limits.
+export type ServiceLimits = {
+  // The most a recorder may track.
+  streamers: number;
+  // The most this one may track now, those it tracks already included: less
+  // than streamers while other recorders on its network leave it less.
+  available: number;
+  // How many places those hold.
+  network_used: number;
+  // How many streamers no one tracks yet may still be added before midnight
+  // UTC; absent when that is not limited.
+  new_today?: number;
 };
 
 export type DaemonMeta = {
@@ -169,14 +186,84 @@ export type DaemonMeta = {
   // Whether this Recorder is signed in to a VodLabs account (rides the
   // daemon.cloud_account KV key); null until the daemon has written it.
   cloudLinkStatus: CloudLinkStatus | null;
+  // The recorder's own proxy (rides the daemon.proxy KV key); null until the
+  // daemon has written it.
+  proxy: ProxyStatus | null;
+};
+
+// ProxyStep is the connection-test step a proxy failed at.
+export type ProxyStep = "credentials" | "server" | "socks" | "login" | "connect" | "tls";
+
+// ProxyStatus mirrors the daemon.proxy KV doc: the SOCKS5 proxy set in
+// Recorder and whether it works.
+export type ProxyStatus = {
+  enabled: boolean;
+  server?: string; // host:port
+  auth?: boolean; // signs in with a username and password
+  state: "off" | "checking" | "ok" | "failing";
+  step?: ProxyStep;
+  error?: string;
+  checked_at?: number; // unix seconds
+  // The relay on 127.0.0.1 that carries the desktop app's own connections
+  // through the proxy, as host:port, or why it isn't running.
+  relay?: string;
+  relay_error?: string;
+  // When a recording was last refused for streaming over WebRTC, which the
+  // proxy can't carry (unix seconds).
+  webrtc_refused_at?: number;
+  // Changes each time the saved setting does, on or off.
+  setting_rev?: number;
+};
+
+// ProxyState is proxy.get's answer. It never carries the password.
+export type ProxyState = {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username?: string;
+  has_password: boolean;
+  // Why a saved username and password can't be read.
+  login_error?: string;
+  // False where the setting can't be used (a container daemon).
+  available: boolean;
+  status: ProxyStatus;
+};
+
+// ProxySettings is what proxy.set saves and proxy.test tries. A null password
+// keeps the saved one; an empty username removes the saved login.
+export type ProxySettings = {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username: string;
+  password: string | null;
+};
+
+export type ProxyField = "host" | "port" | "username" | "password";
+
+// ProxySaveResult is proxy.set's or proxy.forget's outcome: the new state, or
+// what to correct.
+export type ProxySaveResult =
+  | { ok: true; state: ProxyState }
+  | { ok: false; field?: ProxyField; message: string };
+
+export type ProxyTestResult = {
+  ok: boolean;
+  step?: ProxyStep;
+  error?: string;
+  ms: number;
 };
 
 // RegistrationState mirrors the daemon's registration KV doc. A daemon needs an
 // identity before it can ask the API anything, and obtaining one is the single
-// startup step with no fallback — so a first run without a working connection
-// reports itself here rather than looking like an install that does nothing.
+// startup step with no fallback — so a first run without a working connection,
+// or a start whose keychain is still locked, reports itself here rather than
+// looking like an install that does nothing.
 export type RegistrationState = {
   registered: boolean;
+  // Set, with registered false, when the recorder has an identity but can't
+  // read it, as from a keychain that isn't unlocked yet.
+  locked?: boolean;
   // The last failure, so the UI can say why instead of sending the user to the
   // logs. Absent once registered.
   error?: string;
@@ -224,6 +311,12 @@ export type StorageRoot = {
   error?: string;
 };
 
+// StorageRecheck mirrors vlapi.StorageRecheck (storage.recheck): what the
+// sample the daemon took for the request found.
+export type StorageRecheck = {
+  roots: StorageRoot[];
+};
+
 // DiskStatus mirrors the daemon's disk_status KV doc.
 export type DiskStatus = {
   roots: StorageRoot[];
@@ -246,6 +339,9 @@ export type PlatformLoginView = {
   cookieCount: number;
   healthy: boolean;
   lastCheckedAt: number; // unix seconds, 0 = never checked
+  // The platform turns this account itself away: signing in again with it
+  // won't help, only a different account. healthy is false with it.
+  refused: boolean;
 };
 
 export type StreamersSnapshot = {
@@ -257,6 +353,20 @@ export type StreamersSnapshot = {
   encode: EncodeState;
   // Download queue live state (the local-only download.> KV prefix, likewise).
   downloads: DownloadState;
+  // How Recorder's proxy leaves the desktop app's own windows; the app adds it.
+  proxyWindows?: ProxyWindows;
+  // Every Tag, from the local-only tags.state key. null until the daemon
+  // publishes it, which a daemon without Tags never does.
+  tags: Tag[] | null;
+};
+
+// ProxyWindows is whether the desktop app's sign-in and page windows can open
+// under Recorder's proxy.
+export type ProxyWindows = {
+  // They can use the proxy here, once Recorder starts with it on.
+  supported: boolean;
+  // Why they can't open now, or null when they can.
+  refused: string | null;
 };
 
 // DownloadState is the snapshot's Download queue section: the queue's
@@ -341,6 +451,23 @@ export type DownloadQueue = {
   // Speed limit in bytes a second; 0 is none.
   rate: number;
   allowance?: DownloadAllowance;
+};
+
+// MARK: Tags
+
+// Tag mirrors vlconfig.Tag: a name of the user's own that groups Streamers.
+// color is empty for gray. Streamers are canonical (lowercase) keys, whether
+// or not the Streamer is tracked.
+export type Tag = {
+  name: string;
+  color?: string;
+  streamers: { platform: string; username: string }[];
+};
+
+// TagsState mirrors vlapi.TagsState, the value at tags.state: every Tag,
+// sorted by name.
+export type TagsState = {
+  tags: Tag[];
 };
 
 // EncodeState is the snapshot's encode section: the queue's revision marker
@@ -524,6 +651,52 @@ export type PlatformInfo = {
   // Set for a platform whose streamers can only be recorded once (pages on
   // sites without their own support): there is no channel to monitor.
   no_monitor?: boolean;
+  // Present when the recorder can read who a signed-in user follows there.
+  follows?: unknown;
+};
+
+// FollowedAccount is one account the user follows on a platform. username is
+// in the form streamers are tracked under.
+// PRIVACY: a follow list is shown, and kept nowhere.
+export type FollowedAccount = {
+  username: string;
+  name?: string;
+  avatar?: string;
+  live?: boolean;
+};
+
+// FollowsPage mirrors vlapi.FollowsResponse (platformlogin.follows).
+export type FollowsPage = {
+  accounts: FollowedAccount[];
+  // Entries that name no account Recorder could track.
+  skipped?: number;
+  // Asks for the page after this one; absent on the last.
+  next?: string;
+};
+
+// FollowsResult is a page, or the daemon's refusal: code "sign_in_needed" when
+// the platform has to be signed in to first, or again, and "desktop_needed" when
+// only the desktop app can read its list.
+export type FollowsResult =
+  | { ok: true; page: FollowsPage }
+  | { ok: false; code: string; message: string };
+
+// AddStreamersParams adds several streamers in one step (streamer.add_many).
+// record_off adds them watched but not recorded.
+export type AddStreamersParams = {
+  streamers: { platform: string; username: string }[];
+  tags?: string[];
+  record_off?: boolean;
+};
+
+export type AddStreamersResult = {
+  results: {
+    platform: string;
+    username: string;
+    result: "added" | "already_added" | "refused";
+    // Why it was refused.
+    message?: string;
+  }[];
 };
 
 // CloudInterval mirrors vlapi.CloudInterval: the estimated polling interval for
@@ -633,6 +806,15 @@ export type StartAtLogin = {
   enabled: boolean;
 };
 
+// GoogleSignInState is the desktop app's shared Google sign-in for its
+// platform sign-in windows: whether sharing is on, and whether a signed-in
+// Google account is kept for them. `supported` is false outside the desktop app.
+export type GoogleSignInState = {
+  supported: boolean;
+  shared: boolean;
+  held: boolean;
+};
+
 export type DaemonInfo = {
   version: string;
   // Commit the daemon was built from; empty in a build that was not stamped.
@@ -665,6 +847,8 @@ export type StreamerRef = {
 
 export type AddStreamerParams = StreamerRef & {
   monitor: boolean; // true → add (continuous); false → record_once (one-shot)
+  // Tags the Streamer is given as it is added; missing ones are created.
+  tags?: string[];
 };
 
 // AddStreamerResult mirrors vlapi.AddResponse: the canonical platform/username

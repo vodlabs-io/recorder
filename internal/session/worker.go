@@ -25,6 +25,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/vlstate"
 	"github.com/vodlabs-io/recorder/internal/vodmeta"
 	"github.com/vodlabs-io/recorder/internal/writer"
+	"github.com/vodlabs-io/recorder/internal/writer/hls"
 )
 
 // worker owns a Session for a specific streamer
@@ -49,6 +50,7 @@ type worker struct {
 	selectedStream      *stream.Stream
 	curPart             writer.PartSpec // Layout of the part currently recording, as the writer laid it out
 	recAttempts         int             // Total recording attempts across all parts
+	lastPartErr         error           // What the last recording attempt ended with
 	notifyCh            chan struct{}   // Channel to receive notifications of streamer changes
 	metaCh              chan struct{}   // Channel to receive notifications for the metadata log
 	LagReportCh         chan<- streamer.StreamerKey
@@ -60,9 +62,12 @@ type worker struct {
 	// Split limits resolved at session start. Zero = disabled.
 	splitSize     int64
 	splitDuration time.Duration
-	// splitPending holds the config key of the group a split limit fired
-	// against, or nil when no split is pending.
-	splitPending atomic.Pointer[string]
+	// splitPending names the group a split limit fired against, or is nil when
+	// no split is pending.
+	splitPending atomic.Pointer[splitTarget]
+	// splitPart is closed to have the current part end in mid-stream, nil for a
+	// writer that cannot (see writer.Config.Split).
+	splitPart chan struct{}
 	// Group state. The worker is authoritative for grouping and vodN
 	// numbering: a group is a contiguous run of parts sharing one codec
 	// configuration (parts with equal keys are stream-copy compatible), so
@@ -114,6 +119,9 @@ type worker struct {
 	agoraCodecSet bool
 	// codecMismatched marks a last part that ended on a codec mismatch.
 	codecMismatched bool
+	// skippedVariants names, by quality id, the variants whose video turned out
+	// to be in a codec the recorder cannot convert. Selection passes them over.
+	skippedVariants map[string]bool
 	// restart asks for a fresh check once the session has ended, so a new
 	// session takes over the broadcast this one could not record.
 	restart bool
@@ -160,6 +168,7 @@ func (w *worker) checkpoint(current *currentPart) *checkpoint {
 		PartIndex:     w.output.PartIndex,
 		Current:       current,
 		HLSTail:       w.carryover.HLSTail(),
+		HLSPlace:      w.carryover.HLSPlace(),
 	}
 	if cp.LastByteAt.IsZero() {
 		cp.LastByteAt = w.priorLastByte
@@ -228,6 +237,7 @@ func (w *worker) restore(cp *checkpoint) {
 	w.priorLastByte = cp.lastByte()
 	w.carryover = writer.NewCarryover()
 	w.carryover.SeedHLSTail(cp.HLSTail)
+	w.carryover.SeedHLSPlace(cp.HLSPlace)
 	w.groupsMu.Lock()
 	w.groupSeq = cp.GroupSeq
 	if g := cp.Group; g != nil {
@@ -266,6 +276,11 @@ func (w *worker) foldCrashedPart(cur *currentPart) {
 		}
 		return
 	}
+	if w.resume != nil {
+		if place := readPlace(w.resume.dir, w.SessionID); place != "" {
+			w.carryover.SeedHLSPlace(place)
+		}
+	}
 	part := recording.Part{Index: cur.Index, Bytes: size, StartTime: cur.Start, EndTime: mod, Path: cur.Path}
 	w.output.CurrentPart = part
 	w.output.Parts = append(w.output.Parts, part)
@@ -281,8 +296,9 @@ func (w *worker) foldCrashedPart(cur *currentPart) {
 }
 
 // crashedPartKey works out the codec configuration key of a part whose writer
-// never reported one. An FLV part's is read back from its file. Otherwise a
-// part that did not start on a codec change continues its group's.
+// never reported one. It is read back from what the part left on disk where
+// that tells: an FLV part's file, or an HLS part's segments. Otherwise
+// a part that did not start on a codec change continues its group's.
 func (w *worker) crashedPartKey(cur *currentPart) string {
 	if w.output.WriterName == "flvwriter" && w.config.SanitizeFLV {
 		if f, err := os.Open(cur.Path); err == nil {
@@ -291,6 +307,11 @@ func (w *worker) crashedPartKey(cur *currentPart) string {
 			if key != "" {
 				return key
 			}
+		}
+	}
+	if w.output.WriterName == "hlswriter" {
+		if key, ok := hls.ConfigKeyOf(hlsPartSegments(cur.Path)); ok {
+			return key
 		}
 	}
 	if cur.AfterConfigChange {
@@ -392,6 +413,14 @@ type partGroup struct {
 	stems     []string
 	bytes     int64
 	start     time.Time // start of the group's first part (split_duration clock)
+}
+
+// splitTarget names the group a split limit fired against.
+type splitTarget struct {
+	key string
+	// opening says no group was open yet: the target is the one the current part
+	// opens as it completes, under a config key it only then reports.
+	opening bool
 }
 
 // newWorker creates and initializes a new session worker
@@ -507,7 +536,7 @@ func (w *worker) refreshStreamURL(ctx context.Context) (string, error) {
 	if str == nil || str.Status != streamer.StatusLive {
 		return "", errors.New("streamer is no longer live")
 	}
-	selected := w.inSessionCodec(str.Streams.Select(w.config.Variant))
+	selected := w.inSessionCodec(str.Streams.Without(w.skippedVariants).Select(w.config.Variant))
 	if selected == nil {
 		return "", errors.New("no stream variant to record")
 	}
@@ -545,20 +574,36 @@ func addJitter(d, maxJitter time.Duration) time.Duration {
 	return d + time.Duration(rand.Int63n(int64(maxJitter)))
 }
 
-// activeGroupStats returns the config key, accumulated bytes and start time of
-// the open group — the run the current part extends unless its config turns out
-// to differ, in which case it opens a group of its own and the split check ran
-// against a slightly stale base. The returned key identifies which group that
-// base came from. Nothing is open until the first part completes, so the
+// activeGroupStats returns the accumulated bytes and start time of the open
+// group — the run the current part extends unless its config turns out to
+// differ, in which case it opens a group of its own and the split check ran
+// against a slightly stale base. The returned target identifies which group
+// that base came from. Nothing is open until the first part completes, so the
 // caller's fallback anchors the split_duration clock until then.
-func (w *worker) activeGroupStats(fallbackStart time.Time) (string, int64, time.Time) {
+func (w *worker) activeGroupStats(fallbackStart time.Time) (splitTarget, int64, time.Time) {
 	w.groupsMu.Lock()
 	defer w.groupsMu.Unlock()
 	if w.group == nil {
-		return w.curPartKey, 0, fallbackStart
+		return splitTarget{opening: true}, 0, fallbackStart
 	}
-	return w.group.key, w.group.bytes, w.group.start
+	return splitTarget{key: w.group.key}, w.group.bytes, w.group.start
 }
+
+// closeSplitGroup closes the group a split limit fired against, once the part
+// it ended has joined its own.
+func (w *worker) closeSplitGroup(target splitTarget) {
+	if target.opening {
+		w.groupsMu.Lock()
+		target.key = w.curPartKey
+		w.groupsMu.Unlock()
+	}
+	w.closeGroup(target.key, false)
+}
+
+// splitGrace is how long a part asked to split in mid-stream may take to reach
+// a point another file can start at. One that doesn't is cancelled, and the
+// next part reconnects.
+var splitGrace = 15 * time.Second
 
 // stallTimeout is how long a part may go without a recorded byte before it is
 // abandoned, and the same gap at which the run loop calls the session lagging.
@@ -587,6 +632,9 @@ func (w *worker) listenProgress(
 	// stopping suppresses further sampling once the part is being torn down,
 	// while the loop stays alive to drain the writer's remaining increments.
 	stopping := false
+	// splitBy is when a part asked to split in mid-stream is cancelled instead;
+	// zero while none is asked.
+	var splitBy time.Time
 	for {
 		select {
 		case <-sampleTicker.C:
@@ -605,20 +653,33 @@ func (w *worker) listenProgress(
 				stopping = true
 				cancelRecord()
 			}
+			if !splitBy.IsZero() {
+				if time.Now().After(splitBy) {
+					w.logger.Info("No point to split the stream at; reconnecting")
+					stopping = true
+					cancelRecord()
+				}
+				continue
+			}
 			// Check split limits on the ticker so we don't need to re-check on
 			// every byte increment. CurrentPart.Bytes is owned by this goroutine;
 			// the limit is cumulative over the open group so a run of small
 			// reconnect-parts still closes the group at the configured size/age.
-			groupKey, groupBytesBase, groupStart := w.activeGroupStats(partStart)
+			target, groupBytesBase, groupStart := w.activeGroupStats(partStart)
 			if (w.splitSize > 0 && groupBytesBase+w.output.CurrentPart.Bytes >= w.splitSize) ||
 				(w.splitDuration > 0 && time.Since(groupStart) >= w.splitDuration) {
 				// Record which group tripped: the finishing part may join a
 				// different one if the codec config just changed.
-				w.splitPending.Store(&groupKey)
+				w.splitPending.Store(&target)
 				w.logger.Info("Split limit reached, closing group",
 					"part_index", w.output.CurrentPart.Index,
 					"group_bytes", groupBytesBase+w.output.CurrentPart.Bytes,
 					"group_elapsed", time.Since(groupStart).Round(time.Second))
+				if w.splitPart != nil {
+					splitBy = time.Now().Add(splitGrace)
+					close(w.splitPart)
+					continue
+				}
 				stopping = true
 				cancelRecord()
 			}

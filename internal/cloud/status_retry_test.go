@@ -74,7 +74,7 @@ func TestRetryStatusFetch(t *testing.T) {
 		l := newLimiter(statusFetchRetries + spare)
 		tokens := l.bucket(kindStatus).tokens
 
-		c.retryStatusFetch(context.Background(), log, l, id, kindStatus)
+		c.retryStatusFetch(context.Background(), log, l, id, kindStatus, func() {})
 
 		consumed := (statusFetchRetries + spare) - len(tokens)
 		if consumed != statusFetchRetries {
@@ -86,7 +86,7 @@ func TestRetryStatusFetch(t *testing.T) {
 	t.Run("givingUpReportsTheLastError", func(t *testing.T) {
 		l := newLimiter(statusFetchRetries)
 		h := &recordingHandler{}
-		c.retryStatusFetch(context.Background(), slog.New(h), l, id, kindStatus)
+		c.retryStatusFetch(context.Background(), slog.New(h), l, id, kindStatus, func() {})
 
 		rec, ok := h.find("Giving up on status fetch")
 		if !ok {
@@ -109,7 +109,7 @@ func TestRetryStatusFetch(t *testing.T) {
 	t.Run("givingUpOnAnotherFailureIsAnError", func(t *testing.T) {
 		l := newLimiter(statusFetchRetries)
 		h := &recordingHandler{}
-		c.retryStatusFetch(context.Background(), slog.New(h), l, id, kindStatus)
+		c.retryStatusFetch(context.Background(), slog.New(h), l, id, kindStatus, func() {})
 
 		rec, ok := h.find("Giving up on status fetch")
 		if !ok {
@@ -132,7 +132,7 @@ func TestRetryStatusFetch(t *testing.T) {
 
 		l := newLimiter(statusFetchRetries)
 		h := &recordingHandler{}
-		c.retryStatusFetch(context.Background(), slog.New(h), l, id, kindStatus)
+		c.retryStatusFetch(context.Background(), slog.New(h), l, id, kindStatus, func() {})
 
 		rec, ok := h.find("Giving up on status fetch")
 		if !ok {
@@ -160,7 +160,7 @@ func TestRetryStatusFetch(t *testing.T) {
 
 		l := newLimiter(statusFetchRetries)
 		h := &recordingHandler{}
-		c.retryStatusFetch(context.Background(), slog.New(h), l, id, kindStatus)
+		c.retryStatusFetch(context.Background(), slog.New(h), l, id, kindStatus, func() {})
 
 		if calls != 1 {
 			t.Fatalf("fetched %d times, want 1", calls)
@@ -180,7 +180,7 @@ func TestRetryStatusFetch(t *testing.T) {
 
 		done := make(chan struct{})
 		go func() {
-			c.retryStatusFetch(ctx, log, l, id, kindStatus)
+			c.retryStatusFetch(ctx, log, l, id, kindStatus, func() {})
 			close(done)
 		}()
 		select {

@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"sync/atomic"
 	"testing"
+
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 )
 
 // fakeLookup answers proxied-host lookups from names, and fails for any other
@@ -339,3 +341,36 @@ func TestHTTP1Only(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Through the recorder's own proxy, a name isn't looked up on this machine:
+// the proxy resolves it, and a lookup here would leak it to the local DNS.
+func TestTransportLeavesNamesToTheAppProxy(t *testing.T) {
+	t.Cleanup(func() { appproxy.Apply(appproxy.Settings{}, nil) })
+	lookups := fakeLookup(t, map[string][]string{"internal.example": {"10.1.2.3"}})
+	var hits atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		io.WriteString(w, "ok")
+	}))
+	defer proxy.Close()
+	proxyURL, _ := url.Parse(proxy.URL)
+	client := &http.Client{Transport: Transport(&http.Transport{
+		Proxy:       http.ProxyURL(proxyURL),
+		DialContext: (&net.Dialer{ControlContext: ControlContext}).DialContext,
+	})}
+
+	appproxy.Apply(appproxy.Settings{Enabled: true, Host: "proxy.example", Port: 1080}, nil)
+	resp, err := client.Get("http://internal.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if lookups.Load() != 0 || hits.Load() != 1 {
+		t.Fatalf("lookups %d, proxied %d; want 0 and 1", lookups.Load(), hits.Load())
+	}
+	for _, host := range []string{"localhost", "10.1.2.3", "[::1]"} {
+		if _, err := client.Get("http://" + host + "/"); !errors.Is(err, ErrPrivateAddress) {
+			t.Errorf("%s: %v, want ErrPrivateAddress", host, err)
+		}
+	}
+}

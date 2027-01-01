@@ -101,6 +101,10 @@ func (w *worker) openSession(resumed bool) error {
 		w.logger.Warn("Could not record the session's access", "error", err)
 	}
 
+	if err := vlconfig.ValidateOutputTemplate(w.config.OutputTemplate); err != nil && !resumed {
+		w.logger.Warn("Recording into the default folder layout instead of the output template",
+			"error", err, "out_dir", w.output.BaseOutDir)
+	}
 	if strings.Contains(w.output.BaseOutDir, "{") {
 		w.logger.Warn("Output directory contains unrecognized template placeholders",
 			"out_dir", w.output.BaseOutDir, "template", w.config.OutputTemplate)
@@ -189,10 +193,30 @@ func (w *worker) adoptCodec(codec string) bool {
 	return true
 }
 
+// skipVariant passes over the selected variant, whose video is in a codec the
+// recorder cannot convert, for the next one the preference selects, and
+// reports whether there was one.
+func (w *worker) skipVariant(codec string) bool {
+	str := w.str.Load()
+	if w.selectedStream == nil || str == nil {
+		return false
+	}
+	w.logger.Info("Video codec cannot be recorded; recording another variant",
+		"variant", w.selectedStream.QualityID, "codec", codec)
+	if w.skippedVariants == nil {
+		w.skippedVariants = map[string]bool{}
+	}
+	w.skippedVariants[w.selectedStream.QualityID] = true
+	if str.Streams.Without(w.skippedVariants).Select(w.config.Variant) == nil {
+		return false
+	}
+	return w.initStream(*str) == nil
+}
+
 // initStream initializes/logs stream information and selects the writer
 func (w *worker) initStream(str streamer.StreamerState) error {
 	// Select the stream based on the variant preference
-	selectedStream := w.inSessionCodec(str.Streams.Select(w.config.Variant))
+	selectedStream := w.inSessionCodec(str.Streams.Without(w.skippedVariants).Select(w.config.Variant))
 
 	if w.selectedStream == nil && selectedStream == nil {
 		return fmt.Errorf("stream not found")
@@ -279,7 +303,15 @@ func (w *worker) initPart() error {
 	if w.carryover == nil {
 		w.carryover = writer.NewCarryover()
 	}
+	if w.resume != nil && w.resumeWindow > 0 {
+		w.carryover.OnHLSPlace(placeSaver(w.resume.dir, w.SessionID, w.logger))
+	}
+	w.splitPart = nil
+	if _, ok := w.writer.(writer.StreamSplitter); ok {
+		w.splitPart = make(chan struct{})
+	}
 	w.writerCfg = &writer.Config{
+		Split:     w.splitPart,
 		Carryover: w.carryover,
 		StreamURL: w.selectedStream.URL,
 		Headers:   w.downloadHeaders(),

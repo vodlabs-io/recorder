@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
@@ -145,11 +146,23 @@ func (a *App) resolveArchiveDir(ctx context.Context, strKey streamer.StreamerKey
 	// Mirror the session's relative path under the download folder. If the
 	// download folder has changed since recording (Rel fails or escapes), fall
 	// back to a platform/username/<basename> layout.
-	relDir, err := filepath.Rel(downloadDir, baseOutDir)
-	if err != nil || relDir == ".." || strings.HasPrefix(relDir, ".."+string(filepath.Separator)) {
-		relDir = filepath.Join(strKey.Platform, strKey.Username, filepath.Base(baseOutDir))
+	relDir, inside := archiveRelDir(runtime.GOOS, strKey, downloadDir, baseOutDir)
+	if !inside {
 		a.log.Warn("Session dir is outside the download folder; using fallback archive layout",
 			"base_out_dir", baseOutDir, "rel_dir", relDir)
 	}
 	return raw, relDir
+}
+
+// archiveRelDir returns the folder a session occupies under its Archive folder,
+// as goos names it on disk, and whether baseOutDir is inside the download
+// folder. Outside it, there is no layout to mirror and relDir is
+// platform/username/<basename>.
+func archiveRelDir(goos string, strKey streamer.StreamerKey, downloadDir, baseOutDir string) (relDir string, inside bool) {
+	relDir, err := filepath.Rel(downloadDir, baseOutDir)
+	inside = err == nil && relDir != ".." && !strings.HasPrefix(relDir, ".."+string(filepath.Separator))
+	if !inside {
+		relDir = filepath.Join(strKey.Platform, strKey.Username, filepath.Base(baseOutDir))
+	}
+	return recording.RelDirOnDisk(goos, relDir), inside
 }

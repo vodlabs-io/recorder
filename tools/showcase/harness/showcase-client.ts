@@ -2,6 +2,8 @@ import { wsconnect, type Authenticator } from "@nats-io/nats-core"
 import { DaemonSession } from "@shared/daemon/session"
 import {
   Subjects,
+  FOLLOWS_TIMEOUT_MS,
+  STORAGE_RECHECK_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
   VODS_REV_KEY,
   VODS_PREVIEWS_TIMEOUT_MS,
@@ -12,6 +14,8 @@ import type {
   VODDeleteManyResponse,
   VODCancelMovesResponse,
   AddStreamerResult,
+  AddStreamersResult,
+  FollowsPage,
   VODListPage,
   CloudIntervals,
   ConnectionInfo,
@@ -22,14 +26,18 @@ import type {
   PlatformInfo,
   QuitPrompt,
   StartAtLogin,
+  GoogleSignInState,
+  StorageRecheck,
   StreamersSnapshot,
   UpdateState,
   UserConfig,
   VODPreviews,
 } from "@shared/types"
+import { followsResult } from "@shared/daemon/follows"
 import type { DaemonClient } from "@/lib/daemon/client"
 import { retentionMethods, type RetentionMethods } from "@/lib/daemon/retention-methods"
 import { sharingMethods, type SharingMethods } from "@/lib/daemon/sharing-methods"
+import { tagsMethods, type TagsMethods } from "@/lib/daemon/tags-methods"
 
 // A few requests make the daemon wait on a remote answer before it can reply,
 // so they need a ceiling above the daemon's own.
@@ -54,7 +62,7 @@ export interface ShowcaseDaemonClientOptions {
 // demo daemon answers retention.* with "unavailable", which hides the cleanup
 // UI in shots, and is never signed in, which hides Sharing.
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export interface ShowcaseDaemonClient extends RetentionMethods, SharingMethods {}
+export interface ShowcaseDaemonClient extends RetentionMethods, SharingMethods, TagsMethods {}
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ShowcaseDaemonClient implements DaemonClient {
@@ -86,6 +94,7 @@ export class ShowcaseDaemonClient implements DaemonClient {
       sharingMethods((subject, payload) =>
         this.session.request(subject, payload ?? {}, CLOUD_ROUNDTRIP_TIMEOUT_MS),
       ),
+      tagsMethods((subject, payload) => this.session.request(subject, payload ?? {})),
     )
     this.servers = opts.servers
     this.media = opts.media
@@ -164,6 +173,20 @@ export class ShowcaseDaemonClient implements DaemonClient {
   signOutPlatform = async (platform: string) => {
     await this.session.request(Subjects.platformLoginRemove, { platform })
   }
+  getFollows = (platform: string, page?: string) =>
+    followsResult(() =>
+      this.session.request<FollowsPage>(
+        Subjects.platformLoginFollows,
+        { platform, page },
+        FOLLOWS_TIMEOUT_MS,
+      ),
+    )
+  getGoogleSignIn = () =>
+    Promise.resolve<GoogleSignInState>({ supported: true, shared: false, held: false })
+  setGoogleSignInShared = (shared: boolean) =>
+    Promise.resolve<GoogleSignInState>({ supported: true, shared, held: false })
+  forgetGoogleSignIn = () =>
+    Promise.resolve<GoogleSignInState>({ supported: true, shared: true, held: false })
 
   listVodsPage = (offset: number, limit: number, rescan = false) =>
     this.session.request<VODListPage>(Subjects.vodsList, { offset, limit, rescan })
@@ -250,10 +273,12 @@ export class ShowcaseDaemonClient implements DaemonClient {
     return this.connection
   }
 
-  addStreamer = ({ monitor, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
+  addStreamers = (params: Parameters<DaemonClient["addStreamers"]>[0]) =>
+    this.session.request<AddStreamersResult>(Subjects.streamerAddMany, params)
+  addStreamer = ({ monitor, tags, ...ref }: Parameters<DaemonClient["addStreamer"]>[0]) =>
     this.session.request<AddStreamerResult>(
       monitor ? Subjects.streamerAdd : Subjects.streamerRecordOnce,
-      refPayload(ref),
+      { ...refPayload(ref), ...(tags?.length ? { tags } : {}) },
       CLOUD_ROUNDTRIP_TIMEOUT_MS,
     )
   removeStreamer = (ref: Parameters<DaemonClient["removeStreamer"]>[0]) =>
@@ -308,6 +333,12 @@ export class ShowcaseDaemonClient implements DaemonClient {
     return `${this.media}/${route}?${new URLSearchParams({ dir, file })}`
   }
   getFolderSuggestions = () => Promise.resolve([])
+  recheckStorage = () =>
+    this.session.request<StorageRecheck>(
+      Subjects.storageRecheck,
+      {},
+      STORAGE_RECHECK_TIMEOUT_MS,
+    )
 
   getQuitPrompt = () => Promise.resolve<QuitPrompt | null>(null)
   confirmQuit = () => Promise.resolve(false)

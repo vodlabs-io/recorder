@@ -23,6 +23,52 @@ const aliceStats = JSON.stringify({
 });
 
 describe("StreamerState.snapshot", () => {
+  test("reads tags.state as Tags, never as a Streamer row", () => {
+    const s = new StreamerState();
+    expect(s.snapshot().tags).toBeNull();
+    s.applyKvEntry("streamer.tiktok.alice.state", "PUT", aliceDoc);
+    s.applyKvEntry(
+      "tags.state",
+      "PUT",
+      JSON.stringify({
+        tags: [
+          { name: "FPS", color: "blue", streamers: [{ platform: "tiktok", username: "alice" }] },
+          { name: "Empty", streamers: [] },
+        ],
+      }),
+    );
+    const snap = s.snapshot();
+    expect(snap.streamers.map((v) => v.username)).toEqual(["alice"]);
+    expect(snap.tags).toEqual([
+      { name: "FPS", color: "blue", streamers: [{ platform: "tiktok", username: "alice" }] },
+      { name: "Empty", color: undefined, streamers: [] },
+    ]);
+  });
+
+  test("a malformed tags.state reads as no Tags", () => {
+    const s = new StreamerState();
+    s.applyKvEntry("tags.state", "PUT", "{not json");
+    expect(s.snapshot().tags).toEqual([]);
+  });
+
+  test("reads a login the platform refuses apart from an expired one", () => {
+    const s = new StreamerState();
+    s.applyKvEntry(
+      "platformlogin.bigo.state",
+      "PUT",
+      JSON.stringify({ platform: "bigo", healthy: false, refused: true, captured_at: 1 }),
+    );
+    // A daemon that predates refusals sends no field: an expired login.
+    s.applyKvEntry(
+      "platformlogin.twitch.state",
+      "PUT",
+      JSON.stringify({ platform: "twitch", healthy: false, captured_at: 1 }),
+    );
+    const byPlatform = new Map(s.snapshot().accounts.map((a) => [a.platform, a]));
+    expect(byPlatform.get("bigo")).toMatchObject({ healthy: false, refused: true });
+    expect(byPlatform.get("twitch")).toMatchObject({ healthy: false, refused: false });
+  });
+
   test("maps docs to views and attaches stats via active_session_id", () => {
     const s = new StreamerState();
     s.applyKvEntry("streamer.tiktok.alice.state", "PUT", aliceDoc);

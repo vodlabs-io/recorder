@@ -9,6 +9,10 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/ui/label"
+import { TagPicker } from "@/components/tags/tag-picker"
+import { sameTagName, tagsOf } from "@/lib/tags"
+import { useTagIndex, useTags } from "@/state/use-tags"
 import {
   StreamerOptionFields,
   type TriState,
@@ -57,6 +61,12 @@ export function StreamerOptionsDialog({
   // a streamers.toml option; null until loaded, or on a daemon without cleanup.
   const [protect, setProtect] = useState<boolean | null>(null)
   const [protectWas, setProtectWas] = useState<boolean | null>(null)
+  // Tags belong to the Streamer's identity in streamers.toml, beside its
+  // options; tags.assign saves them.
+  const { supported: tagsSupported } = useTags()
+  const tagIndex = useTagIndex()
+  const [tags, setTags] = useState<string[]>([])
+  const [tagsWere, setTagsWere] = useState<string[]>([])
 
   // Sync local form state from the streamer each time the dialog opens, and
   // (re)load the global defaults so empty fields can show what they inherit.
@@ -75,6 +85,9 @@ export function StreamerOptionsDialog({
       setSplitSize(streamer.splitSize)
       setSplitDuration(streamer.splitDuration)
       setArchiveDir(streamer.archiveDir)
+      const names = tagsOf(tagIndex, streamer.platform, streamer.username).map((t) => t.name)
+      setTags(names)
+      setTagsWere(names)
       setError(null)
       getDaemonClient()
         .getConfig()
@@ -126,6 +139,15 @@ export function StreamerOptionsDialog({
         split_duration: splitDuration.trim() === "" ? null : splitDuration.trim(),
         archive_dir: archiveDir.trim() === "" ? null : archiveDir.trim(),
       })
+      const add = tags.filter((n) => !tagsWere.some((w) => sameTagName(w, n)))
+      const remove = tagsWere.filter((w) => !tags.some((n) => sameTagName(n, w)))
+      if (tagsSupported && (add.length > 0 || remove.length > 0)) {
+        await getDaemonClient().assignTags(
+          [{ platform: streamer.platform, username: streamer.username }],
+          add,
+          remove,
+        )
+      }
       if (protect !== null && protect !== protectWas) {
         await getDaemonClient().setProtectionRule({
           scope: "streamer",
@@ -155,6 +177,15 @@ export function StreamerOptionsDialog({
         </DialogHeader>
 
         <div className="space-y-5 py-2">
+          {tagsSupported && (
+            <div className="grid grid-cols-3 items-center gap-x-4">
+              <Label className="justify-end text-right">Tags</Label>
+              <div className="col-span-2">
+                <TagPicker value={tags} onChange={setTags} />
+              </div>
+            </div>
+          )}
+
           <StreamerOptionFields
             monitor={monitor}
             onMonitorChange={setMonitor}

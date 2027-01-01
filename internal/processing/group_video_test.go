@@ -94,7 +94,7 @@ func TestGroupLostVideo(t *testing.T) {
 func TestVerifyGroupVideoUnprobableIsNotAFailure(t *testing.T) {
 	j := &job{vod: recording.Output{Variant: "best"}}
 	missing := filepath.Join(t.TempDir(), "absent.mp4")
-	if err := j.verifyGroupVideo(context.Background(), slog.New(slog.DiscardHandler), missing); err != nil {
+	if err := j.verifyGroupVideo(context.Background(), slog.New(slog.DiscardHandler), missing, nil); err != nil {
 		t.Errorf("verifyGroupVideo on an unprobable file = %v, want nil", err)
 	}
 }
@@ -124,7 +124,7 @@ func TestVerifyGroupVideoAcceptsARealVideoFile(t *testing.T) {
 	}
 
 	j := &job{vod: recording.Output{Variant: "best"}}
-	if err := j.verifyGroupVideo(context.Background(), slog.New(slog.DiscardHandler), out); err != nil {
+	if err := j.verifyGroupVideo(context.Background(), slog.New(slog.DiscardHandler), out, nil); err != nil {
 		t.Errorf("verifyGroupVideo on a file with video = %v, want nil", err)
 	}
 }

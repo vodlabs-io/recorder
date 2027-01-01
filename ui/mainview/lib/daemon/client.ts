@@ -7,6 +7,8 @@ export type {
   Activity,
   AddStreamerParams,
   AddStreamerResult,
+  AddStreamersParams,
+  AddStreamersResult,
   AppIntent,
   AppUpdateStatus,
   CloudInterval,
@@ -20,6 +22,7 @@ export type {
   DiskStatus,
   FolderSuggestion,
   SpaceState,
+  StorageRecheck,
   StorageRoot,
   DaemonUpdateStatus,
   DownloadAllowance,
@@ -34,6 +37,9 @@ export type {
   EncodeState,
   EncoderList,
   EncoderStatus,
+  FollowedAccount,
+  FollowsPage,
+  FollowsResult,
   InstallPhase,
   LiveStatus,
   MoveFailureReason,
@@ -53,6 +59,13 @@ export type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxyField,
+  ProxySaveResult,
+  ProxySettings,
+  ProxyState,
+  ProxyStatus,
+  ProxyWindows,
+  ProxyTestResult,
   VODFile,
   VODListPage,
   VODPreviews,
@@ -81,6 +94,8 @@ export type {
   ShareStatus,
   ShareVOD,
   ShareVODState,
+  Tag,
+  TagsState,
   VODDeleteOptions,
   VODMarkResult,
 } from "@shared/types";
@@ -88,15 +103,20 @@ export type {
 import type { RetentionMethods } from "./retention-methods";
 import type { SharingMethods } from "./sharing-methods";
 import type { DownloadMethods } from "./download-methods";
+import type { TagsMethods } from "./tags-methods";
 
 import type {
   VODDeleteOptions,
   FolderSuggestion,
+  StorageRecheck,
   StartAtLogin,
+  GoogleSignInState,
   VODDeleteManyResponse,
   VODCancelMovesResponse,
   AddStreamerParams,
   AddStreamerResult,
+  AddStreamersParams,
+  AddStreamersResult,
   AppIntent,
   CloudIntervals,
   ConnectionInfo,
@@ -104,6 +124,7 @@ import type {
   EncodeJob,
   EncodeQueue,
   EncoderList,
+  FollowsResult,
   PlatformInfo,
   QuitPrompt,
   SetPlatformLoginParams,
@@ -115,6 +136,10 @@ import type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxySaveResult,
+  ProxySettings,
+  ProxyState,
+  ProxyTestResult,
   VODListPage,
   VODPreviews,
 } from "@shared/types";
@@ -152,6 +177,8 @@ export type DaemonCapabilities = {
   // Recordings play in the page, through the URLs below once prepareMedia
   // resolves.
   inPagePlayer: boolean;
+  // Settings › Network: the recorder's own proxy. Desktop only.
+  proxySettings: boolean;
 };
 
 // RecordingStreamUrls play a whole recording in the page: an HLS playlist of
@@ -163,7 +190,8 @@ export type RecordingStreamUrls = {
   thumbnails: string;
 };
 
-export interface DaemonClient extends RetentionMethods, SharingMethods, DownloadMethods {
+export interface DaemonClient
+  extends RetentionMethods, SharingMethods, DownloadMethods, TagsMethods {
   readonly capabilities: DaemonCapabilities;
 
   // Queries
@@ -193,9 +221,20 @@ export interface DaemonClient extends RetentionMethods, SharingMethods, Download
   getErrorReports(): Promise<ErrorReportsState>;
   setErrorReports(enabled: boolean): Promise<ErrorReportsState>;
   sendBugReport(req: BugReportRequest): Promise<BugReportResult>;
+  // The recorder's own SOCKS5 proxy (capabilities.proxySettings only). The
+  // password can be written but never read back; testProxy tests the given
+  // settings, or the saved ones when null.
+  getProxy(): Promise<ProxyState>;
+  setProxy(s: ProxySettings): Promise<ProxySaveResult>;
+  testProxy(s: ProxySettings | null): Promise<ProxyTestResult>;
+  forgetProxyLogin(): Promise<ProxySaveResult>;
   // Folders mounted into a container daemon, offered as suggestions in the
   // folder settings. Empty for any other daemon.
   getFolderSuggestions(): Promise<FolderSuggestion[]>;
+  // recheckStorage samples the Storage roots now rather than at the daemon's
+  // next tick, for a user who has just fixed one. The daemon also retries the
+  // moves into every reachable folder and rescans the VOD Archive.
+  recheckStorage(): Promise<StorageRecheck>;
   retryConnect(): Promise<ConnectionInfo>;
 
   // vodlabs.io account. startCloudSignIn mints a link code and returns the
@@ -205,15 +244,27 @@ export interface DaemonClient extends RetentionMethods, SharingMethods, Download
   // Third-party platform logins (Accounts page) for recording login-restricted
   // streams. PRIVACY: logins are captured and stored locally and NEVER sent to
   // the vodlabs cloud. platformLogin runs the desktop webview sign-in flow
-  // (capability webviewLogin only) and resolves true once a login was captured,
-  // false if the user closed the window without signing in. setPlatformCookies
+  // (capability webviewLogin only), signed out first with fresh, and resolves
+  // true once a login was captured, false if the user closed the window without
+  // signing in. setPlatformCookies
   // is the advanced paste path available everywhere. signOutPlatform removes the
   // stored login (and, on desktop, clears the login webview's own session data).
   // All three resolve once the daemon has stored/removed the login; the resulting
   // account status arrives via the snapshot (snapshot.accounts).
-  platformLogin(platform: string): Promise<boolean>;
+  platformLogin(platform: string, opts?: { fresh?: boolean }): Promise<boolean>;
   setPlatformCookies(params: SetPlatformLoginParams): Promise<void>;
   signOutPlatform(platform: string): Promise<void>;
+  // getFollows reads one page of who the user follows on a platform they are
+  // signed in to: the first without page, else the one a reply's next named.
+  // Only for a platform whose entry carries follows. PRIVACY: the list goes to
+  // no one but this window, which keeps it only while it is shown.
+  getFollows(platform: string, page?: string): Promise<FollowsResult>;
+  // The Google sign-in the desktop app's platform sign-in windows share: kept
+  // between them, so "Continue with Google" needs no new Google sign-in.
+  // Opt-in; turning it off forgets the kept sign-in. Elsewhere unsupported.
+  getGoogleSignIn(): Promise<GoogleSignInState>;
+  setGoogleSignInShared(shared: boolean): Promise<GoogleSignInState>;
+  forgetGoogleSignIn(): Promise<GoogleSignInState>;
 
   // VOD Archive. listVodsPage returns one page of the daemon's listing; the
   // paging loop (progressive render, rev-conditional refresh) lives in the UI
@@ -269,6 +320,9 @@ export interface DaemonClient extends RetentionMethods, SharingMethods, Download
 
   // Streamer mutations (resolve to a daemon status string)
   addStreamer(params: AddStreamerParams): Promise<AddStreamerResult>;
+  // addStreamers adds several by platform and username in one step, answering
+  // for each. Unlike addStreamer it doesn't check that they exist first.
+  addStreamers(params: AddStreamersParams): Promise<AddStreamersResult>;
   removeStreamer(ref: StreamerRef): Promise<string>;
   removeAllStreamers(): Promise<string>;
   disableStreamer(ref: StreamerRef): Promise<string>;

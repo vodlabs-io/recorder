@@ -34,6 +34,7 @@ import {
 } from "@sentry/core";
 import { scrubBreadcrumb, scrubEvent } from "../../../shared/report-scrub";
 import { daemonLogDir } from "./daemon-process";
+import { proxiedFetch } from "./proxy-gate";
 
 // The recorder project's public client key, as in internal/errreport.
 const DSN =
@@ -89,7 +90,7 @@ class HostClient extends Client<HostOptions> {
 
 function fetchTransport(options: BaseTransportOptions): Transport {
   return createTransport(options, async (req) => {
-    const res = await fetch(options.url, { method: "POST", body: req.body as BodyInit });
+    const res = await proxiedFetch(options.url, { method: "POST", body: req.body as BodyInit });
     return {
       statusCode: res.status,
       headers: {

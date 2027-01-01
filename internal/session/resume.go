@@ -93,6 +93,9 @@ type checkpoint struct {
 	// HLSTail names the segments the session recorded last (see
 	// hlsingest.Tail), so the part a resume starts does not repeat them.
 	HLSTail []string `json:"hls_tail,omitempty"`
+	// HLSPlace is how far into the broadcast the session had got, on an origin
+	// that keeps all of it. The part in progress keeps its own (see place.go).
+	HLSPlace string `json:"hls_place,omitempty"`
 	// InterruptedAt is when the session stopped, zero while it records.
 	InterruptedAt time.Time `json:"interrupted_at,omitzero"`
 	Reason        string    `json:"reason,omitempty"`
@@ -191,36 +194,24 @@ func (s *resumeStore) path(sessionID string) string {
 	return filepath.Join(s.dir, sessionID+".json")
 }
 
-// save atomically writes cp to its file.
+// save atomically writes cp to its file, which then holds the session's place in
+// the broadcast.
 func (s *resumeStore) save(cp *checkpoint) error {
 	cp.Version = checkpointVersion
 	data, err := json.Marshal(cp)
 	if err != nil {
 		return fmt.Errorf("marshal checkpoint: %w", err)
 	}
-	tmp, err := os.CreateTemp(s.dir, ".checkpoint-*")
-	if err != nil {
-		return fmt.Errorf("create checkpoint: %w", err)
+	if err := replaceFile(s.path(cp.SessionID), data); err != nil {
+		return fmt.Errorf("save checkpoint: %w", err)
 	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return fmt.Errorf("write checkpoint: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return fmt.Errorf("close checkpoint: %w", err)
-	}
-	if err := os.Rename(tmpName, s.path(cp.SessionID)); err != nil {
-		os.Remove(tmpName)
-		return fmt.Errorf("rename checkpoint into place: %w", err)
-	}
+	removePlace(s.dir, cp.SessionID)
 	return nil
 }
 
 // remove deletes a session's checkpoint file.
 func (s *resumeStore) remove(sessionID string) {
+	removePlace(s.dir, sessionID)
 	// One left behind is finished again at the next start, which processing's
 	// idempotent jobs make harmless.
 	_ = os.Remove(s.path(sessionID))
@@ -325,10 +316,9 @@ func broadcastOver(cp *checkpoint, str streamer.StreamerState) bool {
 	return true
 }
 
-// hlsPartHashes names the segments of an HLS part on disk, in recording order:
-// the order its playlist lists them, or by file name where the playlist is
-// unreadable.
-func hlsPartHashes(dir string) []string {
+// hlsPartSegments lists the segment files of an HLS part on disk, in recording
+// order: from its playlist, or from the folder when the playlist lists none.
+func hlsPartSegments(dir string) []string {
 	var names []string
 	if data, err := os.ReadFile(filepath.Join(dir, "index.m3u8")); err == nil {
 		for _, line := range strings.Split(string(data), "\n") {
@@ -350,9 +340,19 @@ func hlsPartHashes(dir string) []string {
 		}
 		sort.Strings(names)
 	}
-	hashes := make([]string, 0, len(names))
-	for _, name := range names {
-		body, err := os.ReadFile(filepath.Join(dir, name))
+	for i, name := range names {
+		names[i] = filepath.Join(dir, name)
+	}
+	return names
+}
+
+// hlsPartHashes names an HLS part's segments on disk by their content, in
+// recording order.
+func hlsPartHashes(dir string) []string {
+	segments := hlsPartSegments(dir)
+	hashes := make([]string, 0, len(segments))
+	for _, path := range segments {
+		body, err := os.ReadFile(path)
 		if err != nil {
 			continue
 		}
