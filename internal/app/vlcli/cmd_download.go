@@ -129,8 +129,12 @@ func (a *App) runDownloadsList(ctx context.Context, cmd *cli.Command) error {
 		fmt.Printf("Speed limit: %s a second\n", humanize.IBytes(uint64(q.Rate)))
 	}
 	if al := q.Allowance; al != nil && al.AllowanceBytes > 0 {
-		fmt.Printf("Today's allowance: %s of %s left, renews %s\n", humanize.IBytes(uint64(max(al.RemainingBytes, 0))),
-			humanize.IBytes(uint64(al.AllowanceBytes)), al.ResetsAt.Local().Format("Jan 2 15:04"))
+		renews := ""
+		if !al.ResetsAt.IsZero() {
+			renews = ", renews " + al.ResetsAt.Local().Format("Jan 2 15:04")
+		}
+		fmt.Printf("Today's allowance: %s of %s left%s\n", humanize.IBytes(uint64(max(al.RemainingBytes, 0))),
+			humanize.IBytes(uint64(al.AllowanceBytes)), renews)
 	}
 	if len(q.Downloads) == 0 {
 		fmt.Printf("No downloads. Add one with: %s download <link>\n", RootCommandName)

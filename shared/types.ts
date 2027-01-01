@@ -330,7 +330,8 @@ export type DownloadJob = {
 export type DownloadAllowance = {
   allowance_bytes: number;
   remaining_bytes: number;
-  resets_at: string;
+  // Missing once it has passed, until the backend reports the next.
+  resets_at?: string;
 };
 
 // DownloadQueue mirrors download.Queue (download.list).

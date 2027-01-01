@@ -30,7 +30,7 @@ import {
   progressOf,
   rateOptions,
   statusText,
-  whenText,
+  renewsText,
 } from "@/lib/downloads"
 import {
   ChevronsUp,
@@ -127,7 +127,7 @@ function AllowanceLine({ allowance }: { allowance: DownloadAllowance }) {
   return (
     <p className="text-xs text-muted-foreground">
       Today's allowance: {formatBytes(left)} of {formatBytes(allowance.allowance_bytes)} left
-      {allowance.resets_at ? `, renews ${whenText(new Date(allowance.resets_at))}` : ""}.
+      {renewsText(allowance)}.
     </p>
   )
 }
