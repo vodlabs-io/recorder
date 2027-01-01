@@ -10,11 +10,13 @@ package hls
 import (
 	"fmt"
 	"hash/fnv"
+
+	"github.com/vodlabs-io/recorder/internal/mpegts"
 )
 
 const (
-	tsPacketSize  = 188
-	tsSyncByte    = 0x47
+	tsPacketSize  = mpegts.PacketSize
+	tsSyncByte    = mpegts.SyncByte
 	streamTypeAAC = 0x0f // ISO/IEC 13818-7 audio with ADTS transport syntax
 	// maxADTSGather bounds how many payload bytes are gathered from the first
 	// audio PES while looking for an ADTS header.
@@ -39,13 +41,13 @@ func tsAudioConfig(body []byte) (cfg [4]byte, ok bool) {
 		}
 		start := pkt[1]&0x40 != 0
 		pid := int(pkt[1]&0x1f)<<8 | int(pkt[2])
-		payload, okp := tsPayload(pkt)
+		payload, okp := mpegts.Payload(pkt)
 		if !okp {
 			continue
 		}
 		switch {
 		case pid == 0 && start && pmtPID < 0:
-			pmtPID = patPMTPID(payload)
+			pmtPID = mpegts.PMTPID(payload)
 		case pid == pmtPID && start && audioPID < 0:
 			audioPID = pmtAACPID(payload)
 		case pid == audioPID && audioPID >= 0:
@@ -74,59 +76,13 @@ func tsAudioConfig(body []byte) (cfg [4]byte, ok bool) {
 	return cfg, false
 }
 
-// tsPayload returns a packet's payload, skipping any adaptation field.
-func tsPayload(pkt []byte) ([]byte, bool) {
-	afc := (pkt[3] >> 4) & 0x3
-	i := 4
-	if afc&0x2 != 0 {
-		i += 1 + int(pkt[4])
-	}
-	if afc&0x1 == 0 || i >= len(pkt) {
-		return nil, false
-	}
-	return pkt[i:], true
-}
-
-// patPMTPID returns the PMT PID of the first program in a PAT section, or -1.
-func patPMTPID(p []byte) int {
-	if len(p) < 1 {
-		return -1
-	}
-	p = p[1+int(p[0]):] // pointer field
-	if len(p) < 8 || p[0] != 0x00 {
-		return -1
-	}
-	secLen := int(p[1]&0x0f)<<8 | int(p[2])
-	end := min(3+secLen-4, len(p)) // CRC excluded
-	for i := 8; i+4 <= end; i += 4 {
-		program := int(p[i])<<8 | int(p[i+1])
-		if program != 0 { // 0 names the network PID
-			return int(p[i+2]&0x1f)<<8 | int(p[i+3])
-		}
-	}
-	return -1
-}
-
 // pmtAACPID returns the PID of the first ADTS AAC stream in a PMT section, or -1.
 func pmtAACPID(p []byte) int {
-	if len(p) < 1 {
-		return -1
-	}
-	p = p[1+int(p[0]):]
-	if len(p) < 12 || p[0] != 0x02 {
-		return -1
-	}
-	secLen := int(p[1]&0x0f)<<8 | int(p[2])
-	end := min(3+secLen-4, len(p))
-	progInfoLen := int(p[10]&0x0f)<<8 | int(p[11])
-	for i := 12 + progInfoLen; i+5 <= end; {
-		streamType := p[i]
-		pid := int(p[i+1]&0x1f)<<8 | int(p[i+2])
-		esInfoLen := int(p[i+3]&0x0f)<<8 | int(p[i+4])
-		if streamType == streamTypeAAC {
-			return pid
+	streams, _ := mpegts.PMTStreams(p)
+	for _, st := range streams {
+		if st.Type == streamTypeAAC {
+			return st.PID
 		}
-		i += 5 + esInfoLen
 	}
 	return -1
 }

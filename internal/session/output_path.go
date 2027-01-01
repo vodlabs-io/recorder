@@ -5,12 +5,18 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/recording"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
 )
+
+// hostOS is the system whose folder naming rules session folders follow; tests
+// set it to check another system's.
+var hostOS = runtime.GOOS
 
 // datetimeLayout is the {datetime} placeholder's layout. The VOD Archive reads
 // a session folder named this way back as the session's start.
@@ -19,17 +25,25 @@ const datetimeLayout = "2006-01-02_15-04-05-0700"
 // sessionLogName is the log every session keeps in its folder.
 const sessionLogName = "session.log"
 
+// outputTemplate returns the template a session's folder is built from: tmpl,
+// or vlconfig.DefaultOutputTemplate when tmpl is empty or a full path (see
+// vlconfig.ValidateOutputTemplate), so a config saved with one still records.
+func outputTemplate(tmpl string) string {
+	if tmpl == "" || vlconfig.ValidateOutputTemplate(tmpl) != nil {
+		return vlconfig.DefaultOutputTemplate
+	}
+	return tmpl
+}
+
 // renderOutputDir expands an output-path template into a directory path relative
 // to the download folder. tmpl supports the placeholders documented in
-// default_config.toml; unrecognized {tokens} are left verbatim. An empty tmpl
-// falls back to vlconfig.DefaultOutputTemplate.
+// default_config.toml; unrecognized {tokens} are left verbatim. tmpl is read
+// through outputTemplate.
 //
 // All calendar components use t's local time (matching {datetime}'s offset);
 // {timestamp} is the only UTC value (Unix epoch seconds).
 func renderOutputDir(tmpl, platform, username, sessionID string, t time.Time) string {
-	if tmpl == "" {
-		tmpl = vlconfig.DefaultOutputTemplate
-	}
+	tmpl = outputTemplate(tmpl)
 	return strings.NewReplacer(
 		"{platform}", platform,
 		"{username}", username,
@@ -64,10 +78,11 @@ func renderOutputDir(tmpl, platform, username, sessionID string, t time.Time) st
 //   - A folder that already exists, such as two Streamers starting in the
 //     same second under {platform}/{datetime}, is never joined: the session
 //     ID is added to the name.
+//
+// The path returned is the one a listing of the download folder shows (see
+// recording.DirOnDisk), as the VOD Archive finds a session's work by it.
 func sessionDir(downloadDir, tmpl, platform, username, sessionID string, t time.Time) (string, error) {
-	if tmpl == "" {
-		tmpl = vlconfig.DefaultOutputTemplate
-	}
+	tmpl = outputTemplate(tmpl)
 	rel := filepath.Clean(renderOutputDir(tmpl, platform, username, sessionID, t))
 	dir := filepath.Join(downloadDir, rel)
 	if !namesSessionsApart(tmpl) {
@@ -79,7 +94,7 @@ func sessionDir(downloadDir, tmpl, platform, username, sessionID string, t time.
 			dir += "_" + stamp
 		}
 	}
-	return claimDir(dir, sessionID)
+	return claimDir(recording.DirOnDisk(hostOS, downloadDir, dir), sessionID)
 }
 
 // namesSessionsApart reports whether tmpl gives every session of a Streamer a

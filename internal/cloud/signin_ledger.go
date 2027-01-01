@@ -12,10 +12,11 @@ import (
 )
 
 // signInScarce names the platforms that stop showing a web login any room once
-// it has made too many signed-in lookups, around a hundred, however slowly they
-// were made. The account is the user's own, so a lookup is made only when a
-// recording needs it: one to start each broadcast, and one for each fresh
-// stream URL the recording asks for.
+// it has made too many signed-in lookups. How many is not known: logins were
+// turned away after under a hundred lookups made in quick succession, and after
+// a week of a few dozen a day. The account is the user's own, so a lookup is
+// made only when a recording needs it: one to start each broadcast, and one for
+// each fresh stream URL the recording asks for.
 var signInScarce = map[string]bool{
 	"bigo": true,
 }
@@ -33,9 +34,10 @@ const (
 	// ending.
 	signInEcho = time.Minute
 	// signInBudget is how many signed-in lookups one platform's login may make in
-	// any signInBudgetWindow, about half the count at which logins were seen
-	// banned. It bounds every shorter stretch too.
-	signInBudget       = 48
+	// any signInBudgetWindow. It slows a login's spending and bounds every
+	// shorter stretch, but does not keep the platform from turning the account
+	// away.
+	signInBudget       = 24
 	signInBudgetWindow = 24 * time.Hour
 )
 

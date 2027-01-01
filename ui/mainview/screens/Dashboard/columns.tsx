@@ -30,6 +30,8 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { TagChip } from "@/components/tags/tag-chip"
 import { Switch } from "@/components/ui/switch"
 import {
   DropdownMenu,
@@ -57,6 +59,7 @@ import StatusIndicator, {
   STATUS_BADGE_CLASSES,
 } from "@/components/ui/status-indicator"
 import { cn, relativeTimeFromUnix } from "@/lib/utils"
+import { matchesTagSearch } from "@/lib/tags"
 import { streamerInitials, streamerLabel } from "@shared/streamer-label"
 import { refPayload } from "@shared/daemon/subjects"
 import {
@@ -67,8 +70,10 @@ import {
 } from "@/data/supported-platforms"
 import {
   getDaemonClient,
+  inBackground,
   type SetStreamerOptionsParams,
   type StreamerView,
+  type Tag,
 } from "@/lib/daemon"
 import {
   STATUS_LABELS,
@@ -228,7 +233,7 @@ function RemoveStreamerButton({
             ref={confirmRef}
             className="bg-destructive"
             onClick={() => {
-              client.removeStreamer(streamerRef(s))
+              inBackground(client.removeStreamer(streamerRef(s)))
               setOpen(false)
             }}
           >
@@ -245,8 +250,56 @@ function RemoveStreamerButton({
 // in the column's accessor because TanStack caches a row's accessor values on
 // first read and rebuilds rows only when `data` changes: a count read from a
 // closure would freeze at whatever the archive listing held the first time the
-// column was sorted, and no later count would dislodge it.
-export type DashboardRow = StreamerView & { vodCount: number }
+// column was sorted, and no later count would dislodge it. tags rides along
+// for the same reason: search reads it.
+export type DashboardRow = StreamerView & { vodCount: number; tags: readonly Tag[] }
+
+// rowKey identifies a row across pushes, for the selection.
+export function rowKey(s: { platform: string; username: string }): string {
+  return `${s.platform}/${s.username}`
+}
+
+// MAX_ROW_TAGS is how many Tag chips fit after a name; the rest go in a "+N"
+// whose tooltip names them.
+const MAX_ROW_TAGS = 2
+
+function RowTags({ tags, onTagClick }: { tags: readonly Tag[]; onTagClick: (name: string) => void }) {
+  if (tags.length === 0) return null
+  const shown = tags.slice(0, MAX_ROW_TAGS)
+  const rest = tags.slice(MAX_ROW_TAGS)
+  return (
+    <span className="flex shrink-0 items-center gap-1">
+      {shown.map((t) => (
+        <TagChip
+          key={t.name}
+          name={t.name}
+          color={t.color}
+          title={`Show streamers tagged ${t.name}`}
+          onClick={() => onTagClick(t.name)}
+        />
+      ))}
+      {rest.length > 0 && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span className="text-xs text-muted-foreground tabular-nums">+{rest.length}</span>
+            }
+          />
+          <TooltipContent>{rest.map((t) => t.name).join(", ")}</TooltipContent>
+        </Tooltip>
+      )}
+    </span>
+  )
+}
+
+// RowSelection is what the selection column needs from the screen.
+export type RowSelection = {
+  isSelected: (row: DashboardRow) => boolean
+  toggle: (row: DashboardRow, shiftKey: boolean) => void
+  // The page's checkbox: every row on the page, some of them, or none.
+  pageState: "all" | "some" | "none"
+  togglePage: () => void
+}
 
 // vodArchiveHref links to the VOD Archive seeded with one streamer's filter.
 // The archive filters on identity, not on the label: a display name is mutable
@@ -266,13 +319,46 @@ export function buildColumns({
   onEditOptions,
   onCancelMove,
   vodsLoaded,
+  onTagClick,
+  selection,
 }: {
   disabled: boolean
   onEditOptions: (s: StreamerView) => void
   onCancelMove: (s: StreamerView) => void
   vodsLoaded: boolean
+  onTagClick: (name: string) => void
+  // The rows the selection bar acts on.
+  selection: RowSelection
 }): ColumnDef<typeof dashboardFeatures, DashboardRow>[] {
   return [
+    {
+      id: "select",
+      enableHiding: false,
+      enableSorting: false,
+      meta: { cellClassName: "w-6 pr-0" },
+      header: () => (
+        <Checkbox
+          aria-label="Select the streamers on this page"
+          checked={selection.pageState === "all"}
+          indeterminate={selection.pageState === "some"}
+          onCheckedChange={() => selection.togglePage()}
+        />
+      ),
+      cell: ({ row }) => (
+        <Checkbox
+          aria-label={`Select ${streamerLabel(row.original)}`}
+          checked={selection.isSelected(row.original)}
+          // onClick rather than onCheckedChange: a shift-click selects the
+          // range from the last row clicked, without selecting the text
+          // between.
+          onMouseDown={(e) => e.shiftKey && e.preventDefault()}
+          onClick={(e) => {
+            e.preventDefault()
+            selection.toggle(row.original, e.shiftKey)
+          }}
+        />
+      ),
+    },
     {
       id: "indicator",
       enableHiding: false,
@@ -304,6 +390,14 @@ export function buildColumns({
       // click-to-filter on the recording cards, which filters by the exact
       // username, keeps working on platforms that have a display name.
       accessorFn: (row) => [row.displayName, row.username].filter(Boolean).join(" "),
+      // Search also finds a Streamer by its Tags' names, without making them
+      // part of the sort key.
+      filterFn: (row, columnId, value) => {
+        const q = String(value ?? "").toLowerCase()
+        if (q === "") return true
+        const label = String(row.getValue(columnId) ?? "").toLowerCase()
+        return label.includes(q) || matchesTagSearch(row.original.tags, q.trim())
+      },
       enableHiding: false,
       meta: { cellClassName: "w-full max-w-0" },
       header: sortableHeader("Streamer"),
@@ -326,6 +420,7 @@ export function buildColumns({
             >
               {label}
             </bdi>
+            <RowTags tags={s.tags} onTagClick={onTagClick} />
           </div>
         )
       },
@@ -351,7 +446,9 @@ export function buildColumns({
     },
     {
       id: "last_live",
-      accessorFn: (row) => row.lastLiveStart ?? 0,
+      accessorFn: (row) => row.lastLiveStart ?? undefined,
+      // An unknown time comes last whichever way the column is sorted.
+      sortUndefined: "last",
       header: sortableHeader("Last Live"),
       // Blank only when the time is genuinely unknown — a live streamer's
       // current run is the last time it went live, recording or not.
@@ -412,7 +509,7 @@ export function buildColumns({
             checked={s.monitor}
             disabled={disabled || blocked}
             onCheckedChange={(monitor) =>
-              client.setStreamerOptions(optionsParams(s, { monitor }))
+              inBackground(client.setStreamerOptions(optionsParams(s, { monitor })))
             }
           />
         )
@@ -448,9 +545,11 @@ export function buildColumns({
             checked={s.record}
             disabled={locked}
             onCheckedChange={(record) =>
-              record
-                ? client.enableStreamer(streamerRef(s))
-                : client.disableStreamer(streamerRef(s))
+              inBackground(
+                record
+                  ? client.enableStreamer(streamerRef(s))
+                  : client.disableStreamer(streamerRef(s)),
+              )
             }
           />
         )
@@ -509,7 +608,7 @@ export function buildColumns({
                     table renders, so it can never be reading a staler status
                     than the row the user just clicked. */}
                 <DropdownMenuItem
-                  onClick={() => client.checkStreamer(streamerRef(s))}
+                  onClick={() => inBackground(client.checkStreamer(streamerRef(s)))}
                 >
                   <RefreshCw />
                   <span>Check now</span>
@@ -520,7 +619,7 @@ export function buildColumns({
                     instead, which the daemon supplies for every platform. */}
                 {channelURL && (
                   <DropdownMenuItem
-                    onClick={() => client.openExternal(channelURL)}
+                    onClick={() => inBackground(client.openExternal(channelURL))}
                   >
                     <Eye />
                     <span>Open in browser</span>

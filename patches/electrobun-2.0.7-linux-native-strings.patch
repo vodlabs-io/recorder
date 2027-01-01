@@ -1,0 +1,126 @@
+diff --git a/package/src/native/linux/nativeWrapper.cpp b/package/src/native/linux/nativeWrapper.cpp
+index 5247378..680cb0d 100644
+--- a/package/src/native/linux/nativeWrapper.cpp
++++ b/package/src/native/linux/nativeWrapper.cpp
+@@ -156,6 +156,29 @@ using electrobun::OperationGuard;
+ // Ensure the exported functions have appropriate visibility
+ #define ELECTROBUN_EXPORT __attribute__((visibility("default")))
+ 
++// Optional webview event handler that takes ownership of the event strings.
++static std::atomic<WebviewEventHandler> g_ownedWebviewEventHandler{nullptr};
++
++extern "C" ELECTROBUN_EXPORT void setOwnedWebviewEventHandler(WebviewEventHandler handler) {
++    g_ownedWebviewEventHandler.store(handler);
++}
++
++// Frees a string this library allocated and handed over: an owned webview
++// event's name and detail, or a string an export returned.
++extern "C" ELECTROBUN_EXPORT void freeNativeString(char* str) {
++    free(str);
++}
++
++// Sends a webview event as heap copies of name and detail. A registered owned
++// handler receives them and must release both with freeNativeString; without
++// one they go to the view's handler and are never freed.
++static void sendWebviewEvent(WebviewEventHandler viewHandler, uint32_t webviewId,
++                             const char* name, const char* detail) {
++    if (!viewHandler) return;
++    WebviewEventHandler owned = g_ownedWebviewEventHandler.load();
++    (owned ? owned : viewHandler)(webviewId, strdup(name), strdup(detail ? detail : ""));
++}
++
+ static std::once_flag g_xlibThreadsOnce;
+ static std::atomic<bool> g_xlibThreadsInitialized{false};
+ 
+@@ -1507,8 +1530,7 @@ public:
+ 
+                 std::string eventData = "{\"url\":\"" + escapedUrl +
+                                        "\",\"isCmdClick\":true,\"modifierFlags\":0}";
+-                // Use strdup to create persistent copies for the FFI callback
+-                webview_event_handler_(webview_id_, strdup("new-window-open"), strdup(eventData.c_str()));
++                sendWebviewEvent(webview_event_handler_, webview_id_, "new-window-open", eventData.c_str());
+                 traceCEFNavigation(webview_id_, "cancel-modifier-navigation", url);
+                 return true;  // Cancel navigation
+             }
+@@ -1539,7 +1561,7 @@ public:
+             }
+             std::string eventData = "{\"url\":\"" + escapedUrl + "\",\"allowed\":" +
+                                    (shouldAllow ? "true" : "false") + "}";
+-            webview_event_handler_(webview_id_, strdup("will-navigate"), strdup(eventData.c_str()));
++            sendWebviewEvent(webview_event_handler_, webview_id_, "will-navigate", eventData.c_str());
+         }
+ 
+         traceCEFNavigation(webview_id_, shouldAllow ? "allow-navigation" : "deny-navigation", url);
+@@ -1583,7 +1605,7 @@ public:
+         if (frame->IsMain() && webview_event_handler_) {
+             std::string url = frame->GetURL().ToString();
+             traceCEFNavigation(webview_id_, "load-start", url);
+-            webview_event_handler_(webview_id_, strdup("did-commit-navigation"), strdup(url.c_str()));
++            sendWebviewEvent(webview_event_handler_, webview_id_, "did-commit-navigation", url.c_str());
+         }
+         if (frame->IsMain() && !owner_detached_.load() && load_commit_callback_) {
+             load_commit_callback_();
+@@ -1596,7 +1618,7 @@ public:
+         if (frame->IsMain() && webview_event_handler_) {
+             std::string url = frame->GetURL().ToString();
+             traceCEFNavigation(webview_id_, "load-end", url, httpStatusCode);
+-            webview_event_handler_(webview_id_, strdup("did-navigate"), strdup(url.c_str()));
++            sendWebviewEvent(webview_event_handler_, webview_id_, "did-navigate", url.c_str());
+         }
+         
+         // Call load end callback for deferred operations (like transparency)
+@@ -3743,8 +3765,7 @@ public:
+ 
+                     std::string eventData = "{\"url\":\"" + escapedUrl +
+                                            "\",\"isCmdClick\":true,\"modifierFlags\":0}";
+-                    // Use strdup to create persistent copies for the FFI callback
+-                    impl->eventHandler(impl->webviewId, strdup("new-window-open"), strdup(eventData.c_str()));
++                    sendWebviewEvent(impl->eventHandler, impl->webviewId, "new-window-open", eventData.c_str());
+ 
+                     webkit_policy_decision_ignore(decision);
+                     return TRUE;
+@@ -3775,7 +3796,7 @@ public:
+                 }
+                 std::string eventData = "{\"url\":\"" + escapedUrl + "\",\"allowed\":" +
+                                        (shouldAllow ? "true" : "false") + "}";
+-                impl->eventHandler(impl->webviewId, strdup("will-navigate"), strdup(eventData.c_str()));
++                sendWebviewEvent(impl->eventHandler, impl->webviewId, "will-navigate", eventData.c_str());
+             }
+ 
+             // Block navigation if not allowed
+@@ -3851,20 +3872,20 @@ public:
+             const char* uri = webkit_web_view_get_uri(webview);
+             switch (event) {
+                 case WEBKIT_LOAD_STARTED:
+-                    impl->eventHandler(impl->webviewId, "load-started", uri);
++                    sendWebviewEvent(impl->eventHandler, impl->webviewId, "load-started", uri);
+                     break;
+                 case WEBKIT_LOAD_REDIRECTED:
+-                    impl->eventHandler(impl->webviewId, "load-redirected", uri);
++                    sendWebviewEvent(impl->eventHandler, impl->webviewId, "load-redirected", uri);
+                     break;
+                 case WEBKIT_LOAD_COMMITTED:
+-                    impl->eventHandler(impl->webviewId, "load-committed", uri);
+-                    impl->eventHandler(impl->webviewId, "did-commit-navigation", uri);
++                    sendWebviewEvent(impl->eventHandler, impl->webviewId, "load-committed", uri);
++                    sendWebviewEvent(impl->eventHandler, impl->webviewId, "did-commit-navigation", uri);
+                     break;
+                 case WEBKIT_LOAD_FINISHED:
+-                    impl->eventHandler(impl->webviewId, "load-finished", uri);
++                    sendWebviewEvent(impl->eventHandler, impl->webviewId, "load-finished", uri);
+                     // Only fire did-navigate event if navigation wasn't blocked
+                     if (!impl->lastNavigationWasBlocked) {
+-                        impl->eventHandler(impl->webviewId, "did-navigate", uri);
++                        sendWebviewEvent(impl->eventHandler, impl->webviewId, "did-navigate", uri);
+                     }
+                     break;
+             }
+@@ -3874,7 +3895,7 @@ public:
+     static gboolean onLoadFailed(WebKitWebView* webview, WebKitLoadEvent event, gchar* uri, GError* error, gpointer user_data) {
+         WebKitWebViewImpl* impl = static_cast<WebKitWebViewImpl*>(user_data);
+         if (impl->eventHandler) {
+-            impl->eventHandler(impl->webviewId, "load-failed", uri);
++            sendWebviewEvent(impl->eventHandler, impl->webviewId, "load-failed", uri);
+         }
+         return FALSE;
+     }

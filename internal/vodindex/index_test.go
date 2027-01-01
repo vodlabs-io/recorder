@@ -486,3 +486,55 @@ func TestIndexRescanPicksUpRecoveredRoot(t *testing.T) {
 		t.Errorf("%d sessions after recovery, want 2", len(res.Sessions))
 	}
 }
+
+// A root that comes back is reused from its last listing, even across a
+// restart while it was away. A file rewritten in place leaves its folder's
+// timestamp alone, so a reused entry keeps the old size and a re-read does not.
+func TestIndexReusesARootThatComesBack(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "nas")
+	dir := filepath.Join(archive, "p", "u", "s")
+	writeFile(t, filepath.Join(dir, "vod.mp4"), 10)
+	snap := filepath.Join(t.TempDir(), "vod-index.json")
+	roots := func() []string { return []string{archive} }
+
+	ix1 := New(roots, nil, time.Hour)
+	if err := ix1.SetSnapshotPath(snap); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(waitScan(t, ix1).Sessions); got != 1 {
+		t.Fatalf("first scan: %d sessions, want 1", got)
+	}
+
+	if err := os.Rename(archive, archive+"-off"); err != nil {
+		t.Fatal(err)
+	}
+	ix1.ForceRescan()
+	if res := waitScan(t, ix1); len(res.Sessions) != 0 || len(res.UnavailableRoots) != 1 {
+		t.Fatalf("while away: %d sessions, unavailable %v", len(res.Sessions), res.UnavailableRoots)
+	}
+	ix1.saveSnapshot()
+
+	ix2 := New(roots, nil, time.Hour)
+	if err := ix2.SetSnapshotPath(snap); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(archive+"-off", archive); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "vod.mp4"), 20)
+	if err := os.Chtimes(dir, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+
+	res := waitScan(t, ix2)
+	if len(res.Sessions) != 1 || len(res.UnavailableRoots) != 0 {
+		t.Fatalf("after return: %d sessions, unavailable %v", len(res.Sessions), res.UnavailableRoots)
+	}
+	if got := res.Sessions[0].Files[0].Bytes; got != 10 {
+		t.Errorf("file size %d: the returning root was re-read instead of reused", got)
+	}
+}

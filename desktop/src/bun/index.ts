@@ -13,11 +13,13 @@ import type {
   VODCancelMovesResponse,
   VODPreviews,
   AddStreamerResult,
+  AddStreamersResult,
   AppIntent,
   CloudIntervals,
   ConnectionInfo,
   DaemonInfo,
   EncodeQueue,
+  FollowsPage,
   PlatformInfo,
   QuitPrompt,
   SetPlatformLoginParams,
@@ -28,6 +30,11 @@ import type {
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxySettings,
+  ProxyState,
+  ProxyTestResult,
+  StorageRecheck,
+  StreamersSnapshot,
 } from "../../../shared/types";
 import {
   getStartAtLogin,
@@ -40,10 +47,13 @@ import { connect } from "@nats-io/transport-node";
 import { followErrorReports, initErrorReports } from "./error-reports";
 import { DaemonSession } from "../../../shared/daemon/session";
 import { DaemonError } from "../../../shared/daemon/connection";
+import { proxySaveResult } from "../../../shared/daemon/proxy";
+import { followsResult } from "../../../shared/daemon/follows";
 import {
   PLATFORM_LOGIN_REFRESH_SUBJECT,
   Subjects,
   BUG_REPORT_TIMEOUT_MS,
+  STORAGE_RECHECK_TIMEOUT_MS,
   VODS_DELETE_TIMEOUT_MS,
   RETENTION_SUBJECTS,
   RETENTION_TIMEOUT_MS,
@@ -51,12 +61,15 @@ import {
   SHARING_TIMEOUT_MS,
   DOWNLOAD_SUBJECTS,
   DOWNLOAD_TIMEOUT_MS,
+  TAGS_SUBJECTS,
   RETENTION_STATUS_KEY,
   VODS_REV_KEY,
   ENCODE_QUEUE_REV_KEY,
   VODS_PREVIEWS_TIMEOUT_MS,
   VODS_THUMBNAIL_TIMEOUT_MS,
   refPayload,
+  PROXY_TEST_TIMEOUT_MS,
+  FOLLOWS_TIMEOUT_MS,
 } from "../../../shared/daemon/subjects";
 import { countPendingWork, hasPendingWork } from "../../../shared/daemon/pending-work";
 import {
@@ -67,6 +80,7 @@ import {
   TRAY_OPEN_RECORDINGS,
   TRAY_PAUSE_ENCODING,
   TRAY_QUIT,
+  TRAY_RECHECK_STORAGE,
   TRAY_RESUME_ENCODING,
   type TrayMenuItem,
 } from "./tray-menu";
@@ -77,13 +91,30 @@ import { applyWindowIcon } from "./win-window-icon";
 import { disableWindowTabbing } from "./macos-window-tabbing";
 import { acquireSingleInstanceLock } from "./single-instance";
 import {
+  cannotReadLogins,
+  closeLoginWindows,
   refreshPlatformLogin,
   runPlatformLogin,
   signOutPlatform,
 } from "./platform-login";
-import { subscribeBrowserFetch } from "./browser-context";
+import { closeBrowserContexts, subscribeBrowserFetch } from "./browser-context";
+import {
+  forgetGoogleSignIn,
+  getGoogleSignIn,
+  recoverGoogleSignIn,
+  setGoogleSignInShared,
+} from "./google-sign-in";
+import { dropListenersOnClose } from "./window-listeners";
 import { CleanupNotifier } from "./cleanup-notify";
-import { subscribeStreamSniff } from "./stream-sniff";
+import { closeStreamSniff, subscribeStreamSniff } from "./stream-sniff";
+import {
+  onProxyChange,
+  onProxyWindowsChange,
+  proxyWindows,
+  setProxyStatus,
+  startProxyWindows,
+} from "./proxy-gate";
+import { loadWindowsProxy } from "./webview-proxy";
 import {
   DEFAULT_BIN_REPO,
   discardCachedDaemon,
@@ -136,7 +167,7 @@ const session = new DaemonSession({
     // webview also pulls the snapshot on mount).
     onSnapshot: (snap) => {
       try {
-        rpc.send.streamersChanged(snap);
+        rpc.send.streamersChanged(forWindow(snap));
         return true;
       } catch {
         return false; // transport not ready
@@ -148,6 +179,9 @@ const session = new DaemonSession({
     // Independent of webview visibility — the download and the native
     // notification should happen even when closed to the tray.
     onKvEntryChanged: (key) => {
+      if (key === PROXY_STATUS_KEY) {
+        setProxyStatus(session.snapshot().daemon.proxy);
+      }
       if (key === "daemon.version" || key === "daemon.upstream_version") {
         void daemonUpdater.check();
       }
@@ -186,6 +220,42 @@ const appUpdater = new AppUpdater();
 // auto-downloads that binary, and can restart the daemon onto it. See
 // daemon-update.ts. Both updaters push through one combined UpdateState.
 const daemonUpdater = new DaemonUpdater(daemonHost());
+
+// MARK: Proxy
+// While Recorder's proxy is on, nothing here may connect directly: requests go
+// through the daemon's relay (proxy-gate.ts). The windows take the proxy the
+// setting had at launch, where the platform allows; while it says otherwise
+// they stay closed, and avatars are left out of the window's snapshot.
+const PROXY_STATUS_KEY = "daemon.proxy";
+
+function forWindow(snap: StreamersSnapshot): StreamersSnapshot {
+  const w = proxyWindows();
+  const out = { ...snap, proxyWindows: { supported: w.supported, refused: w.refused } };
+  if (w.refused !== null && snap.streamers.some((s) => s.avatarUrl)) {
+    out.streamers = snap.streamers.map((s) => ({ ...s, avatarUrl: undefined }));
+  }
+  return out;
+}
+
+onProxyChange((on) => {
+  console.log(`[proxy] Recorder's proxy is ${on ? "on" : "off"}`);
+  void appUpdater.check();
+});
+onProxyWindowsChange((w) => {
+  if (w.stale) {
+    closeLoginWindows();
+    closeBrowserContexts();
+    closeStreamSniff();
+  }
+  try {
+    rpc.send.streamersChanged(forWindow(session.snapshot()));
+  } catch {
+    /* transport not ready; the webview pulls the snapshot on mount */
+  }
+});
+// Before the first window, and reads config.toml, so a change from here on is
+// noticed.
+startProxyWindows(loadWindowsProxy());
 
 let connection: ConnectionInfo = { state: "connecting" };
 // Whether the connected daemon runs in a container (Docker owns its lifecycle).
@@ -257,7 +327,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       openPath: async ({ path }) => Utils.openPath(path),
 
       getConnection: () => connection,
-      getSnapshot: () => session.snapshot(),
+      getSnapshot: () => forWindow(session.snapshot()),
       getPlatforms: () => session.request<PlatformInfo[]>(Subjects.platforms),
       getCloudIntervals: () =>
         session.request<CloudIntervals>(Subjects.cloudIntervals),
@@ -285,6 +355,14 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         ),
       sendBugReport: (r: BugReportRequest) =>
         session.request<BugReportResult>(Subjects.reportsBug, r, BUG_REPORT_TIMEOUT_MS),
+      getProxy: () => session.request<ProxyState>(Subjects.proxyGet),
+      setProxy: (s: ProxySettings) =>
+        proxySaveResult(() => session.request<ProxyState>(Subjects.proxySet, s)),
+      testProxy: ({ settings }) =>
+        session.request<ProxyTestResult>(Subjects.proxyTest, { settings }, PROXY_TEST_TIMEOUT_MS),
+      forgetProxyLogin: () =>
+        proxySaveResult(() => session.request<ProxyState>(Subjects.proxyForget)),
+      recheckStorage: () => recheckStorage(),
       getStartAtLogin: async () => ({
         supported: startAtLoginSupported(),
         enabled: await getStartAtLogin(),
@@ -303,7 +381,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       // never sent to the vodlabs cloud. platformLogin opens the webview flow;
       // setPlatformCookies is the advanced paste path; signOutPlatform removes
       // the login and clears the login webview's own data.
-      platformLogin: ({ platform }) => runPlatformLogin(session, platform),
+      platformLogin: ({ platform, fresh }) => runPlatformLogin(session, platform, fresh),
       setPlatformCookies: async ({
         platform,
         account,
@@ -313,6 +391,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
           platform,
           account,
           cookie_header: cookieHeader,
+          sign_in: true,
         });
         return true;
       },
@@ -320,6 +399,17 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         await signOutPlatform(session, platform);
         return true;
       },
+      getFollows: ({ platform, page }) =>
+        followsResult(() =>
+          session.request<FollowsPage>(
+            Subjects.platformLoginFollows,
+            { platform, page },
+            FOLLOWS_TIMEOUT_MS,
+          ),
+        ),
+      getGoogleSignIn: () => getGoogleSignIn(),
+      setGoogleSignInShared: ({ shared }) => setGoogleSignInShared(shared),
+      forgetGoogleSignIn: () => forgetGoogleSignIn(),
 
       // Quit flow. getQuitPrompt lets a freshly-opened window pull a prompt it
       // may have missed (the push can fire before the webview mounts).
@@ -349,11 +439,11 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         pendingIntent = null;
         return intent;
       },
-      addStreamer: async ({ monitor, ...ref }) => {
+      addStreamer: async ({ monitor, tags, ...ref }) => {
         try {
           return await session.request<AddStreamerResult>(
             monitor ? Subjects.streamerAdd : Subjects.streamerRecordOnce,
-            refPayload(ref),
+            { ...refPayload(ref), ...(tags?.length ? { tags } : {}) },
             CLOUD_ROUNDTRIP_TIMEOUT_MS,
           );
         } catch (e) {
@@ -363,6 +453,8 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
           throw e;
         }
       },
+      addStreamers: (params) =>
+        session.request<AddStreamersResult>(Subjects.streamerAddMany, params),
       removeStreamer: (ref: StreamerRef) =>
         mutate(Subjects.streamerRemove, refPayload(ref)),
       removeAllStreamers: () => mutate(Subjects.streamerRemoveAll, {}),
@@ -446,6 +538,12 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
           throw new Error(`not a Download queue subject: ${subject}`);
         }
         return session.request(subject, payload ?? {}, DOWNLOAD_TIMEOUT_MS);
+      },
+      tagsRequest: ({ subject, payload }) => {
+        if (!TAGS_SUBJECTS.has(subject)) {
+          throw new Error(`not a Tags subject: ${subject}`);
+        }
+        return session.request(subject, payload ?? {});
       },
       cancelMoves: ({ platform, username }) =>
         session.request<VODCancelMovesResponse>(
@@ -870,6 +968,7 @@ async function onConnected(info: DaemonInfo): Promise<void> {
   void daemonUpdater.check();
   startLoginRefresh();
   startBrowserFetch();
+  void recoverGoogleSignIn();
   // The user may have changed their answer with vod since the last connect.
   session
     .request<ErrorReportsState>(Subjects.reportsGet)
@@ -959,6 +1058,11 @@ async function refreshAllLogins(): Promise<void> {
       await refreshOneLogin(l.platform);
     }
   } catch (err) {
+    if (cannotReadLogins(err)) {
+      // The user's to fix, and asked again on the next sweep.
+      console.warn("platform login refresh skipped:", err.message);
+      return;
+    }
     console.error("platform login refresh sweep failed:", err);
   }
 }
@@ -1186,6 +1290,9 @@ function createMainWindow(): void {
   });
   lastNativeFrame = null;
   mainWindow = win;
+  // A close to the tray destroys the window and a reopen builds a new one, so
+  // the listeners below must go with it.
+  dropListenersOnClose(win, win.webview);
   // Electrobun never gives a Windows window an icon, so set it ourselves — this
   // also settles the class icon every later window inherits. No-op off Windows.
   // See win-window-icon.ts.
@@ -1333,6 +1440,7 @@ function onTrayClicked(event: unknown): void {
   else if (action === TRAY_OPEN_RECORDINGS) void openRecordingsFolder();
   else if (action === TRAY_PAUSE_ENCODING) void setEncodingPaused(true);
   else if (action === TRAY_RESUME_ENCODING) void setEncodingPaused(false);
+  else if (action === TRAY_RECHECK_STORAGE) void recheckStorageFromTray();
   else if (action === TRAY_INSTALL_UPDATE) installUpdatesFromTray();
   else if (route) showAppIntent({ route });
   else showMainWindow(); // "" = bare icon click, "open" = menu item
@@ -1411,6 +1519,30 @@ async function refreshPlatformNames(): Promise<void> {
 function trayActionFailed(title: string, err: unknown): void {
   console.error(`${title}:`, err);
   Utils.showNotification({ title, body: err instanceof Error ? err.message : String(err) });
+}
+
+function recheckStorage(): Promise<StorageRecheck> {
+  return session.request<StorageRecheck>(
+    Subjects.storageRecheck,
+    {},
+    STORAGE_RECHECK_TIMEOUT_MS,
+  );
+}
+
+// A folder that is back drops out of the menu by itself, so only one that is
+// still unavailable needs saying.
+async function recheckStorageFromTray(): Promise<void> {
+  try {
+    const { roots } = await recheckStorage();
+    const down = roots.filter((r) => r.state === "unknown");
+    if (down.length === 0) return;
+    Utils.showNotification({
+      title: down.length === 1 ? "Folder still unavailable" : "Folders still unavailable",
+      body: down.map((r) => r.paths[0]).join("\n"),
+    });
+  } catch (err) {
+    trayActionFailed("Couldn't check the folders", err);
+  }
 }
 
 // Finished recordings end up in the archive folder when there is one.

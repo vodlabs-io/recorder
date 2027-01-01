@@ -201,10 +201,14 @@ func parseProbe(out []byte, path string) (ProbeResult, error) {
 	}
 
 	if res.VideoCodec == "" {
-		return res, fmt.Errorf("ffprobe %s: no video stream found", path)
+		return res, fmt.Errorf("ffprobe %s: %w", path, ErrNoVideo)
 	}
 	return res, nil
 }
+
+// ErrNoVideo is the error Probe wraps for a file with no video stream. The
+// result still carries the file's audio and duration.
+var ErrNoVideo = errors.New("no video stream found")
 
 // parseRate parses ffprobe's "num/den" rate, 0 when it is missing or 0/0.
 func parseRate(s string) float64 {

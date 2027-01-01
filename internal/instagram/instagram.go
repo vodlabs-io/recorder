@@ -8,11 +8,13 @@
 // the seat reads the manifest for the renditions and for how far the broadcast
 // has got, and publishes the numbered segments as HLS playlists that it serves
 // itself, starting from the first segment: a broadcast noticed minutes after it
-// began is recorded from its beginning.
+// began is recorded from its beginning. A recording that stops and goes on, even
+// in a new process, tells the seat its Place and is given what follows it.
 package instagram
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -20,6 +22,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -139,6 +142,8 @@ type segment struct {
 	init     string
 	duration float64
 	start    time.Time
+	// run names the encoder's run that numbered it.
+	run string
 	// discontinuity reports a new encoder generation starting here.
 	discontinuity bool
 }
@@ -155,10 +160,12 @@ type rendition struct {
 	media     string // the numbered segment template in use
 	next      int64  // the next number to list; zero until the first read
 	segments  []segment
-	// published is how many of segments the playlist has offered so far, and
-	// fetched how many of them have been asked for.
+	// published is how many of segments the playlist has offered so far,
+	// fetched how many of them have been asked for, and recorded how many are
+	// known to be recorded.
 	published int
 	fetched   int
+	recorded  int
 	// polled reports that something is reading this rendition's playlist.
 	polled bool
 	// advancedAt is when published last moved.
@@ -194,12 +201,15 @@ type Seat struct {
 	readAt    time.Time // when the manifest was last read
 	lastGood  time.Time // when it last answered with something to record
 	first     int64     // the number the broadcast's segments start from
+	after     *place    // where an earlier seat's recording stopped, if known
 	ended     bool
 }
 
 // Open reads the broadcast's manifest and holds a seat on it until ctx ends or
 // Close is called. client makes every request but the playlists Client serves.
-func Open(ctx context.Context, raw string, client *http.Client, userAgent string, logger *slog.Logger) (*Seat, error) {
+// after is the Place an earlier seat's recording got to, to carry on right
+// after it; empty, or a place in another broadcast, starts from the beginning.
+func Open(ctx context.Context, raw string, client *http.Client, userAgent, after string, logger *slog.Logger) (*Seat, error) {
 	id, manifest, err := Parse(raw)
 	if err != nil {
 		return nil, err
@@ -245,7 +255,10 @@ func Open(ctx context.Context, raw string, client *http.Client, userAgent string
 		cancel()
 		return nil, ErrEnded
 	}
-	if n, ok := resumePoint(id); ok {
+	s.after = findPlace(after, id, m)
+	if s.after != nil {
+		s.first = s.after.Number + 1
+	} else if n, ok := resumePoint(id); ok {
 		s.first = n
 	} else {
 		s.first = s.firstAvailable(openCtx, m)
@@ -261,9 +274,92 @@ func Open(ctx context.Context, raw string, client *http.Client, userAgent string
 	return s, nil
 }
 
+// place is how far into a broadcast a recording has got. Segments are named by
+// number, the same number in every rendition, within one run of the encoder.
+type place struct {
+	Broadcast string `json:"broadcast"`
+	Run       string `json:"run"`
+	// Number is the last segment recorded.
+	Number int64 `json:"number"`
+	// Audio is the last segment recorded of the audio rendition. Zero when there
+	// was none.
+	Audio int64 `json:"audio,omitempty"`
+}
+
+// Place names how far the recording has got once the segment at the address
+// segment is recorded, with the audio rendition's up to the one at audio, or
+// none when that is empty. It is for a later Open, in this process or another,
+// and empty when the seat published no such segment.
+func (s *Seat) Place(segment, audio string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at, ok := s.bySegment[segment]
+	if !ok {
+		return ""
+	}
+	at.rendition.recorded = at.index + 1
+	seg := at.rendition.segments[at.index]
+	p := place{Broadcast: s.id, Run: seg.run, Number: seg.number}
+	if at.rendition.audio {
+		p.Audio = seg.number
+	} else if at, ok := s.bySegment[audio]; ok {
+		if a := at.rendition.segments[at.index]; a.run == seg.run {
+			p.Audio = a.number
+		}
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// findPlace reads the Place a recording of broadcast id got to. It is nil when
+// there is none, or when the encoder has started a new run since, whose segments
+// are numbered apart from those the place counts.
+func findPlace(raw, id string, m *mpd) *place {
+	var p place
+	if json.Unmarshal([]byte(raw), &p) != nil || p.Broadcast != id || p.Run == "" || p.Number < 1 {
+		return nil
+	}
+	for _, period := range m.Periods {
+		for _, set := range period.Sets {
+			for i := range set.Reps {
+				if encoderRun(set.Reps[i].Template.Timeline.Predicted) == p.Run {
+					return &p
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// encoderRun is the name a numbered segment template gives the encoder's run. It
+// is the file's: "../ID/dash-lp-hd-v/123_0-$Number$.m4v?ms=m_C" is of the run
+// "123_0-$Number$", as is the same file in every other rendition's folder.
+func encoderRun(template string) string {
+	name, _, _ := strings.Cut(template, "?")
+	name = path.Base(name)
+	return strings.TrimSuffix(name, path.Ext(name))
+}
+
+// firstOf is the number rep's segments are read from.
+func (s *Seat) firstOf(rep *mpdRep) int64 {
+	switch p := s.after; {
+	case p == nil || !rep.audio():
+		return s.first
+	case p.Audio > 0:
+		return p.Audio + 1
+	default:
+		// No audio was recorded: start early enough to cover the first video
+		// segment, whose audio need not begin with it.
+		return p.Number
+	}
+}
+
 // resumePoints remembers how far this process has read each broadcast, so that
-// a seat taken again after a failure carries on rather than reading the whole
-// broadcast over.
+// a new recording of it carries on after a failure rather than reading the whole
+// broadcast over. A recording that knows its own Place goes by that instead.
 var resumePoints = struct {
 	sync.Mutex
 	numbers map[string]int64
@@ -317,7 +413,8 @@ func (s *Seat) noteResumePoint() {
 		if n := r.segments[r.fetched-1].number; reached == 0 || n < reached {
 			reached = n
 		}
-		finished = finished && r.fetched == len(r.segments)
+		finished = finished && r.fetched == len(r.segments) &&
+			(r.recorded == 0 || r.recorded == len(r.segments))
 	}
 	switch {
 	case reached > 0 && finished:
@@ -671,7 +768,7 @@ func (s *Seat) applyRep(m *mpd, rep *mpdRep) {
 	discontinuity := false
 	switch {
 	case r.next == 0:
-		r.next = s.first
+		r.next = s.firstOf(rep)
 		if r.next == 0 {
 			r.next = firstListed
 		}
@@ -681,6 +778,7 @@ func (s *Seat) applyRep(m *mpd, rep *mpdRep) {
 		r.next = firstListed
 	}
 	r.media = tl.Predicted
+	run := encoderRun(tl.Predicted)
 
 	// What is no longer listed is placed between the broadcast's start and the
 	// segments the manifest does list.
@@ -696,7 +794,7 @@ func (s *Seat) applyRep(m *mpd, rep *mpdRep) {
 			s.log.Warn("Unreadable Instagram segment address", "error", err)
 			return
 		}
-		seg := segment{number: n, url: u, init: init, duration: nominalSegment / 1000.0, discontinuity: discontinuity}
+		seg := segment{number: n, url: u, init: init, run: run, duration: nominalSegment / 1000.0, discontinuity: discontinuity}
 		discontinuity = false
 		position := origin + int64(float64(n-firstNumber)*msPerSegment)
 		if i := n - firstListed; i >= 0 {

@@ -34,6 +34,10 @@ authorityKeyIdentifier = keyid
 `;
 
 const hasOpenSSL = Bun.which("openssl") !== null;
+// The script runs under bash in the Linux release job. Windows has no bash of
+// its own: Git Bash or WSL stand in with their own path rules, and OpenSSL
+// writes CRLF there. So the tests run on Linux and macOS only.
+const isWindows = process.platform === "win32";
 let dir = "";
 
 function openssl(...args: string[]): string {
@@ -98,7 +102,7 @@ function subjects(p12Path: string): string[] {
 		.map((line) => line.replace(/.*CN ?= ?/, ""));
 }
 
-describe.skipIf(!hasOpenSSL)("macos-signing-chain.sh", () => {
+describe.skipIf(!hasOpenSSL || isWindows)("macos-signing-chain.sh", () => {
 	beforeAll(() => {
 		dir = mkdtempSync(join(tmpdir(), "signing-chain-"));
 		writeFileSync(join(dir, "ext.cnf"), EXTENSIONS);

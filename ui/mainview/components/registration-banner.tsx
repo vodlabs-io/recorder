@@ -11,8 +11,11 @@ import { appStore } from "@/state/app-state"
 // broken install rather than a machine that could not reach the network on
 // its first run.
 //
-// Only ever shown before a first successful registration — the credentials are
-// on disk afterwards, and a later outage is an ordinary connection problem.
+// It also explains one that has registered but can't read its identity, most
+// often because it started before the system keychain was unlocked.
+//
+// Never shown once the daemon has its identity: a later outage is an ordinary
+// connection problem.
 export function RegistrationBanner() {
   const registration = appStore((s) => s.daemon.registration)
   const blocked = appStore((s) => s.daemon.blocked)
@@ -24,13 +27,17 @@ export function RegistrationBanner() {
   return (
     <Banner className={PAGE_BANNER} icon={AlertTriangle}>
       <span className="font-medium">
-        This recorder could not reach the VodLabs service to set itself up
+        {registration.locked
+          ? "This recorder can't read its saved identity"
+          : "This recorder could not reach the VodLabs service to set itself up"}
       </span>
       <span className="text-muted-foreground">
         {" "}
         It keeps retrying in the background, and everything here starts working
-        once it succeeds. Until then it cannot tell whether anyone is live.
-        Check this machine's internet connection.
+        once it succeeds. Until then it cannot tell whether anyone is live.{" "}
+        {registration.locked
+          ? "If this computer's keychain is locked, unlock it."
+          : "Check this machine's internet connection."}
       </span>
       {registration.error ? (
         <span className="mt-1 block text-xs text-muted-foreground">

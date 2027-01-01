@@ -22,6 +22,7 @@ func (a *App) configCommand() *cli.Command {
 			a.configPathCommand(),
 			a.configEditCommand(),
 			a.configErrorReportsCommand(),
+			a.configLoginKeyCommand(),
 		},
 	}
 }

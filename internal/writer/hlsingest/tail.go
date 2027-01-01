@@ -18,10 +18,16 @@ const tailSize = 128
 // A segment is named by a hash of the bytes handed to the Sink, which an
 // archiving Sink writes to disk verbatim, so the Tail of a part cut off by a
 // crash can be rebuilt from its files.
+//
+// On an Origin that keeps the whole Broadcast it also remembers the recording's
+// place in it, for the next ingest to read on from.
 type Tail struct {
 	mu     sync.Mutex
 	hashes []string
 	set    map[string]bool
+	place  string
+	// onPlace, when set, receives each new place.
+	onPlace func(place string)
 }
 
 // NewTail returns a Tail holding hashes, oldest first.
@@ -77,4 +83,61 @@ func (t *Tail) Hashes() []string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return append([]string(nil), t.hashes...)
+}
+
+// Place is how far into the Broadcast the recording has got, on an Origin that
+// keeps all of it. Empty on any other, and before the first segment. Its content
+// means something only to the Origin's seat.
+func (t *Tail) Place() string {
+	if t == nil {
+		return ""
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.place
+}
+
+// SetPlace restores the place an earlier run of the Session got to.
+func (t *Tail) SetPlace(place string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.place = place
+}
+
+// OnPlace has save called with the recording's place after each segment that
+// moves it, on the ingest goroutine, for a Session to keep across a restart. It
+// must be set before the ingest starts.
+func (t *Tail) OnPlace(save func(place string)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.onPlace = save
+}
+
+// reach moves the recording's place on.
+func (t *Tail) reach(place string) {
+	if place == "" {
+		return
+	}
+	t.mu.Lock()
+	t.place = place
+	save := t.onPlace
+	t.mu.Unlock()
+	if save != nil {
+		save(place)
+	}
+}
+
+// placeSink keeps tail's place at the last segment the Sink took.
+type placeSink struct {
+	Sink
+	place func(segment, audio string) string
+	tail  *Tail
+}
+
+func (s placeSink) Segment(seg Segment, body []byte) error {
+	if err := s.Sink.Segment(seg, body); err != nil {
+		return err
+	}
+	s.tail.reach(s.place(seg.URI, seg.AudioURI))
+	return nil
 }

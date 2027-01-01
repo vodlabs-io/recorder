@@ -1,4 +1,4 @@
-import type { DownloadJob, DownloadProgress } from "@shared/types"
+import type { DownloadAllowance, DownloadJob, DownloadProgress } from "@shared/types"
 
 // Wording and choices for the Downloads screen, shared with its tests.
 
@@ -91,6 +91,14 @@ export function whenText(at: Date, now: Date = new Date()): string {
   const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
   if (at.toDateString() === now.toDateString()) return `at ${time}`
   return `on ${at.toLocaleDateString([], { month: "short", day: "numeric" })} at ${time}`
+}
+
+// renewsText is when the day's allowance renews, as the end of its line, or
+// nothing when that isn't known or has passed.
+export function renewsText(a: Pick<DownloadAllowance, "resets_at">, now: Date = new Date()): string {
+  if (!a.resets_at) return ""
+  const at = new Date(a.resets_at)
+  return at.getTime() > now.getTime() ? `, renews ${whenText(at, now)}` : ""
 }
 
 // downloadLabel names a Download's VOD: who, and the title or the day.

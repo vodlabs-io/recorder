@@ -14,6 +14,7 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/urfave/cli/v3"
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 	"github.com/vodlabs-io/recorder/internal/vlapi"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
@@ -188,6 +189,9 @@ func (a *App) daemonChecks(ctx context.Context, target doctorTarget) []doctorChe
 		version.Detail = "not checked yet"
 	}
 	checks = append(checks, version)
+	if c, ok := a.proxyCheck(); ok {
+		checks = append(checks, c)
+	}
 	checks = append(checks, serviceCheck(ctx, kv))
 	if target.platform != "" {
 		checks = append(checks, a.offeredCheck(target.platform))
@@ -197,6 +201,24 @@ func (a *App) daemonChecks(ctx context.Context, target doctorTarget) []doctorChe
 		checks = append(checks, a.statusCheck(target.ref))
 	}
 	return checks
+}
+
+// proxyCheck reports the proxy set in Recorder, when it is on.
+func (a *App) proxyCheck() (doctorCheck, bool) {
+	st, err := a.getProxy()
+	if err != nil || !st.Enabled {
+		return doctorCheck{}, false
+	}
+	server := appproxy.Settings{Host: st.Host, Port: st.Port}.Address()
+	switch s := st.Status; s.State {
+	case "ok":
+		return doctorCheck{Name: "proxy", OK: true, Detail: "connecting through SOCKS5 " + server}, true
+	case "failing":
+		return doctorCheck{Name: "proxy", Detail: fmt.Sprintf("SOCKS5 %s fails at %s: %s; nothing outside this computer is reached until it works",
+			server, proxyStepText(s.Step), s.Error)}, true
+	default:
+		return doctorCheck{Name: "proxy", OK: true, Detail: "testing SOCKS5 " + server}, true
+	}
 }
 
 // serviceCheck reports what the daemon last said about its connection to the

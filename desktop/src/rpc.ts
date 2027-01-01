@@ -4,6 +4,8 @@ import type {
   VODCancelMovesResponse,
   AddStreamerParams,
   AddStreamerResult,
+  AddStreamersParams,
+  AddStreamersResult,
   AppIntent,
   CloudIntervals,
   ConnectionInfo,
@@ -11,6 +13,7 @@ import type {
   EncodeJob,
   EncodeQueue,
   EncoderList,
+  FollowsResult,
   PlatformInfo,
   QuitPrompt,
   SetPlatformLoginParams,
@@ -19,10 +22,16 @@ import type {
   StreamersSnapshot,
   UpdateState,
   StartAtLogin,
+  GoogleSignInState,
+  StorageRecheck,
   UserConfig,
   ErrorReportsState,
   BugReportRequest,
   BugReportResult,
+  ProxySaveResult,
+  ProxySettings,
+  ProxyState,
+  ProxyTestResult,
   VODListPage,
   VODPreviews,
 } from "../../shared/types";
@@ -56,6 +65,13 @@ export type AppRPCType = {
       getErrorReports: { params: {}; response: ErrorReportsState };
       setErrorReports: { params: { enabled: boolean }; response: ErrorReportsState };
       sendBugReport: { params: BugReportRequest; response: BugReportResult };
+      // The recorder's own proxy (the daemon's proxy.* subjects).
+      getProxy: { params: {}; response: ProxyState };
+      setProxy: { params: ProxySettings; response: ProxySaveResult };
+      testProxy: { params: { settings: ProxySettings | null }; response: ProxyTestResult };
+      forgetProxyLogin: { params: {}; response: ProxySaveResult };
+      // Samples the Storage roots now (the daemon's storage.recheck).
+      recheckStorage: { params: {}; response: StorageRecheck };
       retryConnect: { params: {}; response: ConnectionInfo };
       // Start at login. The response is what the OS holds after the change,
       // which is not always what was asked for — see desktop/src/bun/start-at-login.
@@ -68,9 +84,18 @@ export type AppRPCType = {
       // a login was captured, false if the user closed the window first.
       // setPlatformCookies is the advanced paste path; signOutPlatform removes the
       // stored login and clears the login webview's session data.
-      platformLogin: { params: { platform: string }; response: boolean };
+      // fresh starts it signed out, for a login the platform turned away.
+      platformLogin: { params: { platform: string; fresh?: boolean }; response: boolean };
       setPlatformCookies: { params: SetPlatformLoginParams; response: boolean };
       signOutPlatform: { params: { platform: string }; response: boolean };
+      // One page of who the user follows on a platform they are signed in to.
+      // PRIVACY: shown to the user, and kept nowhere.
+      getFollows: { params: { platform: string; page?: string }; response: FollowsResult };
+      // The Google sign-in the platform sign-in windows share (see
+      // desktop/src/bun/google-sign-in.ts). Turning sharing off forgets it.
+      getGoogleSignIn: { params: {}; response: GoogleSignInState };
+      setGoogleSignInShared: { params: { shared: boolean }; response: GoogleSignInState };
+      forgetGoogleSignIn: { params: {}; response: GoogleSignInState };
       // Updates (app + daemon as one unit). getUpdateState pulls the current
       // state on mount; checkUpdates forces a re-check of both halves (each
       // auto-downloads what it finds, with progress arriving via the
@@ -94,6 +119,7 @@ export type AppRPCType = {
       takeAppIntent: { params: {}; response: AppIntent | null };
       // Streamer mutations (resolve to a status string from the daemon)
       addStreamer: { params: AddStreamerParams; response: AddStreamerResult };
+      addStreamers: { params: AddStreamersParams; response: AddStreamersResult };
       removeStreamer: { params: StreamerRef; response: string };
       removeAllStreamers: { params: {}; response: string };
       disableStreamer: { params: StreamerRef; response: string };
@@ -146,6 +172,12 @@ export type AppRPCType = {
       // The Download queue: a daemon proxy limited to the download.*
       // subjects (see DOWNLOAD_SUBJECTS).
       downloadRequest: {
+        params: { subject: string; payload: unknown };
+        response: unknown;
+      };
+      // Tags: a daemon proxy limited to the tags.* subjects (see
+      // TAGS_SUBJECTS).
+      tagsRequest: {
         params: { subject: string; payload: unknown };
         response: unknown;
       };

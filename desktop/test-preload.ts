@@ -10,6 +10,7 @@ class BrowserView {
 class BrowserWindow {}
 
 mock.module("electrobun/main", () => ({
+	default: { events: { on() {}, eventNames: () => [], removeAllListeners() {} } },
 	BrowserView,
 	BrowserWindow,
 	Screen: {},

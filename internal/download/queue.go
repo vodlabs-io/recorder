@@ -147,8 +147,10 @@ func (s *Service) List(ctx context.Context) (Queue, error) {
 	if s.allowance != nil {
 		a := *s.allowance
 		if !a.ResetsAt.IsZero() && !s.now().Before(a.ResetsAt) {
-			// A new day: what's left is the whole Allowance again.
+			// A new day: what's left is the whole Allowance again, and the
+			// backend hasn't said yet when this one resets.
 			a.RemainingBytes = a.AllowanceBytes
+			a.ResetsAt = time.Time{}
 		}
 		q.Allowance = &a
 	}

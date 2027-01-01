@@ -50,9 +50,6 @@ type reported struct {
 	Status      string   `json:"status"`
 	Reason      string   `json:"reason,omitempty"`
 	Need        []string `json:"need,omitempty"`
-	// Entry is what was sent, so a VOD on a Storage root that is offline can
-	// be sent again in a full sync rather than dropped.
-	Entry json.RawMessage `json:"entry"`
 }
 
 // held says whether the backend holds this VOD for us: anything it didn't

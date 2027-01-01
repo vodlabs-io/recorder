@@ -114,7 +114,27 @@ async function api<T>(nc: NatsConnection, subject: string, body: unknown = {}): 
   return res.data as T;
 }
 
+// Intel's QSV runtime and VA-API driver ship in the amd64 image (see the
+// Dockerfile's intel stage). No GPU here, so check what CI can: that each one
+// is present and every library it needs resolves inside the image.
+const intelLibs = [
+  "/usr/lib/x86_64-linux-gnu/libmfx-gen.so.1.2",
+  "/usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so",
+];
+function checkIntelRuntime(): void {
+  if (sh(["docker", "image", "inspect", "-f", "{{.Architecture}}", image]) !== "amd64") return;
+  for (const lib of intelLibs) {
+    const r = Bun.spawnSync(
+      ["docker", "run", "--rm", "--entrypoint", "/lib64/ld-linux-x86-64.so.2", image, "--list", lib],
+      { stderr: "pipe", stdout: "pipe" },
+    );
+    const out = r.stdout.toString() + r.stderr.toString();
+    check(`${lib} and its libraries are in the image`, r.exitCode === 0 && !out.includes("not found"), out.trim());
+  }
+}
+
 try {
+  checkIntelRuntime();
   run("smoke-a");
   await waitHealthy();
   check("container turned healthy", true);

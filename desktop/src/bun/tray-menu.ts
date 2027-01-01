@@ -1,4 +1,4 @@
-import { expiredLogins } from "../../../shared/daemon/logins";
+import { expiredLogins, refusedLogins } from "../../../shared/daemon/logins";
 import { countPendingWork } from "../../../shared/daemon/pending-work";
 import type {
   ConnectionInfo,
@@ -21,6 +21,7 @@ export const TRAY_ADD_STREAMER = "add-streamer";
 export const TRAY_OPEN_RECORDINGS = "open-recordings";
 export const TRAY_PAUSE_ENCODING = "pause-encoding";
 export const TRAY_RESUME_ENCODING = "resume-encoding";
+export const TRAY_RECHECK_STORAGE = "recheck-storage";
 export const TRAY_INSTALL_UPDATE = "install-update";
 export const TRAY_QUIT = "quit";
 const ROUTE_PREFIX = "route:";
@@ -131,7 +132,12 @@ function attentionRows({
   if (daemon.blocked) {
     add("Blocked from the VodLabs service", DASHBOARD);
   } else if (daemon.registration && !daemon.registration.registered) {
-    add("Can't register with the VodLabs service", DASHBOARD);
+    add(
+      daemon.registration.locked
+        ? "Can't read this recorder's identity"
+        : "Can't register with the VodLabs service",
+      DASHBOARD,
+    );
   } else if (daemon.service?.clock_skew_sec) {
     add("This computer's clock is wrong", DASHBOARD);
   } else if (daemon.service && !daemon.service.reachable) {
@@ -148,8 +154,10 @@ function attentionRows({
   for (const r of roots) {
     if (r.state === "full") add(`Out of space: ${rootLabel(r)}`, FILES);
   }
-  for (const r of roots) {
-    if (r.state === "unknown") add(`Folder unavailable: ${rootLabel(r)}`, FILES);
+  const unavailable = roots.filter((r) => r.state === "unknown");
+  for (const r of unavailable) add(`Folder unavailable: ${rootLabel(r)}`, FILES);
+  if (unavailable.length > 0) {
+    rows.push({ type: "normal", label: "Check Folders Again", action: TRAY_RECHECK_STORAGE });
   }
   for (const r of roots) {
     if (r.state !== "low") continue;
@@ -169,6 +177,16 @@ function attentionRows({
     const more = names.length - MAX_NAMED_LOGINS;
     add(
       `${plural(names.length, "login")} expired: ${shown}${more > 0 ? ` +${more} more` : ""}`,
+      ACCOUNTS,
+    );
+  }
+  const refused = refusedLogins(accounts);
+  if (refused.length > 0) {
+    const names = refused.map((a) => platformNames.get(a.platform) ?? a.platform);
+    const shown = names.slice(0, MAX_NAMED_LOGINS).join(", ");
+    const more = names.length - MAX_NAMED_LOGINS;
+    add(
+      `${plural(names.length, "login needs", "logins need")} a different account: ${shown}${more > 0 ? ` +${more} more` : ""}`,
       ACCOUNTS,
     );
   }

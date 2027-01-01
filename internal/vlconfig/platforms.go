@@ -1,6 +1,7 @@
 package vlconfig
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -45,6 +46,10 @@ type Platform struct {
 	// Taken only from the embedded list, whose local entries are kept whatever
 	// list the service sends.
 	Local bool `json:"local,omitempty"`
+	// Follows describes how to read the accounts a signed-in user follows
+	// there. Kept as it came: whoever reads it checks it, and can send a login
+	// nowhere but Login's CookieDomains. Absent means it can't be read.
+	Follows json.RawMessage `json:"follows,omitempty"`
 }
 
 // RateLimit paces one class of outgoing request: Burst tokens available at
@@ -506,7 +511,8 @@ func SetPlatforms(p []Platform) bool {
 // pointers differing while the content is identical.
 func platformEqual(a, b Platform) bool {
 	if a.Name != b.Name || a.DisplayName != b.DisplayName ||
-		a.ChannelURL != b.ChannelURL || a.NoMonitor != b.NoMonitor || a.Local != b.Local {
+		a.ChannelURL != b.ChannelURL || a.NoMonitor != b.NoMonitor || a.Local != b.Local ||
+		!bytes.Equal(a.Follows, b.Follows) {
 		return false
 	}
 	if !rateLimitEqual(a.StatusLimit, b.StatusLimit) ||

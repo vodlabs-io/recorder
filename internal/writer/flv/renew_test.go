@@ -176,3 +176,23 @@ func TestWriterRenewsSingleUseURLs(t *testing.T) {
 		t.Errorf("served %d slices, want %d", len(used), len(slices))
 	}
 }
+
+// TestMarkUsedKeepsTheURLsAge checks that a part reading on from the previous
+// part's connection fetches the next URL by that connection's age, not its own.
+func TestMarkUsedKeepsTheURLsAge(t *testing.T) {
+	c := &counter{}
+	r := NewURLRenewer(t.Context(), "url-0", time.Hour, c.refresh, quiet())
+	defer r.Close()
+	issued := time.Now().Add(-50 * time.Minute)
+	r.MarkUsed(issued)
+	if got := r.Issued(); !got.Equal(issued) {
+		t.Errorf("Issued() = %v, want %v", got, issued)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for c.n.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("no fresh URL was fetched for one past its renewal time")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}

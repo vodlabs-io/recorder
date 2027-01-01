@@ -3,14 +3,17 @@ package errreport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/DeRuina/timberjack"
 	"github.com/getsentry/sentry-go"
 )
 
@@ -92,6 +95,63 @@ func TestHandlerLimitsEachCallSite(t *testing.T) {
 	}
 	if got := ft.taken(); len(got) != 1 {
 		t.Fatalf("sent %d events from one call site, want 1", len(got))
+	}
+}
+
+// Events sent at the same time carry the same breadcrumbs, so scrubbing one
+// must not write to what the others are reading (RECORDER-2V).
+func TestConcurrentErrorsShareBreadcrumbs(t *testing.T) {
+	ft := setup(t, true)
+	sentry.CurrentHub().Scope().ClearBreadcrumbs()
+	t.Cleanup(func() { sentry.CurrentHub().Scope().ClearBreadcrumbs() })
+	log := slog.New(Handler(slog.DiscardHandler))
+	for i := range 50 {
+		log.Info("crumb", "i", i, "url", "https://cdn.example/live.flv?token=abc", "cookie_count", 3)
+	}
+
+	const senders = 16
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range senders {
+		wg.Go(func() {
+			<-start
+			log.Error("failed", CauseKey, fmt.Sprint(i), "error", errors.New("boom"))
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	got := ft.taken()
+	if len(got) != senders {
+		t.Fatalf("sent %d events, want %d", len(got), senders)
+	}
+	for _, ev := range got {
+		if len(ev.Breadcrumbs) != 50 {
+			t.Fatalf("event has %d breadcrumbs, want 50", len(ev.Breadcrumbs))
+		}
+		for _, b := range ev.Breadcrumbs {
+			if b.Data["url"] != "https://cdn.example/live.flv?[removed]" || b.Data["cookie_count"] != removed {
+				t.Fatalf("breadcrumb data = %v, want it scrubbed", b.Data)
+			}
+		}
+	}
+}
+
+func TestHandlerGroupsByCause(t *testing.T) {
+	ft := setup(t, true)
+	log := slog.New(Handler(slog.DiscardHandler))
+	for _, cause := range []string{"nothing-recorded", "part-init", "nothing-recorded"} {
+		log.Error("Session failed", "error", errors.New("x"), CauseKey, cause)
+	}
+	got := ft.taken()
+	if len(got) != 2 {
+		t.Fatalf("sent %d events, want one per cause", len(got))
+	}
+	for i, cause := range []string{"nothing-recorded", "part-init"} {
+		ev := got[i]
+		if ev.Tags[CauseKey] != cause || !slices.Equal(ev.Fingerprint, []string{"{{ default }}", cause}) {
+			t.Errorf("event %d: tag %q, fingerprint %v, want cause %q", i, ev.Tags[CauseKey], ev.Fingerprint, cause)
+		}
 	}
 }
 
@@ -212,10 +272,13 @@ func TestLogTails(t *testing.T) {
 	dir := t.TempDir()
 	long := strings.Repeat("old line\n", maxLogTailBytes/9+10) + "level=ERROR path=/Users/jane/x\n"
 	files := map[string]string{
-		"daemon.log":                         long,
-		"daemon-2026-10-30T07-55-32.123.log": "rotated",
-		"desktop.prev.log":                   "prev",
-		"notes.txt":                          "not a log",
+		"daemon.log": long,
+		"daemon-2026-10-30T07-55-32.123-size.log":   "rotated",
+		"daemon-2026-10-30T07-55-32.123-size_1.log": "rotated",
+		"cloud-2026-11-21T05-41-25.750-time.log":    "rotated",
+		"cloud-2026-11-21T05-41-25.750-size.log.gz": "rotated",
+		"desktop.prev.log":                          "prev",
+		"notes.txt":                                 "not a log",
 	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
@@ -229,6 +292,79 @@ func TestLogTails(t *testing.T) {
 	d := string(got[0].Data)
 	if len(d) > maxLogTailBytes || !strings.HasPrefix(d, "old line\n") || !strings.HasSuffix(d, "path=~/x\n") {
 		t.Errorf("tail starts %q, ends %q, %d bytes", d[:20], d[len(d)-20:], len(d))
+	}
+}
+
+// The rotator's own backups must be skipped, whatever it names them.
+func TestLogTailsSkipsRotatorBackups(t *testing.T) {
+	dir := t.TempDir()
+	l := &timberjack.Logger{Filename: filepath.Join(dir, "daemon.log"), MaxBackups: 20, LocalTime: true}
+	for _, reason := range []string{"", "", "manual check"} {
+		if _, err := l.Write([]byte("line\n")); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.RotateWithReason(reason); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := l.Write([]byte("current\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 4 {
+		t.Fatalf("rotator left %d files, want 4", len(entries))
+	}
+	got := LogTails(dir)
+	if len(got) != 1 || got[0].Name != "daemon.log" || string(got[0].Data) != "current\n" {
+		t.Fatalf("attachments = %v", names(got))
+	}
+}
+
+// Backups that sort first and would fill the budget must not crowd out the
+// current logs, and every current log gets a tail even when they alone exceed
+// the budget.
+func TestLogTailsBudget(t *testing.T) {
+	dir := t.TempDir()
+	big := strings.Repeat("log line\n", maxLogTailBytes*3/2/9)
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 10 {
+		write(fmt.Sprintf("cloud-2026-11-%02dT05-41-25.750-size.log", i+1), big)
+	}
+	current := []string{
+		"cloud.log", "crash.log", "daemon.log", "desktop.log", "desktop.prev.log",
+		"processing.log", "scraper.log", "session.log", "vlrecd-stderr.log", "vlrecd-stderr.prev.log",
+	}
+	for _, name := range current {
+		write(name, big)
+	}
+	write("crash.log", "panic: boom\n")
+
+	got := LogTails(dir)
+	if n := names(got); !slices.Equal(n, current) {
+		t.Fatalf("attachments = %v, want %v", n, current)
+	}
+	total := 0
+	for _, a := range got {
+		total += len(a.Data)
+		if len(a.Data) > maxLogTailBytes {
+			t.Errorf("%s: %d bytes, over the per-file limit", a.Name, len(a.Data))
+		}
+	}
+	if total > maxLogBytes {
+		t.Errorf("attached %d bytes, over the %d budget", total, maxLogBytes)
+	}
+	if string(got[1].Data) != "panic: boom\n" {
+		t.Errorf("crash.log = %q", got[1].Data)
 	}
 }
 

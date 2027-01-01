@@ -136,17 +136,25 @@ func initQueue(ctx context.Context, log *vllog.FileLogger, dbPath string) (*sql.
 	// job resumes. Make every pending move due immediately so a network drive
 	// that has come back is retried at once (the move pre-flight makes this
 	// cheap under a full destination).
-	for _, stmt := range []string{
-		`UPDATE postprocess_jobs SET status='pending' WHERE status='processing'`,
-		`UPDATE move_jobs SET next_retry_at=0 WHERE status='pending'`,
-	} {
-		if _, err := database.ExecContext(ctx, stmt); err != nil {
-			database.Close()
-			return nil, fmt.Errorf("failed to run startup recovery: %w", err)
-		}
+	err = requeueStarted(ctx, database)
+	if err == nil {
+		_, err = database.ExecContext(ctx, `UPDATE move_jobs SET next_retry_at=0 WHERE status='pending'`)
+	}
+	if err != nil {
+		database.Close()
+		return nil, fmt.Errorf("failed to run startup recovery: %w", err)
 	}
 
 	return database, nil
+}
+
+// requeueStarted puts a job marked as running back in the queue. Only for when
+// none is.
+func requeueStarted(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, `UPDATE postprocess_jobs SET status='pending' WHERE status='processing'`); err != nil {
+		return fmt.Errorf("put a started job back in the queue: %w", err)
+	}
+	return nil
 }
 
 // enqueueJob adds a new post-processing job to the queue. The job's Kind

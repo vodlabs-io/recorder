@@ -473,6 +473,33 @@ func TestDownloadPausesForTheAllowance(t *testing.T) {
 	}
 }
 
+func TestAllowanceIsWholeOnceItResets(t *testing.T) {
+	e := newEnv(t)
+	s := e.service()
+	defer s.Close()
+	resets := time.Now().Add(time.Hour)
+	s.noteAllowance(Allowance{AllowanceBytes: 1e9, RemainingBytes: 5e8, ResetsAt: resets})
+
+	q, err := s.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Allowance.RemainingBytes != 5e8 || !q.Allowance.ResetsAt.Equal(resets) {
+		t.Fatalf("before the reset: %+v", q.Allowance)
+	}
+
+	s.now = func() time.Time { return resets.Add(time.Minute) }
+	if q, err = s.List(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if q.Allowance.RemainingBytes != 1e9 || !q.Allowance.ResetsAt.IsZero() {
+		t.Fatalf("after the reset: %+v", q.Allowance)
+	}
+	if data, _ := json.Marshal(q.Allowance); strings.Contains(string(data), "resets_at") {
+		t.Fatalf("a reset time that has passed was sent: %s", data)
+	}
+}
+
 func TestDownloadWaitsForASharer(t *testing.T) {
 	v := makeShared(t, 100_000)
 	e := newEnv(t, v)

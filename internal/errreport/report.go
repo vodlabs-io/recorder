@@ -106,15 +106,22 @@ type errorString string
 
 func (e errorString) Error() string { return string(e) }
 
-// rotatedLogRe matches the backups the log rotator leaves beside a log, such
-// as daemon-2026-10-30T07-55-32.123.log.
-var rotatedLogRe = regexp.MustCompile(`-\d{4}-\d{2}-\d{2}T[\d.-]+\.log(\.gz)?$`)
+// rotatedLogRe matches the backups the log rotator leaves beside a log, named
+// <name>-<time>-<reason>.log, such as daemon-2026-10-30T07-55-32.123-size.log.
+// Compressed backups end in .gz or .zst and are never read.
+var rotatedLogRe = regexp.MustCompile(`-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}-[a-z0-9_]+\.log$`)
 
 // LogTails reads the end of each current log file in dirs, scrubbed as
 // reports are, for attaching to a bug report. Rotated backups are skipped.
+// Every log gets a share of the size budget: the smallest are read first, and
+// what they leave unused goes to the larger ones.
 func LogTails(dirs ...string) []Attachment {
+	type logFile struct {
+		path string
+		size int64
+	}
 	seen := map[string]bool{}
-	var names []string
+	var files []logFile
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -126,28 +133,40 @@ func LogTails(dirs ...string) []Attachment {
 				continue
 			}
 			path := filepath.Join(dir, name)
-			if !seen[path] {
-				seen[path] = true
-				names = append(names, path)
+			if seen[path] {
+				continue
 			}
+			info, err := e.Info()
+			if err != nil {
+				continue
+			}
+			seen[path] = true
+			files = append(files, logFile{path, info.Size()})
 		}
 	}
-	sort.Strings(names)
+	sort.Slice(files, func(i, j int) bool {
+		if files[i].size != files[j].size {
+			return files[i].size < files[j].size
+		}
+		return files[i].path < files[j].path
+	})
 
 	var out []Attachment
 	budget := maxLogBytes
-	for _, path := range names {
-		if budget <= 0 {
+	for i, f := range files {
+		share := min(maxLogTailBytes, budget/(len(files)-i))
+		if share <= 0 {
 			break
 		}
-		b, err := readTail(path, min(maxLogTailBytes, budget))
+		b, err := readTail(f.path, share)
 		if err != nil || len(b) == 0 {
 			continue
 		}
 		data := []byte(scrubString(string(b)))
 		budget -= len(data)
-		out = append(out, Attachment{Name: filepath.Base(path), Data: data})
+		out = append(out, Attachment{Name: filepath.Base(f.path), Data: data})
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 

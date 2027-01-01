@@ -89,9 +89,10 @@ type Download struct {
 
 // Allowance is the day's download allowance as the backend last reported it.
 type Allowance struct {
-	AllowanceBytes int64     `json:"allowance_bytes"`
-	RemainingBytes int64     `json:"remaining_bytes"`
-	ResetsAt       time.Time `json:"resets_at"`
+	AllowanceBytes int64 `json:"allowance_bytes"`
+	RemainingBytes int64 `json:"remaining_bytes"`
+	// ResetsAt is zero once it has passed, until the backend reports the next.
+	ResetsAt time.Time `json:"resets_at,omitzero"`
 }
 
 // Queue is the whole queue as the apps show it.

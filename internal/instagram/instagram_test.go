@@ -92,7 +92,7 @@ func openSeat(t *testing.T, f *fakeCDN) *Seat {
 	t.Helper()
 	refreshEvery, advanceEvery = 0, 0
 	raw := Scheme + "://17956329360037581?" + url.Values{"mpd": {f.srv.URL + "/v/hash/live-dash/dash-abr/17956329360037581.mpd?oh=1"}}.Encode()
-	s, err := Open(context.Background(), raw, f.srv.Client(), "ua", testLog)
+	s, err := Open(context.Background(), raw, f.srv.Client(), "ua", "", testLog)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestSeatTakenAgainCarriesOn(t *testing.T) {
 	f := newFakeCDN(t, 500)
 	refreshEvery, advanceEvery = 0, 0
 	raw := Scheme + "://777?" + url.Values{"mpd": {f.srv.URL + "/v/hash/a.mpd"}}.Encode()
-	s, err := Open(context.Background(), raw, f.srv.Client(), "ua", testLog)
+	s, err := Open(context.Background(), raw, f.srv.Client(), "ua", "", testLog)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestSeatTakenAgainCarriesOn(t *testing.T) {
 	}
 	s.Close()
 
-	s2, err := Open(context.Background(), raw, f.srv.Client(), "ua", testLog)
+	s2, err := Open(context.Background(), raw, f.srv.Client(), "ua", "", testLog)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestSeatOnABroadcastReadToItsEndIsRefused(t *testing.T) {
 	f := newFakeCDN(t, 101)
 	refreshEvery, advanceEvery = 0, 0
 	raw := Scheme + "://888?" + url.Values{"mpd": {f.srv.URL + "/v/hash/a.mpd"}}.Encode()
-	s, err := Open(context.Background(), raw, f.srv.Client(), "ua", testLog)
+	s, err := Open(context.Background(), raw, f.srv.Client(), "ua", "", testLog)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func TestSeatOnABroadcastReadToItsEndIsRefused(t *testing.T) {
 	}
 	resp.Body.Close()
 	s.Close()
-	if _, err := Open(context.Background(), raw, f.srv.Client(), "ua", testLog); err != ErrEnded {
+	if _, err := Open(context.Background(), raw, f.srv.Client(), "ua", "", testLog); err != ErrEnded {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -361,7 +361,7 @@ func TestOpenAnEndedBroadcast(t *testing.T) {
 	f := newFakeCDN(t, 500)
 	f.gone = true
 	raw := Scheme + "://1?" + url.Values{"mpd": {f.srv.URL + "/a.mpd"}}.Encode()
-	if _, err := Open(context.Background(), raw, f.srv.Client(), "", testLog); err != ErrEnded {
+	if _, err := Open(context.Background(), raw, f.srv.Client(), "", "", testLog); err != ErrEnded {
 		t.Fatalf("err %v", err)
 	}
 }

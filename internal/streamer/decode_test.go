@@ -149,3 +149,31 @@ func TestLiveMetadataIsZero(t *testing.T) {
 		t.Error("metadata with a title reported as zero")
 	}
 }
+
+// The full ladder, when sent, is what the recorder records from.
+func TestDecodeFullStreams(t *testing.T) {
+	const payload = `{"platform":"tiktok","username":"u","status":"live",
+		"streams":[{"URL":"https://a/hd.flv","QualityID":"hd"}],
+		"full_streams":[{"URL":"https://a/hd.flv","QualityID":"hd"},{"URL":"https://a/origin.flv","QualityID":"origin"}]}`
+
+	var got StreamerState
+	if err := json.Unmarshal([]byte(payload), &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got.Platform != "tiktok" || got.Username != "u" || got.Status != StatusLive {
+		t.Fatalf("decoded %+v, want the state's own fields kept", got.StreamerRef)
+	}
+	if len(got.Streams) != 2 || got.Streams[1].QualityID != "origin" {
+		t.Fatalf("Streams = %+v, want the full ladder", got.Streams)
+	}
+
+	FullLadder = false
+	t.Cleanup(func() { FullLadder = true })
+	got = StreamerState{}
+	if err := json.Unmarshal([]byte(payload), &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(got.Streams) != 1 {
+		t.Fatalf("Streams = %+v, want streams alone with FullLadder off", got.Streams)
+	}
+}

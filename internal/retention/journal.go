@@ -16,7 +16,7 @@ import (
 )
 
 // TrashDirName is the per-root folder a VOD is renamed into before it is
-// erased. Dot-prefixed, so the VOD Archive scan never descends into it.
+// erased. The VOD Archive scan skips it by name.
 const TrashDirName = ".vlrec-trash"
 
 // ErrRefused wraps a re-check that kept a VOD from being deleted.

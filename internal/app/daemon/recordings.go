@@ -340,10 +340,10 @@ func (a *App) ListVODs(ctx context.Context) vodindex.Result {
 	return res
 }
 
-// RescanVODs implements vlapi.VODController: it force-expires the cached scan
-// so the next List reconciles against the filesystem. Concurrent scans
-// coalesce, so a rapid double-click can't stack walks. This is the one walk
-// that runs even while the archive is busy — it is the user asking.
+// RescanVODs implements vlapi.VODController: it starts a walk that reconciles
+// the cached scan against the filesystem. Concurrent scans coalesce, so a rapid
+// double-click can't stack walks. It runs even while the archive is busy — it
+// is the user asking.
 func (a *App) RescanVODs(ctx context.Context) {
 	a.vodIndex.ForceRescan()
 }
@@ -579,8 +579,8 @@ func thumbCacheKey(s vodindex.VOD) string {
 }
 
 // vodTrashDirName is the per-root folder a session is moved into before it is
-// erased. It is dot-prefixed so the scanner never descends into it or mistakes
-// its contents for sessions (see vodindex.readDirContents).
+// erased. The scanner skips it by name, so its contents are never listed (see
+// vodindex.readDirContents).
 const vodTrashDirName = retention.TrashDirName
 
 // CancelMoves retires queued moves so they stop retrying, for one streamer or

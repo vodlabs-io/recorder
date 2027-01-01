@@ -81,7 +81,8 @@ func (c *Client) reregister(ctx context.Context) {
 					"client_id", c.clientID, "attempts", attempt)
 				c.publishRegistration(ctx, registrationState{Registered: true})
 				// The new identity has no subscription and no NATS credentials
-				// of its own. A resubscribe mints both.
+				// of its own. A resubscribe mints both, and the checks wait for it.
+				c.setSubscribed(false)
 				c.triggerResubscribe()
 				return
 			} else {

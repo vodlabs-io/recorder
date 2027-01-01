@@ -14,6 +14,7 @@ import {
   TRAY_INSTALL_UPDATE,
   TRAY_OPEN_RECORDINGS,
   TRAY_PAUSE_ENCODING,
+  TRAY_RECHECK_STORAGE,
   TRAY_RESUME_ENCODING,
   type TrayMenuInput,
 } from "./tray-menu";
@@ -50,8 +51,8 @@ function recording(speed: number): StreamerView {
   });
 }
 
-function login(platform: string, healthy: boolean): PlatformLoginView {
-  return { platform, expiresHint: 0, capturedAt: 0, cookieCount: 1, healthy, lastCheckedAt: 0 };
+function login(platform: string, healthy: boolean, refused = false): PlatformLoginView {
+  return { platform, expiresHint: 0, capturedAt: 0, cookieCount: 1, healthy, lastCheckedAt: 0, refused };
 }
 
 function root(state: StorageRoot["state"], path: string): StorageRoot {
@@ -90,6 +91,7 @@ function snapshot(over: {
       registration: null,
       retention: null,
       cloudLinkStatus: null,
+      proxy: null,
       ...over.daemon,
     },
   };
@@ -220,6 +222,16 @@ describe("attention", () => {
     expect(routeOf("login expired", over)).toBe("#/accounts");
   });
 
+  test("names logins the platform refuses apart from expired ones", () => {
+    const over = {
+      snapshot: snapshot({ accounts: [login("bigo", false, true), login("twitch", false)] }),
+      platformNames: new Map([["bigo", "Bigo"], ["twitch", "Twitch"]]),
+    };
+    expect(labels(over)).toContain("⚠ 1 login needs a different account: Bigo");
+    expect(labels(over)).toContain("⚠ 1 login expired: Twitch");
+    expect(routeOf("different account", over)).toBe("#/accounts");
+  });
+
   test("caps the names of expired logins", () => {
     const accounts = ["a", "b", "c", "d", "e"].map((p) => login(p, false));
     expect(labels({ snapshot: snapshot({ accounts }) })).toContain("⚠ 5 logins expired: a, b, c +2 more");
@@ -244,6 +256,16 @@ describe("attention", () => {
       "⚠ Low disk space: /low (1.0 MB free)",
     ]);
     expect(routeOf("Folder unavailable", over)).toBe("#/settings/files");
+  });
+
+  test("offers one re-check while a folder is unavailable", () => {
+    const withRoots = (...roots: StorageRoot[]) => ({
+      snapshot: snapshot({ daemon: { diskStatus: { roots, warn_bytes: 1, sampled_at: "" } } }),
+    });
+    const down = withRoots(root("unknown", "/nas"), root("unknown", "/usb"));
+    expect(labels(down).filter((l) => l === "Check Folders Again")).toHaveLength(1);
+    expect(actionOf("Check Folders Again", down)).toBe(TRAY_RECHECK_STORAGE);
+    expect(labels(withRoots(root("low", "/low"))).includes("Check Folders Again")).toBe(false);
   });
 
   test("keeps the end of a long folder path", () => {
@@ -291,6 +313,16 @@ describe("attention", () => {
     expect(clock).not.toContain("⚠ Can't reach the VodLabs service");
     expect(clock).not.toContain("⚠ New streamers aren't being checked yet");
     expect(routeOf("clock is wrong", { snapshot: snapshot({ daemon: { service: skewed } }) })).toBe("#/dashboard");
+  });
+
+  test("tells an identity that can't be read from one never registered", () => {
+    const registration = { registered: false, updated_at: "" };
+    expect(labels({ snapshot: snapshot({ daemon: { registration } }) })).toContain(
+      "⚠ Can't register with the VodLabs service",
+    );
+    const locked = labels({ snapshot: snapshot({ daemon: { registration: { ...registration, locked: true } } }) });
+    expect(locked).toContain("⚠ Can't read this recorder's identity");
+    expect(locked).not.toContain("⚠ Can't register with the VodLabs service");
   });
 
   test("offers an update, and the install once it is ready", () => {

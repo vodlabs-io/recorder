@@ -1,7 +1,11 @@
 package cloud
 
 import (
+	"context"
+	"time"
+
 	"github.com/vodlabs-io/recorder/internal/streamer"
+	"github.com/vodlabs-io/recorder/internal/vlstate"
 )
 
 // signInLedgerFile holds what each scarce platform's login has spent of its
@@ -29,6 +33,98 @@ func (c *Client) SetSessionActive(active func(streamer.StreamerKey) bool) {
 func (c *Client) recording(key streamer.StreamerKey) bool {
 	active := c.sessionActive.Load()
 	return active != nil && (*active)(key)
+}
+
+// SetCanStart tells the client how to ask whether the download folder has room
+// to start recording a streamer.
+func (c *Client) SetCanStart(canStart func(context.Context, streamer.StreamerKey) bool) {
+	c.canStart.Store(&canStart)
+}
+
+// standby is why no session would start for a room, whatever stream a check
+// found for it.
+type standby int
+
+const (
+	standbyNone      standby = iota // a session would start, or one is running
+	standbyRecordOff                // the streamer is set not to record
+	standbyNoSpace                  // the download folder is out of space
+)
+
+// standsBy reports why a stream found for id would go unused. Only platforms
+// whose signed-in lookups are scarce are asked about: elsewhere a check costs
+// nothing worth saving.
+func (c *Client) standsBy(ctx context.Context, id streamer.StreamerRef) standby {
+	if !signInScarce[id.Platform] || c.recording(id.StreamerKey) {
+		return standbyNone
+	}
+	if c.recordOff(id) {
+		return standbyRecordOff
+	}
+	canStart := c.canStart.Load()
+	if canStart == nil || (*canStart)(ctx, id.StreamerKey) {
+		return standbyNone
+	}
+	// A one-shot gets its one lookup: whoever asked for it waits on a row,
+	// which appears only once a stream is found.
+	if vlstate.IsOneShot(ctx, c.kv, id.StreamerKey) {
+		return standbyNone
+	}
+	return standbyNoSpace
+}
+
+// recordOff reports whether the streamer is set not to record.
+func (c *Client) recordOff(id streamer.StreamerRef) bool {
+	return c.streamersFile != nil && !c.streamersFile.IsRecording(id)
+}
+
+// standBy shows str's status without looking for its stream. A room set not to
+// record is left at that until recording is switched on, which asks again (see
+// applyEnableDiff). One without space to record is asked about again once there
+// is some.
+func (c *Client) standBy(ctx context.Context, str streamer.StreamerState, why standby) {
+	c.logger.With("func", "standBy").Debug("Not looking for a stream nothing would record",
+		"id", str.StreamerRef, "status", str.Status, "record_off", why == standbyRecordOff)
+	c.restricted.forget(str.StreamerRef)
+	c.dispatchStreamer(ctx, str)
+	if why == standbyNoSpace {
+		if str.Status != streamer.StatusRestricted {
+			c.store.SetBlockedNoSpace(ctx, str.StreamerKey, true)
+		}
+		c.awaitSpace(ctx, str.StreamerRef)
+		return
+	}
+	c.awaitingSpace.forget(str.StreamerRef)
+	c.store.SetBlockedNoSpace(ctx, str.StreamerKey, false)
+}
+
+// awaitSpace looks again later whether there is room to record id. The service
+// announces only changes, so nothing else would ask before the broadcast ends.
+func (c *Client) awaitSpace(ctx context.Context, id streamer.StreamerRef) {
+	if delay, ok := c.awaitingSpace.next(id); ok {
+		time.AfterFunc(delay, func() { c.recheckSpace(ctx, id) })
+	}
+}
+
+// recheckSpace queues a check of id once it can be recorded, and waits on while
+// the download folder is still full. Only this machine is asked until then.
+func (c *Client) recheckSpace(ctx context.Context, id streamer.StreamerRef) {
+	c.awaitingSpace.fired(id)
+	doc, err := vlstate.GetStreamerDoc(ctx, c.kv, id.StreamerKey)
+	if err != nil || !sweepEligible(doc) || doc.Status == streamer.StatusOffline || c.recordOff(id) {
+		c.awaitingSpace.forget(id)
+		c.store.SetBlockedNoSpace(ctx, id.StreamerKey, false)
+		return
+	}
+	if c.standsBy(ctx, id) == standbyNoSpace {
+		c.awaitSpace(ctx, id)
+		return
+	}
+	c.awaitingSpace.forget(id)
+	select {
+	case c.StatusReqPriCh <- id:
+	case <-ctx.Done():
+	}
 }
 
 // holdsLookups reports whether a status check of key would be wasted: its

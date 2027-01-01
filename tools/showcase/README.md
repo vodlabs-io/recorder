@@ -121,7 +121,13 @@ the Encoding queue: `queued` or `done`), `folder` (`download`, `archive`),
 `titles`.
 
 `[[login]]`: `platform`, `account`, `expires` (an offset forward, `24d`),
-`expired`. The Accounts screen shows it signed in; there are no cookies.
+`expired`, `refused` (the platform turns the account away). The Accounts screen
+shows it signed in; there are no cookies.
+
+`[[follow]]`: `platform`, `username`, `name`, `live`: an account the user
+follows, in the platform's order. A platform with any offers **Import follows**
+once it has a `[[login]]`. `[limits]`: `streamers`, `network_used` (by another
+Recorder on the network), `new_today`: what the import counts free slots from.
 
 With `player: true` the app's player plays a VOD file as a still video of its
 thumbnail, as long as the file, and the seek bar previews the Streamer's other

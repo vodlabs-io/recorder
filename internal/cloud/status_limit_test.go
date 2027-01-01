@@ -422,7 +422,7 @@ func TestServeRequeuesCheckFailedDuringHold(t *testing.T) {
 		for range laneFailureThreshold - 1 {
 			l.noteFailure(time.Now(), other)
 		}
-		c.retryStatusFetch(t.Context(), log, l, id, kindAuthed)
+		c.retryStatusFetch(t.Context(), log, l, id, kindAuthed, func() {})
 		requeued(t, l, l.authPri)
 	})
 

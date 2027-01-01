@@ -310,3 +310,62 @@ func TestSetOptions_ResubscribesOnMonitorChange(t *testing.T) {
 		t.Error("a monitor change did not resubscribe; the one-shot purge only runs in a subscription cycle")
 	}
 }
+
+// A one-shot lists as unmonitored before anything has checked it, so the
+// Dashboard locks its Record switch instead of offering a switch-off the
+// daemon refuses.
+func TestListStreamers_OneShotWithoutDocIsUnmonitored(t *testing.T) {
+	_, kv := newTestNATSKV(t)
+	key := streamer.StreamerKey{Platform: "kick", Username: "streamer_ten"}
+	if _, err := kv.Put(context.Background(), key.KVKey()+".monitor", []byte("false")); err != nil {
+		t.Fatalf("seed one-shot: %v", err)
+	}
+	s, _, _ := newAddService(t, resolveTo(key))
+	s.kv = kv
+
+	req := &fakeRequest{}
+	s.handleListStreamers(req)
+
+	var env struct {
+		OK   bool               `json:"ok"`
+		Data []streamerListItem `json:"data"`
+	}
+	if err := json.Unmarshal(req.reply, &env); err != nil {
+		t.Fatalf("decode reply %q: %v", req.reply, err)
+	}
+	if !env.OK || len(env.Data) != 1 {
+		t.Fatalf("list = %s, want the one-shot alone", req.reply)
+	}
+	if item := env.Data[0]; !item.OneShot || item.Monitor {
+		t.Errorf("one-shot listed with one_shot=%v monitor=%v, want true and false", item.OneShot, item.Monitor)
+	}
+}
+
+// A streamer's output template is a layout inside the download folder: a full
+// path is refused with a reason, and nothing is written.
+func TestSetOptions_RefusesAFullPathOutputTemplate(t *testing.T) {
+	for _, tmpl := range []string{`D:\Media\Loop\Download\{username}`, "/mnt/recordings/{username}"} {
+		t.Run(tmpl, func(t *testing.T) {
+			s, id, _, path := stateService(t, vlstate.StreamerDoc{Status: streamer.StatusOffline})
+
+			b, err := json.Marshal(setOptionsRequest{StreamerRef: id, OutputTemplate: &tmpl})
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			req := &fakeRequest{data: b}
+			s.handleSetStreamerOptions(req)
+
+			env := req.envelope(t)
+			if env.OK {
+				t.Fatalf("set_options accepted output_template %q", tmpl)
+			}
+			if env.Error == nil || env.Error.Code != errInvalidArg.Error() ||
+				!strings.Contains(env.Error.Message, "download folder") {
+				t.Errorf("error = %+v, want an invalid argument naming the download folder", env.Error)
+			}
+			if got := fileContents(t, path); strings.Contains(got, "output_template") {
+				t.Errorf("a refused request still wrote the template:\n%s", got)
+			}
+		})
+	}
+}
