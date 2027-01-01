@@ -190,3 +190,39 @@ func TestParseCookieHeader(t *testing.T) {
 		}
 	}
 }
+
+// TestStoreRefused checks that a refusal survives a reload, shows in the
+// non-secret status as unhealthy, and that any later health verdict clears it.
+func TestStoreRefused(t *testing.T) {
+	s := testStore(t)
+	if err := s.Set(Session{Platform: "bigo", Healthy: true, Cookies: []Cookie{{Name: "a", Value: "b"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRefused("bigo", 42); err != nil {
+		t.Fatal(err)
+	}
+	sess, _ := s.Get("bigo")
+	if !sess.Refused || sess.Healthy || sess.LastCheckedAt != 42 {
+		t.Fatalf("after SetRefused: %+v, want refused, unhealthy, checked at 42", sess)
+	}
+	if st := sess.Status(); !st.Refused || st.Healthy {
+		t.Fatalf("status = %+v, want refused and unhealthy", st)
+	}
+	for _, healthy := range []bool{false, true} {
+		if err := s.SetRefused("bigo", 43); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetHealth("bigo", healthy, 44); err != nil {
+			t.Fatal(err)
+		}
+		if sess, _ := s.Get("bigo"); sess.Refused || sess.Healthy != healthy {
+			t.Fatalf("SetHealth(%v) after a refusal: %+v, want not refused", healthy, sess)
+		}
+	}
+	if err := s.SetRefused("kick", 45); err != nil {
+		t.Fatalf("SetRefused on a platform with no login: %v", err)
+	}
+	if s.Has("kick") {
+		t.Fatal("SetRefused stored a login that was not there")
+	}
+}

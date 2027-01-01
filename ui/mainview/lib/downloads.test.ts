@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { DownloadJob } from "@shared/types"
-import { looksLikeLink, noteText, percent, rateOptions, statusText, whenText } from "./downloads"
+import { looksLikeLink, noteText, percent, rateOptions, renewsText, statusText, whenText } from "./downloads"
 
 const now = new Date("2026-12-01T12:00:00Z")
 
@@ -67,6 +67,15 @@ describe("whenText", () => {
   test("is near for near times", () => {
     expect(whenText(new Date(now.getTime() + 20_000), now)).toBe("in a minute")
     expect(whenText(new Date(now.getTime() + 45 * 60_000), now)).toBe("in 45 minutes")
+  })
+})
+
+describe("renewsText", () => {
+  test("says when the allowance renews, until it has", () => {
+    const at = (ms: number) => new Date(now.getTime() + ms).toISOString()
+    expect(renewsText({ resets_at: at(45 * 60_000) }, now)).toBe(", renews in 45 minutes")
+    expect(renewsText({ resets_at: at(-60_000) }, now)).toBe("")
+    expect(renewsText({}, now)).toBe("")
   })
 })
 

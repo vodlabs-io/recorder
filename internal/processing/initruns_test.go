@@ -235,6 +235,9 @@ func TestConcatGroupJoinsAcrossAnInitRotation(t *testing.T) {
 	if err := j.concatGroup(context.Background(), discardLogger(), j.groupInputPaths(), out); err != nil {
 		t.Fatalf("concatGroup: %v", err)
 	}
+	if j.unreadSec != 0 || j.lastRun.stopped {
+		t.Errorf("unread %gs, stopped %v; want every listed segment read", j.unreadSec, j.lastRun.stopped)
+	}
 
 	probe, err := ffmpeg.Probe(context.Background(), discardLogger(), out)
 	if err != nil {
@@ -252,7 +255,7 @@ func TestConcatGroupJoinsAcrossAnInitRotation(t *testing.T) {
 		t.Fatalf("ffprobe frames: %v: %s", err, b)
 	}
 	counts := map[string]int{}
-	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+	for _, l := range strings.Fields(string(b)) { // ffprobe ends lines with CRLF on Windows
 		counts[strings.TrimRight(l, ",")]++
 	}
 	if counts["320,240"] != 60 || counts["640,360"] != 60 || len(counts) != 2 {
@@ -281,7 +284,7 @@ func TestVerifyGroupLengthRejectsAShortOutput(t *testing.T) {
 
 	j := &job{groupOutput: "vod.mp4"}
 	j.vod.BaseOutDir = base
-	err := j.verifyGroupLength(context.Background(), discardLogger(), pathSize(partDir), 0, out)
+	err := j.verifyGroupLength(context.Background(), discardLogger(), pathSize(partDir), 0, out, nil)
 	if err == nil {
 		t.Fatal("verifyGroupLength accepted a 4 KB output of a 1 MB part")
 	}

@@ -22,6 +22,8 @@ func (a *App) streamerCommand() *cli.Command {
 			a.streamerEnableCommand(),
 			a.streamerCheckCommand(),
 			a.streamerVariantCommand(),
+			a.streamerTagCommand(),
+			a.streamerUntagCommand(),
 			a.streamerConfigCommand(),
 		},
 	}

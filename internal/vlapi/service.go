@@ -3,6 +3,7 @@ package vlapi
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -65,6 +66,9 @@ type Service struct {
 	// after startup rather than passed to Init, since only the daemon can
 	// resolve per-streamer archive folders. nil omits the numbers from info.
 	diskRoots func(context.Context) []diskspace.Root
+	// recheckStorage samples the Storage roots on request. Installed by the
+	// daemon after startup; nil answers storage.recheck as unavailable.
+	recheckStorage func(context.Context) ([]diskspace.Root, error)
 	// reportCtl handles error and bug reports. Installed by the daemon after
 	// startup; nil answers reports.* with an internal error.
 	reportCtl reportController
@@ -78,6 +82,17 @@ type Service struct {
 	// downloadCtl serves download.*. Installed by the daemon after startup;
 	// nil answers it as unavailable.
 	downloadCtl DownloadController
+	// tagsMu serializes Tag edits, which load, change and write streamers.toml.
+	tagsMu sync.Mutex
+	// proxyCtl serves proxy.*. Installed by the daemon after startup; nil
+	// answers them as unavailable.
+	proxyCtl ProxyController
+	// loginKeyCtl changes where the logins' key is kept. Installed by the
+	// daemon after startup; nil answers platformlogin.set_key as unavailable.
+	loginKeyCtl LoginKeyController
+	// followsReader serves platformlogin.follows. Installed by the daemon after
+	// startup; nil answers it as unavailable.
+	followsReader FollowsReader
 }
 
 // SetDiskStatusProvider installs the function that reports free space per
@@ -141,6 +156,7 @@ func Init(
 	streamersGroup := ms.AddGroup("streamer")
 	streamersGroup.AddEndpoint("list", micro.HandlerFunc(vs.handleListStreamers))
 	streamersGroup.AddEndpoint("add", micro.HandlerFunc(vs.handleAddStreamer))
+	streamersGroup.AddEndpoint("add_many", micro.HandlerFunc(vs.handleAddManyStreamers))
 	streamersGroup.AddEndpoint("record_once", micro.HandlerFunc(vs.handleRecordOnce))
 	streamersGroup.AddEndpoint("remove", micro.HandlerFunc(vs.handleRemoveStreamer))
 	streamersGroup.AddEndpoint("remove_all", micro.HandlerFunc(vs.handleRemoveAll))
@@ -152,11 +168,15 @@ func Init(
 	streamersGroup.AddEndpoint("finish_recording", micro.HandlerFunc(vs.handleFinishRecording))
 	streamersGroup.AddEndpoint("set_variant", micro.HandlerFunc(vs.handleSetStreamerVariant))
 	streamersGroup.AddEndpoint("set_options", micro.HandlerFunc(vs.handleSetStreamerOptions))
+	vs.addTagsEndpoints(ms)
 	configGroup := ms.AddGroup("config")
 	configGroup.AddEndpoint("get", micro.HandlerFunc(vs.handleGetConfig))
 	configGroup.AddEndpoint("set", micro.HandlerFunc(vs.handleSetConfig))
 	// Local-only: names the container's mounted folders.
 	configGroup.AddEndpoint("folders", micro.HandlerFunc(vs.handleConfigFolders))
+	// Re-checking the Storage roots after the user fixed one.
+	storageGroup := ms.AddGroup("storage")
+	storageGroup.AddEndpoint("recheck", micro.HandlerFunc(vs.handleStorageRecheck))
 	// The group name is the subject prefix, so it must track Subjects.vods* and
 	// the bridge allowlist.
 	vodsGroup := ms.AddGroup("vods")
@@ -204,10 +224,20 @@ func Init(
 	loginGroup.AddEndpoint("remove", micro.HandlerFunc(vs.handlePlatformLoginRemove))
 	loginGroup.AddEndpoint("list", micro.HandlerFunc(vs.handlePlatformLoginList))
 	loginGroup.AddEndpoint("health", micro.HandlerFunc(vs.handlePlatformLoginHealth))
+	loginGroup.AddEndpoint("follows", micro.HandlerFunc(vs.handlePlatformLoginFollows))
+	loginGroup.AddEndpoint("key", micro.HandlerFunc(vs.handleGetLoginKey))
+	loginGroup.AddEndpoint("set_key", micro.HandlerFunc(vs.handleSetLoginKey))
 	// Error and bug reports. Local-only, like platformlogin.*.
 	reportsGroup := ms.AddGroup("reports")
 	reportsGroup.AddEndpoint("get", micro.HandlerFunc(vs.handleGetErrorReports))
 	reportsGroup.AddEndpoint("set", micro.HandlerFunc(vs.handleSetErrorReports))
 	reportsGroup.AddEndpoint("bug", micro.HandlerFunc(vs.handleSendBugReport))
+	// The recorder's own proxy. LOCAL-ONLY: it decides where every connection
+	// goes, and takes the proxy's password.
+	proxyGroup := ms.AddGroup("proxy")
+	proxyGroup.AddEndpoint("get", micro.HandlerFunc(vs.handleGetProxy))
+	proxyGroup.AddEndpoint("set", micro.HandlerFunc(vs.handleSetProxy))
+	proxyGroup.AddEndpoint("test", micro.HandlerFunc(vs.handleTestProxy))
+	proxyGroup.AddEndpoint("forget", micro.HandlerFunc(vs.handleForgetProxyLogin))
 	return vs, nil
 }

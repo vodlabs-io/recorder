@@ -1,6 +1,7 @@
-// Package proxydial opens TCP connections through the proxy the environment
-// configures for a URL, for clients that dial their own connections instead of
-// sending requests through net/http.
+// Package proxydial opens TCP connections through the proxy in use for a URL
+// (appproxy.ProxyFor), for clients that dial their own connections instead of
+// sending requests through net/http. A new client that does must dial through
+// here, or through appproxy.Dial, so the recorder's proxy setting covers it.
 package proxydial
 
 import (
@@ -14,13 +15,12 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 	"golang.org/x/net/proxy"
 )
 
 // proxyFor picks a URL's proxy, replaced only by tests.
-var proxyFor = func(u *url.URL) (*url.URL, error) {
-	return http.ProxyFromEnvironment(&http.Request{URL: u})
-}
+var proxyFor = appproxy.ProxyFor
 
 // Dialer dials every address through one proxy. It satisfies nats.CustomDialer.
 type Dialer struct {
@@ -28,25 +28,55 @@ type Dialer struct {
 	Timeout time.Duration
 }
 
-// For returns a Dialer for the proxy the environment configures for target, a
-// ws, wss, http or https URL, or nil when target is reached directly.
+// For returns a Dialer for the proxy in use for target, a ws, wss, http or
+// https URL, or nil when target is reached directly. An error means target
+// can't be reached at all: the recorder's proxy is on but unusable.
 func For(target string, timeout time.Duration) (*Dialer, error) {
 	u, err := url.Parse(target)
 	if err != nil {
 		return nil, err
 	}
-	probe := *u
-	switch u.Scheme {
-	case "ws":
-		probe.Scheme = "http"
-	case "wss":
-		probe.Scheme = "https"
-	}
-	p, err := proxyFor(&probe)
+	p, err := proxyFor(u)
 	if err != nil || p == nil {
 		return nil, err
 	}
 	return &Dialer{Proxy: p, Timeout: timeout}, nil
+}
+
+// Dynamic dials target's host through whichever proxy is in use at each dial,
+// or directly when there is none, so a long-lived client that reconnects (the
+// service's NATS connection) follows a change of the proxy setting. It
+// satisfies nats.CustomDialer.
+type Dynamic struct {
+	Target  string
+	Timeout time.Duration
+}
+
+// Proxy names the proxy a dial would use now, nil for none.
+func (d *Dynamic) Proxy() (*url.URL, error) {
+	u, err := url.Parse(d.Target)
+	if err != nil {
+		return nil, err
+	}
+	return proxyFor(u)
+}
+
+// Dial connects to address through the proxy in use, or directly.
+func (d *Dynamic) Dial(network, address string) (net.Conn, error) {
+	pd, err := For(d.Target, d.Timeout)
+	if err != nil {
+		return nil, err
+	}
+	if pd != nil {
+		return pd.Dial(network, address)
+	}
+	ctx := context.Background()
+	if d.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d.Timeout)
+		defer cancel()
+	}
+	return appproxy.Dial(ctx, network, address)
 }
 
 // Dial connects to address, a host:port, through the proxy.
@@ -63,7 +93,7 @@ func (d *Dialer) Dial(network, address string) (net.Conn, error) {
 // DialContext connects to address through the proxy: an HTTP CONNECT tunnel
 // for an http or https proxy, or a SOCKS5 one.
 func (d *Dialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	direct := &net.Dialer{}
+	direct := tracked{}
 	switch d.Proxy.Scheme {
 	case "socks5", "socks5h":
 		pd, err := proxy.FromURL(d.Proxy, direct)
@@ -129,6 +159,18 @@ func (d *Dialer) DialContext(ctx context.Context, network, address string) (net.
 		return &bufferedConn{Conn: conn, r: br}, nil
 	}
 	return conn, nil
+}
+
+// tracked dials the proxy through appproxy, which closes the connection when
+// the proxy setting changes.
+type tracked struct{}
+
+func (tracked) Dial(network, address string) (net.Conn, error) {
+	return appproxy.Dial(context.Background(), network, address)
+}
+
+func (tracked) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	return appproxy.Dial(ctx, network, address)
 }
 
 // canonicalAddr is the proxy's host:port, with the scheme's default port.

@@ -21,7 +21,7 @@ func CheckArchiveDirWritable(dest string) error {
 			return fmt.Errorf(
 				"archive folder %q is not writable inside the container; mount it as a "+
 					"volume in compose.yaml and set this to the container path "+
-					"(see docs/docker.md): %w", dest, err)
+					"(see https://vodlabs.io/docs/docker/): %w", dest, err)
 		}
 		return fmt.Errorf(
 			"archive folder %q is not writable; make sure the folder (or its parent) "+

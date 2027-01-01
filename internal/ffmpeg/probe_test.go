@@ -1,6 +1,7 @@
 package ffmpeg
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -89,8 +90,12 @@ func TestParseProbeFrameRateFallback(t *testing.T) {
 
 func TestParseProbeNoVideoIsAnError(t *testing.T) {
 	const j = `{"streams":[{"codec_type":"audio","codec_name":"aac"}],"format":{}}`
-	if _, err := parseProbe([]byte(j), "vod1.mp4"); err == nil {
-		t.Fatal("expected an error for a file with no video stream")
+	res, err := parseProbe([]byte(j), "vod1.mp4")
+	if !errors.Is(err, ErrNoVideo) {
+		t.Fatalf("err = %v, want ErrNoVideo", err)
+	}
+	if res.AudioCodec != "aac" {
+		t.Errorf("audio codec = %q, want the audio still read", res.AudioCodec)
 	}
 }
 

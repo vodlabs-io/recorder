@@ -2,7 +2,6 @@ package processing
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -10,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vodlabs-io/recorder/internal/diskspace"
 	"github.com/vodlabs-io/recorder/internal/ffmpeg"
 	"github.com/vodlabs-io/recorder/internal/provenance"
 	"github.com/vodlabs-io/recorder/internal/recording"
@@ -44,11 +42,35 @@ type job struct {
 	// folders left out, for its error report: ffmpeg.log stays on the user's
 	// machine.
 	ffmpegSaid string
+	// lastRun is what the job's latest ffmpeg run logged about its input.
+	lastRun ffmpegRun
+	// unreadSec adds up the listed media the job's ffmpeg runs never read, and
+	// stopRun is the latest run that left any.
+	unreadSec float64
+	stopRun   ffmpegRun
+	// newTracks is set when an ffmpeg run passed over a video or audio track,
+	// and all the media on it, because the track turned up partway.
+	newTracks bool
+	// sound is set when a run remuxed for the join has an audio track.
+	sound bool
 	// ffmpegNonMonotonic counts the packets the latest ffmpeg run moved
 	// forward because their timestamp went backwards; ffmpegFirstNonMono is
 	// ffmpeg's first such line.
 	ffmpegNonMonotonic int
 	ffmpegFirstNonMono string
+	// clockSec is how long the timestamps of the MPEG-TS media a group joined
+	// run, 0 when any of them cannot be read.
+	clockSec float64
+}
+
+// ffmpegRun is what one ffmpeg run logged about reading its input.
+type ffmpegRun struct {
+	// notes holds its latest messages, up to the demux error if there was one.
+	notes string
+	// segment is the HLS segment it opened last, as "part/segment".
+	segment string
+	// stopped is set when a demux error ended the reading early.
+	stopped bool
 }
 
 type jobStage string
@@ -89,17 +111,20 @@ func (j *job) process(ctx context.Context, logger *slog.Logger, s *Service) erro
 		// final state is set by the finalize stage's onRecordingProcessed.
 		defer store.ClearProcessingState(ctx, j.strKey(), j.vod.SessionID)
 	case jobStageFinalize: // Final stage
-		defer func() { s.onRecordingProcessed(ctx, j.vod) }()
 		if j.vod.Stats.TotalBytes < recording.MinPartBytes {
-			j.vod.ProcessState = recording.ProcessRejected
 			if err := j.updateStatus(ctx, db, "rejected", "Total bytes too small"); err != nil {
 				return err
 			}
+			j.vod.ProcessState = recording.ProcessRejected
+			s.onRecordingProcessed(ctx, j.vod)
 			return nil
 		}
 	}
 	if err := j.updateStatus(ctx, db, "processing", ""); err != nil {
 		return err
+	}
+	if j.stage == jobStageFinalize {
+		defer func() { s.onRecordingProcessed(ctx, j.vod) }()
 	}
 	j.vod.ProcessState = recording.ProcessProcessing
 	store.SetProcessingState(ctx, j.strKey(), j.vod.SessionID, recording.ProcessProcessing)
@@ -156,13 +181,7 @@ func (j *job) process(ctx context.Context, logger *slog.Logger, s *Service) erro
 		}
 		j.vod.ProcessState = recording.ProcessFailed
 
-		// A full disk is the user's to fix and the job's error says so, so it
-		// is only a warning and stays out of error reports.
-		level := slog.LevelError
-		if errors.Is(err, errDiskFull) || diskspace.IsNoSpace(err) {
-			level = slog.LevelWarn
-		}
-		logger.Log(ctx, level, "Job processing failed", "error", err)
+		logger.Log(ctx, failureLevel(err), "Job processing failed", "error", err)
 		if updateErr := j.updateStatus(ctx, db, "failed", err.Error()); updateErr != nil {
 			return updateErr
 		}
@@ -209,6 +228,8 @@ func (j *job) runFFmpeg(ctx context.Context, args []string, outputPath string, l
 	err = cmd.Run()
 	fw.flush()
 	j.ffmpegSaid = fw.said
+	j.lastRun = ffmpegRun{notes: strings.Join(fw.notes, " | "), segment: fw.segment, stopped: fw.stopped}
+	j.newTracks = j.newTracks || fw.newTracks
 	j.ffmpegNonMonotonic, j.ffmpegFirstNonMono = fw.nonMonotonic, fw.firstNonMono
 
 	if ctx.Err() != nil {
@@ -232,8 +253,24 @@ func (j *job) runFFmpeg(ctx context.Context, args []string, outputPath string, l
 		return fmt.Errorf("ffmpeg failed: %w", err)
 	}
 
+	// The job is marked done, and a group's raw parts are deleted, on the
+	// strength of this file. Unflushed, a power cut could still blank it.
+	if err := flushFile(outputPath); err != nil {
+		logger.Warn("Failed to flush ffmpeg's output to disk", "output", outputPath, "error", err)
+	}
 	logger.Info("FFmpeg completed successfully", "output", outputPath)
 	return nil
+}
+
+// flushFile has the system write a finished file's data to disk. Windows
+// flushes only through a handle that may write.
+func flushFile(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
 }
 
 func (j *job) writeLogFile(content string) error {

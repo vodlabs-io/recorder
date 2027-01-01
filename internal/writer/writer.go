@@ -31,8 +31,12 @@ type Config struct {
 	Sanitize bool
 	// OnConfigKey receives the part's codec configuration key as the part
 	// finishes (flvwriter and webmwriter, see flv.Config.OnConfigKey; and
-	// hlswriter, which keys on audio alone, see hls.Config.OnConfigKey).
+	// hlswriter, which keys on audio and on whether there is video, see
+	// hls.Config.OnConfigKey).
 	OnConfigKey func(key string)
+	// Split, when closed, ends the Part where the next can read on from the same
+	// stream (a StreamSplitter only; see flv.Config.Split).
+	Split <-chan struct{}
 	// Carryover holds the writer state that must survive this Part. A Config
 	// is built per Part, so the Session owns it and passes the same pointer in
 	// every time; nil disables the carry-over.
@@ -59,8 +63,8 @@ type Config struct {
 
 // Carryover is writer state scoped to a Session rather than a Part: the FLV
 // writer continues one stream across the Part boundary a codec-configuration
-// change creates, instead of reconnecting and losing the sequence header that
-// announced it.
+// change or a split creates, instead of reconnecting and losing the sequence
+// header that announced the change, or what the split fell in.
 //
 // A Session creates one, hands the same pointer to every Part's Config, and
 // Closes it as the Session ends. Parts run one at a time, so it needs no
@@ -95,6 +99,33 @@ func (c *Carryover) SeedHLSTail(hashes []string) {
 	for _, h := range hashes {
 		c.hlsTail.Add(h)
 	}
+}
+
+// HLSPlace returns how far into its broadcast the HLS writer has got, for a
+// Session to keep across a restart. Empty unless the origin keeps the whole
+// broadcast (see hlsingest.Tail).
+func (c *Carryover) HLSPlace() string {
+	if c == nil {
+		return ""
+	}
+	return c.hlsTail.Place()
+}
+
+// SeedHLSPlace has the next Part go on from place, as HLSPlace returned it.
+func (c *Carryover) SeedHLSPlace(place string) {
+	if c == nil {
+		return
+	}
+	c.hlsTail.SetPlace(place)
+}
+
+// OnHLSPlace has save called with the new place after each segment that moves
+// it. Set it before a Part records.
+func (c *Carryover) OnHLSPlace(save func(place string)) {
+	if c == nil {
+		return
+	}
+	c.hlsTail.OnPlace(save)
 }
 
 // Close releases anything still held open. Safe on a nil Carryover, so a
@@ -145,6 +176,14 @@ type Writer interface {
 		logger *slog.Logger,
 		progressCh chan<- int64,
 	) error
+}
+
+// StreamSplitter is a Writer that can end a Part in mid-stream when Config.Split
+// closes. Any other is split by cancelling its Part.
+type StreamSplitter interface {
+	Writer
+	// SplitsStream marks the Writer; it does nothing.
+	SplitsStream()
 }
 
 // hlsWriter implements the Writer interface for HLS recording
@@ -210,6 +249,9 @@ func (f *flvWriter) Name() string {
 	return "flvwriter"
 }
 
+// SplitsStream implements StreamSplitter.
+func (f *flvWriter) SplitsStream() {}
+
 // PreparePart writes each Part as one file beside the others in the session
 // directory, which already exists by the time a Part starts.
 func (f *flvWriter) PreparePart(baseOutDir, stem string) (PartSpec, error) {
@@ -261,6 +303,7 @@ func flvConfig(part PartSpec, cfg *Config) flv.Config {
 		Sanitize:       cfg.Sanitize,
 		OnConfigKey:    cfg.OnConfigKey,
 		Handoff:        handoff,
+		Split:          cfg.Split,
 		URLTTL:         cfg.StreamURLTTL,
 		RefreshURL:     cfg.RefreshStreamURL,
 		SeatLogin:      cfg.SeatLogin,
@@ -275,6 +318,9 @@ type webmWriter struct{}
 func (wm *webmWriter) Name() string {
 	return "webmwriter"
 }
+
+// SplitsStream implements StreamSplitter.
+func (wm *webmWriter) SplitsStream() {}
 
 // PreparePart writes each Part as one file beside the others in the session
 // directory, as the FLV writer does.

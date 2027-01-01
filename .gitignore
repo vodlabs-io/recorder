@@ -12,13 +12,15 @@
 *.dylib
 
 # Patched Electrobun native wrappers, deliberately committed: Windows and Linux
-# builds need them or platform sign-in cannot capture cookies (see
-# patches/README.md).
+# builds need them or platform sign-in cannot capture cookies, and macOS builds
+# need them for the patched SDK (see patches/README.md).
 # NB: not under a top-level vendor/ — that name puts the Go build into vendor
 # mode and breaks it.
 !desktop/native/win-x64/libNativeWrapper.dll
 !desktop/native/win-arm64/libNativeWrapper.dll
 !desktop/native/linux-x64/libNativeWrapper.so
+!desktop/native/macos-arm64/libNativeWrapper.dylib
+!desktop/native/macos-x64/libNativeWrapper.dylib
 
 # Test binary, built with 'go test -c'
 *.test

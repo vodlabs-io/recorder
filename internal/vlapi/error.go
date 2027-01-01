@@ -18,6 +18,17 @@ var (
 	// ErrPlatformUnreachable is a check that failed on this machine's own
 	// network, which retrying from here will not fix.
 	ErrPlatformUnreachable = errors.New("platform_unreachable")
+	// ErrLoginsLocked means platform logins are stored, but can't be opened
+	// until the user's keychain is unlocked.
+	ErrLoginsLocked = errors.New("logins_locked")
+	// ErrLoginsUnreadable means platform logins are stored, but nothing opens
+	// them any more. Signing in again replaces them.
+	ErrLoginsUnreadable = errors.New("logins_unreadable")
+	// ErrSignInNeeded means the platform has to be signed in to first, or again.
+	ErrSignInNeeded = errors.New("sign_in_needed")
+	// ErrDesktopNeeded means only the desktop app, open on this machine, can do
+	// what was asked.
+	ErrDesktopNeeded = errors.New("desktop_needed")
 )
 
 var errByCode = map[string]error{
@@ -28,9 +39,15 @@ var errByCode = map[string]error{
 	errUnavailable.Error():         errUnavailable,
 	ErrMonitorUnsupported.Error():  ErrMonitorUnsupported,
 	ErrPlatformUnreachable.Error(): ErrPlatformUnreachable,
+	ErrLoginsLocked.Error():        ErrLoginsLocked,
+	ErrLoginsUnreadable.Error():    ErrLoginsUnreadable,
+	ErrSignInNeeded.Error():        ErrSignInNeeded,
+	ErrDesktopNeeded.Error():       ErrDesktopNeeded,
 }
 
 type Err struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Field names the input to correct, when one is to blame.
+	Field string `json:"field,omitempty"`
 }

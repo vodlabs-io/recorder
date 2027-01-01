@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   ChevronDown,
   ChevronsUpDown,
   ChevronUp,
   Info,
   ShieldCheck,
+  Users,
 } from "lucide-react"
 import {
   Table,
@@ -15,32 +16,48 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
+import { Banner } from "@/components/banner"
 import { ConnectionBanner } from "@/components/connection-banner"
 import { PasteCookiesDialog } from "@/components/paste-cookies-dialog"
+import { GoogleSignInCard } from "@/components/google-sign-in-card"
 import { appStore } from "@/state/app-state"
 import { getDaemonClient, type PlatformLoginView } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
+import { signInWarning } from "@/data/sign-in-warnings"
+import type { GoogleSignInState } from "@shared/types"
 
 type Row = {
   platform: string
   displayName: string
   account: PlatformLoginView | null // null = not signed in
+  follows: boolean // whether Recorder can read who the user follows there
 }
 
 type SortCol = "platform" | "status" | "expires"
 type SortState = { col: SortCol; dir: "asc" | "desc" }
 
-// statusRank orders rows so the ones needing attention (expired) surface first
-// on an ascending status sort: expired < signed-out < active.
+// statusRank orders rows so the ones needing attention (expired or refused)
+// surface first on an ascending status sort: needs attention < signed-out <
+// active.
 function statusRank(a: PlatformLoginView | null): number {
   if (!a) return 1
   return a.healthy ? 2 : 0
 }
 
 function formatExpiry(a: PlatformLoginView | null): string {
-  if (!a) return "—"
+  if (!a || a.refused) return "—"
   if (!a.healthy) return "Expired"
   // No expiry date: the login lasts until the platform signs it out.
   if (!a.expiresHint) return "No set date"
@@ -96,17 +113,33 @@ function SortHeader({
   )
 }
 
-function StatusCell({ account }: { account: PlatformLoginView | null }) {
+function StatusCell({
+  account,
+  displayName,
+}: {
+  account: PlatformLoginView | null
+  displayName: string
+}) {
   const { color, label } = !account
     ? { color: "bg-slate-500", label: "Not signed in" }
     : account.healthy
       ? { color: "bg-green-500", label: "Active" }
-      : { color: "bg-yellow-500", label: "Expired" }
+      : account.refused
+        ? { color: "bg-yellow-500", label: "Account refused" }
+        : { color: "bg-yellow-500", label: "Expired" }
   return (
-    <span className="flex items-center gap-2">
-      <span className={cn("inline-flex h-2.5 w-2.5 rounded-full", color)} />
-      <span className="text-sm">{label}</span>
-    </span>
+    <div className="flex flex-col gap-1">
+      <span className="flex items-center gap-2">
+        <span className={cn("inline-flex h-2.5 w-2.5 rounded-full", color)} />
+        <span className="text-sm">{label}</span>
+      </span>
+      {account?.refused && (
+        <p className="max-w-xs text-xs whitespace-normal text-muted-foreground">
+          {displayName} isn't showing this account any rooms on its website.
+          Sign in with a different {displayName} account.
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -120,9 +153,26 @@ export function Accounts() {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pastePlatform, setPastePlatform] = useState<string | null>(null)
+  const [warnPlatform, setWarnPlatform] = useState<string | null>(null)
+  const warning = warnPlatform ? signInWarning(warnPlatform) : null
+  // The platform just signed in to, whose follows the page offers to import.
+  const [offerPlatform, setOfferPlatform] = useState<string | null>(null)
 
   const client = getDaemonClient()
   const canWebviewLogin = client.capabilities.webviewLogin
+  // Why Recorder's proxy keeps sign-in windows closed, if it does.
+  const proxyRefused = appStore((s) => s.proxyWindows?.refused ?? null)
+  // The Google sign-in the sign-in windows share. Read again after every
+  // sign-in window, which may have kept a new one.
+  const [google, setGoogle] = useState<GoogleSignInState | null>(null)
+  const readGoogle = () =>
+    client
+      .getGoogleSignIn()
+      .then(setGoogle)
+      .catch(() => {})
+  useEffect(() => {
+    void readGoogle()
+  }, [])
 
   // One row per login-capable platform, merged with its signed-in status.
   const rows = useMemo<Row[]>(() => {
@@ -133,6 +183,7 @@ export function Accounts() {
         platform: p.name,
         displayName: platformDisplayName(p.name),
         account: byPlatform.get(p.name) ?? null,
+        follows: p.follows != null,
       }))
     out.sort((a, b) => {
       let cmp = 0
@@ -158,10 +209,21 @@ export function Accounts() {
     }
   }
 
+  const openSignIn = (platform: string) =>
+    run(platform, async () => {
+      if (await client.platformLogin(platform)) setOfferPlatform(platform)
+    }).then(readGoogle)
+  // A platform with a sign-in warning shows it first; Continue opens sign-in.
   const signIn = (platform: string) =>
-    run(platform, () => client.platformLogin(platform))
+    signInWarning(platform) ? setWarnPlatform(platform) : openSignIn(platform)
   const signOut = (platform: string) =>
     run(platform, () => client.signOutPlatform(platform))
+  const importFollows = (platform: string) => {
+    setOfferPlatform(null)
+    appStore.getState().openImportFollows(platform)
+  }
+  // Once the new login shows up as one that works.
+  const offer = rows.find((r) => r.platform === offerPlatform && r.follows && r.account?.healthy)
 
   return (
     <>
@@ -193,6 +255,36 @@ export function Accounts() {
               </p>
             </div>
           </div>
+        )}
+
+        {canWebviewLogin && proxyRefused && (
+          <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-3">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">
+              {proxyRefused}
+              {/[.!?]$/.test(proxyRefused) ? "" : "."} Saved logins aren't renewed meanwhile.
+            </p>
+          </div>
+        )}
+
+        {offer && (
+          <Banner
+            tone="info"
+            icon={Users}
+            action={
+              <div className="flex gap-2">
+                <Button size="sm" variant="ghost" onClick={() => setOfferPlatform(null)}>
+                  Not now
+                </Button>
+                <Button size="sm" onClick={() => importFollows(offer.platform)}>
+                  Import follows
+                </Button>
+              </div>
+            }
+          >
+            You're signed in to {offer.displayName}. You can add the streamers you follow there in
+            one go.
+          </Banner>
         )}
 
         {error && <p className="text-xs text-destructive">{error}</p>}
@@ -235,7 +327,7 @@ export function Accounts() {
                           {row.account?.account || (signedIn ? "signed in" : "—")}
                         </TableCell>
                         <TableCell>
-                          <StatusCell account={row.account} />
+                          <StatusCell account={row.account} displayName={row.displayName} />
                         </TableCell>
                         <TableCell
                           className="text-sm tabular-nums"
@@ -271,13 +363,27 @@ export function Accounts() {
                               </>
                             ) : (
                               <>
+                                {row.follows && row.account?.healthy && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={rowBusy || !connected}
+                                    onClick={() => importFollows(row.platform)}
+                                  >
+                                    Import follows
+                                  </Button>
+                                )}
                                 {row.account && !row.account.healthy && canWebviewLogin && (
                                   <Button
                                     size="sm"
                                     disabled={rowBusy || !connected}
                                     onClick={() => signIn(row.platform)}
                                   >
-                                    {rowBusy ? "Opening…" : "Sign in again"}
+                                    {rowBusy
+                                      ? "Opening…"
+                                      : row.account.refused
+                                        ? "Use another account"
+                                        : "Sign in again"}
                                   </Button>
                                 )}
                                 <Button
@@ -300,7 +406,37 @@ export function Accounts() {
             </Table>
           </CardContent>
         </Card>
+
+        {canWebviewLogin && google?.supported && (
+          <GoogleSignInCard state={google} onChange={setGoogle} />
+        )}
       </div>
+
+      <AlertDialog
+        open={warning !== null}
+        onOpenChange={(open) => {
+          if (!open) setWarnPlatform(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{warning?.title}</AlertDialogTitle>
+            <AlertDialogDescription>{warning?.body}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const platform = warnPlatform
+                setWarnPlatform(null)
+                if (platform) void openSignIn(platform)
+              }}
+            >
+              Continue
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <PasteCookiesDialog
         platform={pastePlatform}
@@ -308,6 +444,7 @@ export function Accounts() {
         onOpenChange={(open) => {
           if (!open) setPastePlatform(null)
         }}
+        onSaved={setOfferPlatform}
       />
     </>
   )

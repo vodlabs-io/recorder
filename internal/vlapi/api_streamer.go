@@ -235,13 +235,14 @@ func rejectionCode(err error) error {
 	return ErrNotFound
 }
 
-// AddRequest is the payload for streamer.add. Variant is optional; when set,
-// the override is written as part of the add itself rather than by a follow-up
-// set_variant call. The embedded ref inlines, so a payload carrying only the
+// AddRequest is the payload for streamer.add. Variant and Tags are optional;
+// when set, they are written as part of the add itself rather than by a
+// follow-up call. The embedded ref inlines, so a payload carrying only the
 // identity fields is still a valid request.
 type AddRequest struct {
 	streamer.StreamerRef
-	Variant string `json:"variant"`
+	Variant string   `json:"variant"`
+	Tags    []string `json:"tags,omitempty"`
 }
 
 // AddResponse is what streamer.add and streamer.record_once reply with: the
@@ -296,11 +297,17 @@ func (s *Service) handleAddStreamer(req micro.Request) {
 		return
 	}
 
-	// Before AddID so a rejected variant leaves nothing half-applied in the
-	// in-memory file.
+	// Before AddID so a rejected variant or tag leaves nothing half-applied in
+	// the in-memory file.
 	if payload.Variant != "" {
 		if err := s.streamersFile.SetVariantRule(id, payload.Variant); err != nil {
 			respond(req, fail(errInvalidArg, err.Error()))
+			return
+		}
+	}
+	if len(payload.Tags) > 0 {
+		if err := s.streamersFile.AssignTags([]streamer.StreamerKey{id.StreamerKey}, payload.Tags, nil); err != nil {
+			respond(req, tagFail(err))
 			return
 		}
 	}
@@ -310,6 +317,9 @@ func (s *Service) handleAddStreamer(req micro.Request) {
 		return
 	}
 	s.markAdded(id)
+	if len(payload.Tags) > 0 {
+		s.publishTagsLogged()
+	}
 
 	// The status fetch is left to applySubscriptionDiff: the cloud refuses a
 	// status request for a streamer not yet subscribed.
@@ -471,6 +481,12 @@ func (s *Service) handleRecordOnce(req micro.Request) {
 			return
 		}
 	}
+	if len(payload.Tags) > 0 {
+		if err := s.streamersFile.AssignTags([]streamer.StreamerKey{id.StreamerKey}, payload.Tags, nil); err != nil {
+			respond(req, tagFail(err))
+			return
+		}
+	}
 	if err := s.streamersFile.AddOneShotRule(id); err != nil {
 		respond(req, fail(errInvalidArg, err.Error()))
 		return
@@ -480,6 +496,9 @@ func (s *Service) handleRecordOnce(req micro.Request) {
 		return
 	}
 	s.markAdded(id)
+	if len(payload.Tags) > 0 {
+		s.publishTagsLogged()
+	}
 
 	// A one-shot is a new tracked streamer, so the subscription changes.
 	s.resubscribe()
@@ -806,6 +825,13 @@ func (s *Service) handleSetStreamerOptions(req micro.Request) {
 		return
 	}
 
+	if payload.OutputTemplate != nil {
+		if err := vlconfig.ValidateOutputTemplate(*payload.OutputTemplate); err != nil {
+			respond(req, fail(errInvalidArg, fmt.Sprintf("invalid output_template: %v", err)))
+			return
+		}
+	}
+
 	if err := s.streamersFile.Load(); err != nil {
 		respond(req, fail(errInternal, fmt.Sprintf("failed to load streamers: %v", err)))
 		return
@@ -1085,11 +1111,13 @@ func (s *Service) handleListStreamers(req micro.Request) {
 	for _, id := range ids {
 		o := s.streamersFile.OptionsFor(id)
 		item := streamerListItem{
-			Platform:        id.StreamerKey.Platform,
-			Username:        id.StreamerKey.Username,
-			URL:             id.URL,
-			OneShot:         oneShot[id.String()],
-			Monitor:         o.Monitor,
+			Platform: id.StreamerKey.Platform,
+			Username: id.StreamerKey.Username,
+			URL:      id.URL,
+			OneShot:  oneShot[id.String()],
+			// The one-shot list is the authority on monitoring for a streamer
+			// the file no longer describes.
+			Monitor:         o.Monitor && !oneShot[id.String()],
 			Record:          o.Record,
 			Variant:         o.Variant,
 			OutputTemplate:  o.OutputTemplate,
@@ -1102,11 +1130,6 @@ func (s *Service) handleListStreamers(req micro.Request) {
 			if doc, err := vlstate.GetStreamerDoc(context.Background(), s.kv, id.StreamerKey); err == nil {
 				item.Status = doc.Status
 				item.DisplayName = doc.DisplayName
-				if oneShot[id.String()] {
-					// The one-shot list is the authority on monitoring for a
-					// streamer the file no longer describes.
-					item.Monitor = false
-				}
 			}
 		}
 		items = append(items, item)

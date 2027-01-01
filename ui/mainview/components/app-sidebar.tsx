@@ -18,7 +18,7 @@ import { sidebarItems } from "@/data/sidebar-items";
 import { appStore } from "@/state/app-state";
 import { selectUpdateAvailable } from "@/state/update";
 import { selectStorageNeedsAttention } from "@/components/storage-space";
-import { expiredLogins } from "@shared/daemon/logins";
+import { expiredLogins, refusedLogins } from "@shared/daemon/logins";
 import { getDaemonClient } from "@/lib/daemon";
 import { NavUser } from "@/components/nav-user";
 import { useSharingVisible } from "@/state/sharing";
@@ -44,8 +44,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const storageAttention = appStore(selectStorageNeedsAttention);
   // Dot on Settings → Cleanup when cleanup paused or can't do what it is set to.
   const cleanupAttention = appStore((s) => (s.daemon.retention?.attention.length ?? 0) > 0);
-  // Dot on Accounts when a stored login needs signing in again.
-  const loginExpired = appStore((s) => expiredLogins(s.accounts).length > 0);
+  // Dot on Accounts when a stored login needs signing in again, or another
+  // account.
+  const loginExpired = appStore(
+    (s) => expiredLogins(s.accounts).length > 0 || refusedLogins(s.accounts).length > 0,
+  );
   const encodingURL = sidebarItems.navEncoding.url;
   const updateItem = sidebarItems.navUpdate;
   const aboutItem = sidebarItems.navAbout;
@@ -57,6 +60,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const downloadsPending = appStore((s) => s.downloads.pending);
   const downloadsURL = sidebarItems.navDownloads.url;
   const downloadsVisible = sharingVisible || downloadsPending > 0;
+  // Settings › Network is the desktop app's; a dot while the proxy fails.
+  const networkVisible = client.capabilities.proxySettings;
+  const proxyFailing = appStore((s) => s.daemon.proxy?.enabled === true && s.daemon.proxy.state === "failing");
 
   return (
     <Sidebar collapsible="offcanvas" {...props}>
@@ -119,7 +125,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     }
                   />
                   <SidebarMenuSub>
-                    {item.items?.filter((subItem) => sharingVisible || !subItem.url.endsWith("/sharing")).map((subItem) => (
+                    {item.items?.filter((subItem) =>
+                      (sharingVisible || !subItem.url.endsWith("/sharing")) &&
+                      (networkVisible || !subItem.url.endsWith("/network"))).map((subItem) => (
                       <SidebarMenuSubItem key={subItem.title}>
                         <SidebarMenuSubButton
                           className="cursor-default"
@@ -129,6 +137,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                               <span>{subItem.title}</span>
                               {subItem.url.endsWith("/files") && storageAttention && <AttentionDot />}
                               {subItem.url.endsWith("/cleanup") && cleanupAttention && <AttentionDot />}
+                              {subItem.url.endsWith("/network") && proxyFailing && <AttentionDot />}
                             </a>
                           }
                         />

@@ -17,6 +17,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/flvfix"
 	"github.com/vodlabs-io/recorder/internal/fmp4"
 	"github.com/vodlabs-io/recorder/internal/livejasmin"
+	"github.com/vodlabs-io/recorder/internal/rtcflv"
 	"github.com/vodlabs-io/recorder/internal/trtc"
 	"github.com/vodlabs-io/recorder/internal/vlerror"
 	"github.com/vodlabs-io/recorder/internal/xcams"
@@ -48,9 +49,13 @@ type Config struct {
 	// the session worker groups them into one VOD file.
 	OnConfigKey func(key string)
 	// Handoff carries the stream and its sanitizer from one part to the next
-	// across a codec-configuration change. One per session; nil disables the
-	// carry-over and every configuration change costs a reconnect.
+	// across a codec-configuration change or a split. One per session; nil
+	// disables the carry-over and each of them costs a reconnect.
 	Handoff *Handoff
+	// Split, when closed, ends the part at the next point another file can
+	// start: Record returns flvfix.ErrSplit and the next part reads on from the
+	// same stream. Nil never splits.
+	Split <-chan struct{}
 	// URLTTL and RefreshURL cover an Origin that grants an FLV URL for less
 	// than a Broadcast lasts; see URLRenewer.
 	// SeatLogin holds the headers that sign an agora:// channel's token mint
@@ -63,14 +68,15 @@ type Config struct {
 	Mux func(io.Writer) io.Writer
 }
 
-// Handoff holds the live stream a codec-configuration change interrupted, so
-// the next part reads on from it instead of reconnecting.
+// Handoff holds the live stream a codec-configuration change or a split
+// interrupted, so the next part reads on from it instead of reconnecting.
 //
 // A configuration change is announced by a sequence-header tag that the
 // sanitizer keeps buffered until RotateOutput consumes it. Dropping the
 // sanitizer loses that tag, and reconnecting rejoins the Origin after the
 // switch, so the new part would record content its configuration does not
-// describe.
+// describe. A split would lose what the Origin sent in between, and all until a
+// fresh URL if the one the stream was opened on has expired since.
 //
 // One Handoff serves a whole session and is not safe for concurrent use; parts
 // run one at a time.
@@ -78,6 +84,8 @@ type Handoff struct {
 	stream    io.ReadCloser
 	cancel    context.CancelFunc
 	sanitizer *flvfix.Sanitizer
+	// issued is when the URL the stream was opened on was obtained.
+	issued time.Time
 }
 
 // take removes and returns whatever the previous part left behind.
@@ -176,7 +184,7 @@ func (w *flvWriter) finishPart() {
 		return
 	}
 	if !w.handedOff {
-		if err := w.sanitizer.Finish(); err != nil && !errors.Is(err, flvfix.ErrConfigChange) {
+		if err := w.sanitizer.Finish(); err != nil && !isRotation(err) {
 			w.logger.Warn("Failed to flush sanitizer", "error", err)
 		}
 	}
@@ -214,6 +222,11 @@ func (w *flvWriter) openStream(ctx context.Context, url string) (io.ReadCloser, 
 		return nil, err
 	}
 
+	if usesWebRTC(url) {
+		if err := rtcflv.Refused(); err != nil {
+			return fail(err)
+		}
+	}
 	if agora.IsURL(url) {
 		stream, err := agora.OpenSigned(streamCtx, url, w.client, w.config.SeatLogin, w.logger)
 		if err != nil {
@@ -319,6 +332,11 @@ func (w *flvWriter) closeStream(stream io.ReadCloser) {
 	stream.Close()
 }
 
+// isRotation reports whether err ends a part whose stream goes on in the next.
+func isRotation(err error) bool {
+	return errors.Is(err, flvfix.ErrConfigChange) || errors.Is(err, flvfix.ErrSplit)
+}
+
 // handOff parks the live stream and the sanitizer for the next part. It
 // reports whether the carry-over happened; without a Handoff the caller closes
 // the stream and the next part reconnects.
@@ -350,13 +368,13 @@ func (w *flvWriter) resume() (io.ReadCloser, error) {
 	if err := sanitizer.RotateOutput(w.output()); err != nil {
 		// A second configuration change was already buffered: this part is
 		// over before it began. Anything else is a sink failure.
-		if errors.Is(err, flvfix.ErrConfigChange) && w.handOff(stream) {
+		if isRotation(err) && w.handOff(stream) {
 			return nil, err
 		}
 		w.closeStream(stream)
 		return nil, fmt.Errorf("%w: %v", vlerror.ErrWriteFailed, err)
 	}
-	w.logger.Debug("Resumed stream across configuration change")
+	w.logger.Debug("Resumed the stream of the previous part")
 	return stream, nil
 }
 
@@ -374,20 +392,26 @@ func (w *flvWriter) streamToFile(ctx context.Context, stream io.ReadCloser) erro
 	lastProgressUpdate := time.Now()
 	progressUpdateInterval := 500 * time.Millisecond
 
+	split := w.config.Split
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-split:
+			w.sanitizer.RequestSplit()
+			split = nil
 		default:
 		}
 
 		n, err := stream.Read(buffer)
 		if n > 0 {
 			if _, writeErr := w.sink.Write(buffer[:n]); writeErr != nil {
-				// A codec-configuration change ends the part cleanly; the
-				// worker rotates to a fresh output. Sink (disk) failures are
-				// fatal write errors.
-				if errors.Is(writeErr, flvfix.ErrConfigChange) {
+				// A codec-configuration change or a split ends the part cleanly;
+				// the worker rotates to a fresh output. Video in a codec that
+				// cannot be recorded ends it for the session to pick another
+				// variant. Sink (disk) failures are fatal write errors.
+				var unsupported *flvfix.UnsupportedVideoError
+				if isRotation(writeErr) || errors.As(writeErr, &unsupported) {
 					return writeErr
 				}
 				return fmt.Errorf("%w: %v", vlerror.ErrWriteFailed, writeErr)
@@ -477,7 +501,7 @@ func (w *flvWriter) Run(ctx context.Context) error {
 	urls := NewURLRenewer(ctx, w.config.URL, w.config.URLTTL, w.config.RefreshURL, w.logger)
 	defer urls.Close()
 	if resumed != nil {
-		urls.MarkUsed()
+		urls.MarkUsed(w.config.Handoff.issued)
 	}
 
 	consecutiveErrors := 0
@@ -547,10 +571,12 @@ func (w *flvWriter) Run(ctx context.Context) error {
 			return fmt.Errorf("failed to sync data to disk: %w", syncErr)
 		}
 
-		// A codec-configuration change is the one ending that keeps the
-		// stream: the part is complete, the next one reads on from here.
-		if errors.Is(err, flvfix.ErrConfigChange) {
-			if !w.handOff(stream) {
+		// A codec-configuration change and a split are the endings that keep
+		// the stream: the part is complete, the next one reads on from here.
+		if isRotation(err) {
+			if ctx.Err() == nil && w.handOff(stream) {
+				w.config.Handoff.issued = urls.Issued()
+			} else {
 				w.closeStream(stream)
 			}
 			return err
@@ -568,6 +594,12 @@ func (w *flvWriter) Run(ctx context.Context) error {
 			// session rejoins in the codec named.
 			var codecErr *agora.CodecError
 			if errors.As(err, &codecErr) {
+				return err
+			}
+			// Nor can reconnecting record video in a codec the recorder
+			// cannot convert; the session records another variant.
+			var unsupported *flvfix.UnsupportedVideoError
+			if errors.As(err, &unsupported) {
 				return err
 			}
 			if isRecoverableError(err) {
@@ -593,6 +625,11 @@ func (w *flvWriter) Run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+// usesWebRTC reports whether u is a broadcast received over WebRTC.
+func usesWebRTC(u string) bool {
+	return agora.IsURL(u) || trtc.IsURL(u) || asiancammodels.IsURL(u) || xcams.IsURL(u) || younow.IsURL(u)
 }
 
 // restartsClock reports whether every connection to u starts its media clock

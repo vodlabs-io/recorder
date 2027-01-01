@@ -15,7 +15,10 @@ import (
 // startWatchHandler receives status changes for the subscribed streamers from
 // the JetStream consumer the cloud created for this subscription.
 func (c *Client) startWatchHandler(ctx context.Context) error {
-	log := c.logger.With("func", "startWatchHandler", "consumer", c.consumerName)
+	// The handler keeps the name it started with: the next subscribe writes
+	// c.consumerName while this one is still consuming.
+	name := c.consumerName
+	log := c.logger.With("func", "startWatchHandler", "consumer", name)
 
 	// The cloud exposes the JetStream API under the JS.SVC prefix.
 	js, err := jetstream.NewWithAPIPrefix(c.nc, "JS.SVC")
@@ -27,7 +30,7 @@ func (c *Client) startWatchHandler(ctx context.Context) error {
 	c.stopWatchHandler = cancel
 	consumeErrCh := make(chan error, 1)
 
-	cons, err := c.consumeMessages(watchCtx, js, consumeErrCh)
+	cons, err := c.consumeMessages(watchCtx, js, name, consumeErrCh)
 	if err != nil {
 		return err
 	}
@@ -35,7 +38,7 @@ func (c *Client) startWatchHandler(ctx context.Context) error {
 
 	// Restart consume loop on terminal/non-recoverable consume errors
 	c.natsHandlerWg.Go(func() {
-		c.manageConsumeContext(watchCtx, js, cons, consumeErrCh)
+		c.manageConsumeContext(watchCtx, js, name, cons, consumeErrCh)
 	})
 
 	return nil
@@ -44,13 +47,14 @@ func (c *Client) startWatchHandler(ctx context.Context) error {
 func (c *Client) consumeMessages(
 	ctx context.Context,
 	js jetstream.JetStream,
+	name string,
 	consumeErrCh chan error,
 ) (jetstream.ConsumeContext, error) {
-	log := c.logger.With("func", "consumeMessages", "consumer", c.consumerName)
+	log := c.logger.With("func", "consumeMessages", "consumer", name)
 
-	consumer, err := js.Consumer(ctx, "NOTIFICATIONS", c.consumerName)
+	consumer, err := js.Consumer(ctx, "NOTIFICATIONS", name)
 	if err != nil {
-		return nil, fmt.Errorf("%w %s: %v", vlerror.ErrGetConsumerFailed, c.consumerName, err)
+		return nil, fmt.Errorf("%w %s: %v", vlerror.ErrGetConsumerFailed, name, err)
 	}
 
 	cons, err := consumer.Consume(func(msg jetstream.Msg) {
@@ -102,10 +106,11 @@ func (c *Client) consumeMessages(
 func (c *Client) manageConsumeContext(
 	ctx context.Context,
 	js jetstream.JetStream,
+	name string,
 	cons jetstream.ConsumeContext,
 	consumeErrCh chan error,
 ) {
-	log := c.logger.With("func", "manageConsumeContext", "consumer", c.consumerName)
+	log := c.logger.With("func", "manageConsumeContext", "consumer", name)
 	defer log.Info("Stopped consumer")
 	restartDelay := time.Second
 	for {
@@ -125,8 +130,11 @@ func (c *Client) manageConsumeContext(
 				case <-time.After(restartDelay):
 				}
 
-				newCons, restartErr := c.consumeMessages(ctx, js, consumeErrCh)
+				newCons, restartErr := c.consumeMessages(ctx, js, name, consumeErrCh)
 				if restartErr != nil {
+					if ctx.Err() != nil {
+						return
+					}
 					log.Error("Failed to restart JetStream consumer", "error", restartErr)
 					if errors.Is(restartErr, vlerror.ErrGetConsumerFailed) {
 						log.Debug("Consumer not found, triggering resubscribe")

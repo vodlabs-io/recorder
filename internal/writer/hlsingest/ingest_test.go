@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,7 @@ type capture struct {
 	inits []string  // map URIs, in the order they arrived
 	segs  []string  // segment bodies, in the order they arrived
 	meta  []Segment // the metadata alongside each body
+	order []string  // map and segment bodies together, in the order they arrived
 
 	// rejectSegment, when set, decides whether a Segment is refused.
 	rejectSegment func(s Segment) error
@@ -34,6 +36,7 @@ func (c *capture) Init(m Map, body []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.inits = append(c.inits, m.URI)
+	c.order = append(c.order, string(body))
 	return nil
 }
 
@@ -46,6 +49,7 @@ func (c *capture) Segment(s Segment, body []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.segs = append(c.segs, string(body))
+	c.order = append(c.order, string(body))
 	c.meta = append(c.meta, s)
 	return nil
 }
@@ -109,6 +113,34 @@ func assertBodies(t *testing.T, got []string, want ...string) {
 		if got[i] != want[i] {
 			t.Errorf("segment[%d] = %q, want %q", i, got[i], want[i])
 		}
+	}
+}
+
+// assertMapSwitch ingests the playlists of an Origin that changes its init map
+// partway, one per poll with the last repeated, and checks the order the maps
+// and segments reached the Sink in. Every body is its own file name.
+func assertMapSwitch(t *testing.T, playlists []string, want ...string) {
+	t.Helper()
+	var requests atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/live/media.m3u8", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n")
+		// The first request only resolves the media playlist.
+		poll := max(int(requests.Add(1))-2, 0)
+		fmt.Fprint(w, playlists[min(poll, len(playlists)-1)])
+	})
+	mux.HandleFunc("/live/", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, strings.TrimPrefix(r.URL.Path, "/live/"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	sink := &capture{}
+	if err := ingestOrigin(t, srv, sink, 1); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !slices.Equal(sink.order, want) {
+		t.Errorf("handed over %v, want %v", sink.order, want)
 	}
 }
 
@@ -310,6 +342,38 @@ func TestUnreachableInitMapEndsIngest(t *testing.T) {
 	if len(sink.segs) != 0 {
 		t.Errorf("handed over %v; no fragment may go over without its map", sink.segs)
 	}
+}
+
+// TestMapAppliesUntilTheNextMap pins that every segment after an EXT-X-MAP is
+// handed over under that map, not only the first one: a fragment recorded under
+// another map's init may decode with the wrong parameters.
+func TestMapAppliesUntilTheNextMap(t *testing.T) {
+	assertMapSwitch(t, []string{
+		"#EXT-X-MAP:URI=\"A\"\n#EXTINF:2.000,\ns0\n" +
+			"#EXT-X-MAP:URI=\"B\"\n#EXTINF:2.000,\ns1\n#EXTINF:2.000,\ns2\n#EXTINF:2.000,\ns3\n#EXT-X-ENDLIST\n",
+	}, "A", "s0", "B", "s1", "s2", "s3")
+}
+
+// TestMapOnASeenSegmentStillApplies pins that a map applies to the segments
+// after it when the one it is written ahead of was recorded on an earlier poll.
+func TestMapOnASeenSegmentStillApplies(t *testing.T) {
+	first := "#EXT-X-MAP:URI=\"A\"\n#EXTINF:2.000,\ns0\n#EXT-X-MAP:URI=\"B\"\n#EXTINF:2.000,\ns1\n"
+	assertMapSwitch(t, []string{
+		first,
+		first + "#EXTINF:2.000,\ns2\n#EXTINF:2.000,\ns3\n#EXT-X-ENDLIST\n",
+	}, "A", "s0", "B", "s1", "s2", "s3")
+}
+
+// TestMapBehindTheLiveEdgeStillApplies pins that an ingest starting at the live
+// edge takes the map in effect there, though the segment the map is written
+// ahead of was skipped as history.
+func TestMapBehindTheLiveEdgeStillApplies(t *testing.T) {
+	// The default live-edge window is 30s, the last three segments.
+	assertMapSwitch(t, []string{
+		"#EXT-X-MAP:URI=\"A\"\n#EXTINF:10.000,\ns0\n" +
+			"#EXT-X-MAP:URI=\"B\"\n#EXTINF:10.000,\ns1\n" +
+			"#EXTINF:10.000,\ns2\n#EXTINF:10.000,\ns3\n#EXTINF:10.000,\ns4\n#EXT-X-ENDLIST\n",
+	}, "B", "s2", "s3", "s4")
 }
 
 // TestSinkRejectionStopsAndResumes pins that a Sink refusing a Segment gets the

@@ -39,6 +39,7 @@ const snapshotVersion = 6
 type indexSnapshot struct {
 	Version int    `json:"version"`
 	Result  Result `json:"result"`
+	Away    []VOD  `json:"away,omitempty"`
 }
 
 // Index caches scans of the VOD Archive's roots. A scan can walk slow network drives and
@@ -82,6 +83,10 @@ type Index struct {
 	// forceScan marks the pending walk as explicitly asked for, so the busy
 	// gate does not postpone it. Consumed when that walk starts.
 	forceScan bool
+	// away holds, by folder, the last listing of roots the latest walk could
+	// not reach, so a root that comes back costs one stat per session rather
+	// than a read of every folder on it.
+	away map[string]VOD
 
 	snapshotPath string
 	savePending  bool
@@ -164,6 +169,7 @@ func (ix *Index) SetSnapshotPath(path string) error {
 	res := snap.Result
 	res.Scanning = false
 	ix.cached = &res
+	ix.away = byDir(snap.Away)
 	ix.rev = res.Rev
 	ix.fp = fingerprint(&res)
 	// cachedAt stays zero: the snapshot serves immediately but counts as
@@ -227,8 +233,10 @@ func (ix *Index) runScan() {
 	}
 	roots := ix.roots()
 	started := time.Now()
-	res := ScanReusing(ctx, roots, active, ix.reusableSessions())
+	prev := ix.reusableSessions()
+	res := ScanReusing(ctx, roots, active, prev)
 	cancel()
+	away := sessionsIn(prev, res.UnavailableRoots)
 	took := time.Since(started)
 	fp := fingerprint(&res)
 
@@ -244,6 +252,7 @@ func (ix *Index) runScan() {
 	}
 
 	ix.mu.Lock()
+	ix.away = away
 	if fp != ix.fp {
 		ix.bumpRevLocked()
 		res.Rev = ix.rev
@@ -289,8 +298,44 @@ func (ix *Index) reusableSessions() map[string]VOD {
 	if ix.cached == nil {
 		return nil
 	}
-	m := make(map[string]VOD, len(ix.cached.Sessions))
+	m := make(map[string]VOD, len(ix.cached.Sessions)+len(ix.away))
+	for dir, sess := range ix.away {
+		m[dir] = sess
+	}
 	for _, sess := range ix.cached.Sessions {
+		m[sess.Dir] = sess
+	}
+	return m
+}
+
+// sessionsIn returns the sessions of byDir that live in one of roots, or nil.
+func sessionsIn(byDir map[string]VOD, roots []string) map[string]VOD {
+	if len(roots) == 0 {
+		return nil
+	}
+	in := make(map[string]bool, len(roots))
+	for _, r := range roots {
+		in[r] = true
+	}
+	var out map[string]VOD
+	for dir, sess := range byDir {
+		if in[sess.Root] {
+			if out == nil {
+				out = make(map[string]VOD)
+			}
+			out[dir] = sess
+		}
+	}
+	return out
+}
+
+// byDir indexes sessions by folder, or returns nil for none.
+func byDir(sessions []VOD) map[string]VOD {
+	if len(sessions) == 0 {
+		return nil
+	}
+	m := make(map[string]VOD, len(sessions))
+	for _, sess := range sessions {
 		m[sess.Dir] = sess
 	}
 	return m
@@ -333,14 +378,20 @@ func (ix *Index) postponeScan() {
 // is scheduled behind it. Subject to the busy gate — use ForceRescan for a walk
 // a user asked for.
 func (ix *Index) Invalidate() {
-	ix.invalidate(false)
+	ix.mu.Lock()
+	ix.cachedAt = time.Time{} // force-expire; keep the data for stale-serving
+	if ix.scanning {
+		ix.invalidatedMidScan = true
+	}
+	ix.mu.Unlock()
 }
 
-// ForceRescan is Invalidate for a walk someone explicitly asked for — the VOD
-// Archive's Refresh button. It bypasses the busy gate: a user who asks for a
-// reconcile while a move is running has said which they would rather have.
+// ForceRescan is Rescan for a walk someone explicitly asked for — the VOD
+// Archive's Refresh button, or re-checking the Storage roots. It bypasses the
+// busy gate: a user who asks for a reconcile while a move is running has said
+// which they would rather have.
 func (ix *Index) ForceRescan() {
-	ix.invalidate(true)
+	ix.rescan(true)
 }
 
 // Rescan invalidates the cache and starts the walk now instead of waiting for
@@ -348,9 +399,16 @@ func (ix *Index) ForceRescan() {
 // root coming back online — where no client request is on its way to trigger
 // the reconcile. Subject to the busy gate.
 func (ix *Index) Rescan() {
+	ix.rescan(false)
+}
+
+func (ix *Index) rescan(force bool) {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
 	ix.cachedAt = time.Time{} // force-expire; keep the data for stale-serving
+	if force {
+		ix.forceScan = true
+	}
 	if ix.scanning {
 		// The in-flight walk began before this change; the completion hook
 		// nudges clients, whose next List starts the follow-up walk.
@@ -358,18 +416,6 @@ func (ix *Index) Rescan() {
 		return
 	}
 	ix.startScanLocked()
-}
-
-func (ix *Index) invalidate(force bool) {
-	ix.mu.Lock()
-	ix.cachedAt = time.Time{} // force-expire; keep the data for stale-serving
-	if force {
-		ix.forceScan = true
-	}
-	if ix.scanning {
-		ix.invalidatedMidScan = true
-	}
-	ix.mu.Unlock()
 }
 
 // Learn rescans just the given session folders and merges them into the cached
@@ -584,6 +630,9 @@ func (ix *Index) saveSnapshot() {
 		res := *ix.cached
 		res.Scanning = false
 		snap = &indexSnapshot{Version: snapshotVersion, Result: res}
+		for _, sess := range ix.away {
+			snap.Away = append(snap.Away, sess)
+		}
 	}
 	ix.mu.Unlock()
 	if snap == nil {

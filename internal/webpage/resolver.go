@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 	"github.com/vodlabs-io/recorder/internal/browserfetch"
 	"github.com/vodlabs-io/recorder/internal/netguard"
 	"github.com/vodlabs-io/recorder/internal/stream"
@@ -67,12 +68,12 @@ func New(nc *nats.Conn, logger *slog.Logger) *Resolver {
 }
 
 // guardedClient reads pages and probes streams, refusing every address that
-// is not public internet, including on a redirect, save the proxy the
-// environment configures.
+// is not public internet, including on a redirect, save the proxy in use.
 func guardedClient() *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, ControlContext: netguard.ControlContext}
-	t.DialContext = dialer.DialContext
+	t.Proxy = appproxy.Proxy
+	t.DialContext = appproxy.DialContext(dialer)
 	return &http.Client{
 		Transport: netguard.Transport(t),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {

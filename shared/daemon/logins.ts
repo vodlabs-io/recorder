@@ -6,5 +6,13 @@ import type { PlatformLoginView } from "../types";
  * tray menu so the two cannot disagree.
  */
 export function expiredLogins(accounts: PlatformLoginView[]): PlatformLoginView[] {
-  return accounts.filter((a) => !a.healthy);
+  return accounts.filter((a) => !a.healthy && !a.refused);
+}
+
+/**
+ * refusedLogins lists the stored platform logins whose platform turns the
+ * account itself away: they need a different account, not a fresh sign-in.
+ */
+export function refusedLogins(accounts: PlatformLoginView[]): PlatformLoginView[] {
+  return accounts.filter((a) => a.refused);
 }

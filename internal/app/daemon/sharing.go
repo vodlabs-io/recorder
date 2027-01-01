@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/vodlabs-io/recorder/internal/account"
+	"github.com/vodlabs-io/recorder/internal/diskspace"
 	"github.com/vodlabs-io/recorder/internal/sharing"
 )
 
@@ -41,4 +42,21 @@ func (a *App) pokeSharing() {
 	if svc := a.shareSvc.Load(); svc != nil {
 		svc.Poke()
 	}
+}
+
+// shareUnreachable tells Sharing which Storage folders the last disk sample
+// couldn't reach, so their VODs stop being shared without waiting for the
+// VOD Archive's next walk.
+func (a *App) shareUnreachable(roots []diskspace.Root) {
+	svc := a.shareSvc.Load()
+	if svc == nil {
+		return
+	}
+	var folders []string
+	for _, r := range roots {
+		if r.State == diskspace.StateUnknown {
+			folders = append(folders, r.Paths...)
+		}
+	}
+	svc.SetUnreachable(folders)
 }

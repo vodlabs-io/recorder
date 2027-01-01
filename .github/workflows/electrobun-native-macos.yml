@@ -1,0 +1,120 @@
+# Builds the patched macOS native wrapper for electrobun.
+#
+# Upstream's macOS wrapper hands the SDK strings that nothing frees: copies of
+# every webview's preload scripts, two strings per native webview event, and
+# each cookie jar and display list it returns.
+# patches/electrobun-<version>-macos-native-strings.patch keeps those strings
+# owned and lets the patched SDK release them. This mirrors the macOS leg of
+# electrobun's own release workflow closely enough to produce the one artefact
+# we need: libNativeWrapper.dylib, for arm64 and x64.
+#
+# Runs by hand, and on pull requests that change the macOS patch or this
+# workflow, so a patch change is built before it merges. Commit each artifact
+# to desktop/native/macos-<arch>/. See patches/README.md.
+name: Build patched electrobun native (macOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      electrobun_tag:
+        description: "electrobun tag to patch and build"
+        required: true
+        default: "v2.0.7"
+  pull_request:
+    paths:
+      - "patches/electrobun-*-macos-*.patch"
+      - ".github/workflows/electrobun-native-macos.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Upstream's own macOS runners, each compiling natively.
+        include:
+          - runner: macos-26
+            arch: arm64
+          - runner: macos-26-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    env:
+      ELECTROBUN_BUILD_ARCH: ${{ matrix.arch }}
+      TAG: ${{ github.event.inputs.electrobun_tag || 'v2.0.7' }}
+    # A hung runner otherwise burns hours silently (GitHub's own default is 6h)
+    # before anyone notices.
+    timeout-minutes: 45
+    steps:
+      - name: Checkout recorder (for the patch)
+        uses: actions/checkout@v7
+        with:
+          path: recorder
+          persist-credentials: false
+
+      - name: Checkout electrobun
+        uses: actions/checkout@v7
+        with:
+          repository: blackboardsh/electrobun
+          ref: ${{ env.TAG }}
+          submodules: recursive
+          path: electrobun
+          persist-credentials: false
+
+      - name: Apply patch
+        shell: bash
+        working-directory: electrobun
+        run: |
+          set -euo pipefail
+          patch_file="../recorder/patches/electrobun-${TAG#v}-macos-native-strings.patch"
+          git apply --check "$patch_file"
+          git apply "$patch_file"
+          git --no-pager diff --stat
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install Hutch
+        uses: ./electrobun/.github/actions/install-hutch
+
+      - name: Install dependencies
+        run: hutch run install
+        working-directory: electrobun/package
+
+      - name: Get CEF version for cache key
+        id: cef-version
+        shell: bash
+        working-directory: electrobun
+        run: |
+          CEF_VER=$(grep "const CEF_VERSION " package/src/shared/cef-version.ts | head -1 | sed "s/.*\`\(.*\)\`.*/\1/" | tr '+' '-')
+          echo "version=$CEF_VER" >> $GITHUB_OUTPUT
+
+      - name: Cache CEF vendor directory
+        uses: actions/cache@v6
+        with:
+          path: electrobun/package/vendors/cef
+          key: cef-macos-${{ matrix.arch }}-${{ steps.cef-version.outputs.version }}
+
+      - name: Build
+        run: hutch build.ts --release --core-only
+        working-directory: electrobun/package
+
+      - name: Check the wrapper's exports
+        shell: bash
+        working-directory: electrobun/package
+        run: |
+          set -euo pipefail
+          for sym in _freeNativeString _setOwnedWebviewEventHandler _initWebview _sessionGetCookies; do
+            nm -gU dist/libNativeWrapper.dylib | grep -q " $sym\$" || { echo "missing $sym"; exit 1; }
+          done
+          lipo -info dist/libNativeWrapper.dylib
+          shasum -a 256 dist/libNativeWrapper.dylib
+
+      - name: Upload libNativeWrapper.dylib
+        uses: actions/upload-artifact@v7
+        with:
+          name: libNativeWrapper-macos-${{ matrix.arch }}
+          path: electrobun/package/dist/libNativeWrapper.dylib
+          if-no-files-found: error

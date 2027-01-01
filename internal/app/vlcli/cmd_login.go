@@ -3,6 +3,7 @@ package vlcli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -23,6 +24,7 @@ import (
 type accountSetReq struct {
 	Platform     string `json:"platform"`
 	CookieHeader string `json:"cookie_header"`
+	SignIn       bool   `json:"sign_in"`
 }
 
 type accountRemoveReq struct {
@@ -38,6 +40,7 @@ type accountStatus struct {
 	Healthy     bool   `json:"healthy"`
 	ExpiresHint int64  `json:"expires_hint"`
 	CanAuth     bool   `json:"can_authenticate"`
+	Refused     bool   `json:"refused"`
 }
 
 func (a *App) loginCommand() *cli.Command {
@@ -46,7 +49,11 @@ func (a *App) loginCommand() *cli.Command {
 		Usage: "Sign in to a streaming platform to record login-restricted streams",
 		Description: "Paste a Cookie header copied from a signed-in browser tab, or point " +
 			"--cookies-file at a cookies.txt export. The login is stored encrypted on " +
-			"this device only and is never uploaded to vodlabs.",
+			"this device only and is never uploaded to vodlabs.\n\n" +
+			"The key that encrypts it is kept in the system keychain. Without a keychain, as on most " +
+			"servers, it is made from this machine's ID (/etc/machine-id) and the recorder's home folder " +
+			"(HOME), so the logins can't be read once either changes. If a restart changes them, as on a " +
+			"VM that is recreated, run '" + RootCommandName + " config login-key file' first.",
 		Before:    a.connectDaemon,
 		ArgsUsage: "<platform>",
 		Arguments: []cli.Argument{&cli.StringArg{Name: "platform"}},
@@ -91,6 +98,9 @@ func (a *App) runLogin(ctx context.Context, cmd *cli.Command) error {
 	if err := a.checkLoginPlatform(platform); err != nil {
 		return err
 	}
+	if w := signInWarnings[platform]; w != "" {
+		fmt.Fprintln(os.Stderr, w)
+	}
 	var (
 		header string
 		err    error
@@ -105,13 +115,22 @@ func (a *App) runLogin(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	status, err := vlapi.Request[accountSetReq, accountStatus](
-		a.nc, "platformlogin.set", accountSetReq{Platform: platform, CookieHeader: header})
+		a.nc, "platformlogin.set", accountSetReq{Platform: platform, CookieHeader: header, SignIn: true})
 	if err != nil {
-		return err
+		return loginStoreError(err)
 	}
 	fmt.Printf("Signed in to %s — %d cookies stored on this device only (never uploaded).\n",
 		status.Platform, status.CookieCount)
 	return nil
+}
+
+// signInWarnings is printed before signing in to a platform that may stop
+// showing the account anything once the recorder has used it.
+var signInWarnings = map[string]string{
+	"bigo": "Use a spare Bigo account, not the one you watch with: Bigo's website can stop " +
+		"showing an account any rooms after it has looked many up, and signing in again " +
+		"won't undo that. The recorder makes at most 24 lookups a day with your login, " +
+		"but that may not prevent it.",
 }
 
 func promptCookieHeader(platform string) (string, error) {
@@ -204,7 +223,7 @@ func (a *App) loginFlowFor(platform string) interface{ AllowsHost(string) bool }
 func (a *App) runLoginList(ctx context.Context, cmd *cli.Command) error {
 	list, err := vlapi.Request[any, []accountStatus](a.nc, "platformlogin.list", nil)
 	if err != nil {
-		return err
+		return loginStoreError(err)
 	}
 	if cmd.Bool("json") {
 		if list == nil {
@@ -224,7 +243,10 @@ func (a *App) runLoginList(ctx context.Context, cmd *cli.Command) error {
 			account = "-"
 		}
 		health := "active"
-		if !s.Healthy {
+		switch {
+		case s.Refused:
+			health = "refused — sign in with a different account"
+		case !s.Healthy:
 			health = "expired — sign in again"
 		}
 		// A jar that cannot satisfy the platform's signing scheme is stored and
@@ -234,7 +256,25 @@ func (a *App) runLoginList(ctx context.Context, cmd *cli.Command) error {
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%d\n", s.Platform, account, health, s.CookieCount)
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	// Best effort: a daemon older than this vod doesn't answer it.
+	if st, err := vlapi.Request[any, vlapi.LoginKeyState](a.nc, "platformlogin.key", nil); err == nil && st.Kept != "" {
+		fmt.Printf("\nKey: %s\n", loginKeyPlace(*st))
+	}
+	return nil
+}
+
+// loginStoreError drops the API code from the error for logins that are stored
+// but can't be read: the daemon's message says all of it.
+func loginStoreError(err error) error {
+	for _, code := range []error{vlapi.ErrLoginsLocked, vlapi.ErrLoginsUnreadable} {
+		if errors.Is(err, code) {
+			return errors.New(strings.TrimPrefix(err.Error(), code.Error()+": "))
+		}
+	}
+	return err
 }
 
 func (a *App) runLoginRemove(ctx context.Context, cmd *cli.Command) error {
@@ -247,7 +287,7 @@ func (a *App) runLoginRemove(ctx context.Context, cmd *cli.Command) error {
 	}
 	if _, err := vlapi.Request[accountRemoveReq, bool](
 		a.nc, "platformlogin.remove", accountRemoveReq{Platform: platform}); err != nil {
-		return err
+		return loginStoreError(err)
 	}
 	fmt.Printf("Signed out of %s (login removed from this device).\n", platform)
 	return nil

@@ -1,7 +1,7 @@
 # VodLabs Recorder
 
 **Using the recorder to record a stream?** Read
-[docs/agents.md](docs/agents.md). In short: install a release, then run
+[the agent guide](https://vodlabs.io/docs/agents/). In short: install a release, then run
 
 ```sh
 curl -fsSL https://vodlabs.io/install.sh | sh

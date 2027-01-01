@@ -31,6 +31,7 @@ type Stats struct {
 	paramSetIDTags   int64 // video tags whose H.264 parameter-set ids were renumbered
 
 	configChanges      int64 // codec config changes (each rotates the output)
+	splits             int64 // outputs ended at a requested split point
 	truncatedTailBytes int64 // partial trailing unit dropped at end of input
 }
 
@@ -62,6 +63,7 @@ func (st Stats) Since(base Stats) Stats {
 		paramSetIDTags:     st.paramSetIDTags - base.paramSetIDTags,
 		ctsRepaired:        st.ctsRepaired - base.ctsRepaired,
 		configChanges:      st.configChanges - base.configChanges,
+		splits:             st.splits - base.splits,
 		truncatedTailBytes: st.truncatedTailBytes - base.truncatedTailBytes,
 	}
 }
@@ -92,6 +94,7 @@ func (st Stats) Attrs() []any {
 		"cts_repaired", st.ctsRepaired,
 		"param_set_id_tags", st.paramSetIDTags,
 		"config_changes", st.configChanges,
+		"splits", st.splits,
 		"truncated_tail_bytes", st.truncatedTailBytes,
 	}
 }

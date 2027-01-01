@@ -233,6 +233,10 @@ func (c *Client) rateLimitStatusRequests(ctx context.Context) {
 		case kind == kindAuthed:
 			lane = l.authPri
 		case kind == kindStream:
+			if !c.resigning.begin(id) {
+				log.Debug("Re-sign already under way; this request is answered with it", "id", id)
+				continue
+			}
 			lane = l.stream
 		case backlog:
 			// Keep the daemon-wide split intact per platform: a batch that
@@ -249,6 +253,7 @@ func (c *Client) rateLimitStatusRequests(ctx context.Context) {
 			// would hold up every other platform behind this one.
 			log.Warn("Platform request lane is full, dropping request",
 				"platform", id.Platform, "id", id, "kind", kind)
+			c.resigning.settler(id, kind)()
 		}
 	}
 }
@@ -377,6 +382,15 @@ func (c *Client) serve(
 	// fetch carries on writing view docs and dispatching after it returns, and
 	// nothing could otherwise tell whether any were still doing so.
 	c.fetchWg.Go(func() {
+		// Settled however this ends, except by going back in the lane, and
+		// before a result is dispatched: a session may ask again at once.
+		settle := c.resigning.settler(id, kind)
+		requeued := false
+		defer func() {
+			if !requeued {
+				settle()
+			}
+		}()
 		var str streamer.StreamerState
 		var err error
 		if l.local {
@@ -388,6 +402,7 @@ func (c *Client) serve(
 			return // every status is fetched again once the block lifts
 		}
 		if errors.Is(err, errNotSubscribed) {
+			c.unanswered.forget(id)
 			log.Info("Status check refused: not in this client's subscription", "id", id, "kind", kind)
 			return
 		}
@@ -404,13 +419,14 @@ func (c *Client) serve(
 				return
 			}
 			if holding && !errors.Is(err, ErrCheckNotRunnable) {
-				requeueHeld(log, l, id, kind)
+				requeued = requeueHeld(log, l, id, kind)
 				return
 			}
 			if errors.Is(err, ErrCheckNotRunnable) {
 				// Park it for a desktop app to release, and set it aside for
 				// the login sweep so it doesn't spend the platform's allowance.
 				c.parked.park(id)
+				c.unanswered.forget(id)
 				c.sweep.noteUnrunnable(id.StreamerKey, time.Now())
 				log.Info("Cloud cannot run this check yet; parked for a browser context",
 					"id", id, "kind", kind, "reason", err)
@@ -423,8 +439,15 @@ func (c *Client) serve(
 					"id", id, "error", err, "next_resign_after", c.resigns.failed(time.Now(), id))
 				return
 			}
+			if kind != kindStream && c.unanswered.tracks(id) {
+				// This check has already been given up on once, so it gets the
+				// one attempt: retries would only ask the same question again.
+				log.Warn("Status check failed again; asking again later",
+					"id", id, "kind", kind, "error", err, "next_check_after", c.askAgainLater(ctx, id, kind))
+				return
+			}
 			log.Warn("Failed to fetch status", "id", id, "kind", kind, "error", err)
-			c.retryStatusFetch(ctx, log, l, id, kind)
+			requeued = c.retryStatusFetch(ctx, log, l, id, kind, settle)
 			return
 		}
 		if l.noteSuccess() {
@@ -433,6 +456,8 @@ func (c *Client) serve(
 		if kind == kindStream {
 			c.resigns.succeeded(id)
 		}
+		c.unanswered.forget(id)
+		settle()
 		c.logStreamers(streamer.List{str})
 		c.handleFetchResult(ctx, str, kind)
 	})
@@ -473,8 +498,9 @@ func logHold(log *slog.Logger, id streamer.StreamerRef, kind requestKind, starte
 // back in its lane, where the lane waits out the hold before running it again.
 // Dropping it instead would strand an already-live streamer: the cloud pushes an
 // update only when a status changes. Each failure re-queues only itself, so a
-// hold still admits one round of probes per expiry rather than a retry storm.
-func requeueHeld(log *slog.Logger, l *platformLimiter, id streamer.StreamerRef, kind requestKind) {
+// hold still admits one round of probes per expiry rather than a retry storm. It
+// reports whether the request is back in its lane.
+func requeueHeld(log *slog.Logger, l *platformLimiter, id streamer.StreamerRef, kind requestKind) bool {
 	lane := l.highPri
 	switch kind {
 	case kindAuthed:
@@ -484,9 +510,11 @@ func requeueHeld(log *slog.Logger, l *platformLimiter, id streamer.StreamerRef, 
 	}
 	select {
 	case lane <- id:
+		return true
 	default:
 		log.Warn("Platform request lane is full, dropping held request",
 			"platform", l.platform, "id", id, "kind", kind)
+		return false
 	}
 }
 
@@ -542,38 +570,41 @@ var (
 // pushes an update only when a status changes, so a dropped fetch would strand
 // an already-live streamer without a recording. Retries spend tokens like first
 // attempts; once the platform starts holding off, the request is re-queued to
-// run after the hold.
+// run after the hold, which it reports. One given up on is asked for again later
+// (see unansweredChecks). settle is called before a result is dispatched (see
+// resignsUnderWay).
 func (c *Client) retryStatusFetch(
 	ctx context.Context,
 	log *slog.Logger,
 	l *platformLimiter,
 	id streamer.StreamerRef,
 	kind requestKind,
-) {
+	settle func(),
+) (requeued bool) {
 	var lastErr error
 	for attempt := 1; attempt <= statusFetchRetries; attempt++ {
 		select {
 		case <-time.After(time.Duration(attempt) * statusFetchRetryBackoff):
 		case <-ctx.Done():
-			return
+			return false
 		}
 		if !c.takeTokens(ctx, l, kind) {
-			return
+			return false
 		}
 
 		str, err := c.fetchSingleStatus(ctx, id, c.signsIn(id.Platform, kind), kind == kindStream)
 		if errors.Is(err, errBlocked) {
-			return
+			return false
 		}
 		if errors.Is(err, errNotSubscribed) {
+			c.unanswered.forget(id)
 			log.Info("Status check refused: not in this client's subscription", "id", id, "kind", kind)
-			return
+			return false
 		}
 		if err != nil {
 			if started, holding := l.noteFailure(time.Now(), id.StreamerKey); holding {
 				logHold(log, id, kind, started, err)
-				requeueHeld(log, l, id, kind)
-				return
+				return requeueHeld(log, l, id, kind)
 			}
 			log.Debug("Status fetch retry failed",
 				"id", id, "kind", kind, "attempt", attempt, "error", err)
@@ -584,10 +615,12 @@ func (c *Client) retryStatusFetch(
 		if kind == kindStream {
 			c.resigns.succeeded(id)
 		}
+		c.unanswered.forget(id)
 		log.Info("Status fetch recovered", "id", id, "kind", kind, "attempt", attempt)
+		settle()
 		c.logStreamers(streamer.List{str})
 		c.handleFetchResult(ctx, str, kind)
-		return
+		return false
 	}
 	// The error is what Sentry titles the event by; without it every give-up
 	// reads "None", whatever went wrong. A failure of this machine's own
@@ -603,16 +636,34 @@ func (c *Client) retryStatusFetch(
 		// The session asks again before its next attempt, and until a re-sign
 		// succeeds those wait out a growing delay (see resignBackoff).
 		args = append(args, "next_resign_after", c.resigns.failed(time.Now(), id))
+	} else {
+		// Nothing else asks before the cloud's next announcement, which may not
+		// come during this broadcast.
+		args = append(args, "next_check_after", c.askAgainLater(ctx, id, kind))
 	}
 	log.Log(ctx, level, "Giving up on status fetch", args...)
+	return false
 }
 
 // handleFetchResult routes a completed on-demand status fetch. A plain fetch or
 // re-sign that hit a login wall while a login for the platform is stored is
 // escalated to an authenticated re-check instead of being dispatched, when the
-// platform's signed-in lookups allow one (see askSignedIn). Only non-authed
-// results escalate, so a still-restricted authed result cannot loop.
+// platform's signed-in lookups allow one (see askSignedIn) and a session would
+// use the stream (see standsBy). Only non-authed results escalate, so a
+// still-restricted authed result cannot loop.
 func (c *Client) handleFetchResult(ctx context.Context, str streamer.StreamerState, kind requestKind) {
+	if kind != kindAuthed && str.Status == streamer.StatusRestricted {
+		if why := c.standsBy(ctx, str.StreamerRef); why != standbyNone {
+			// Restricted here says only that a signed-out check gets no
+			// stream. A room already known to be live keeps that status.
+			if doc, err := vlstate.GetStreamerDoc(ctx, c.kv, str.StreamerKey); err == nil &&
+				(doc.Status == streamer.StatusLive || doc.Status == streamer.StatusPaused) {
+				str.Status = doc.Status
+			}
+			c.standBy(ctx, str, why)
+			return
+		}
+	}
 	switch {
 	case kind == kindAuthed:
 		// Every authenticated check, whoever asked for it, counts against the
@@ -657,25 +708,43 @@ func (c *Client) handleFetchResult(ctx context.Context, str streamer.StreamerSta
 
 // applyAuthedResult updates a stored login's health from the outcome of an
 // authenticated re-check and republishes its account status doc. A rejected
-// login (StatusAuthRequired) flips it to expired ("sign in again"); a successful
-// live check confirms it healthy. A still-restricted result leaves health
+// login (StatusAuthRequired) flips it to expired ("sign in again"), or to
+// refused ("use a different account") when the platform turned the account
+// itself away; a successful live check confirms it healthy. A still-restricted result leaves health
 // untouched (the usual cause is a stale jar, not a dead login) but asks a
 // running desktop app to refresh the jar. Other outcomes (errors) change
-// nothing.
+// nothing. Only a change of health is logged, so repeated checks stay quiet.
 func (c *Client) applyAuthedResult(ctx context.Context, str streamer.StreamerState) {
 	if c.cookies == nil {
 		return
 	}
 	log := c.logger.With("func", "applyAuthedResult", "platform", str.Platform, "status", str.Status)
-	now := time.Now().Unix()
 	switch str.Status {
-	case streamer.StatusAuthRequired:
-		if err := c.cookies.SetHealth(str.Platform, false, now); err != nil {
-			log.Warn("Failed to mark login expired", "error", err)
+	case streamer.StatusAuthRequired, streamer.StatusLive:
+		healthy := str.Status == streamer.StatusLive
+		refused := !healthy && str.AuthReason == streamer.AuthReasonAccountRefused
+		prev, stored := c.cookies.Get(str.Platform)
+		var err error
+		if refused {
+			err = c.cookies.SetRefused(str.Platform, time.Now().Unix())
+		} else {
+			err = c.cookies.SetHealth(str.Platform, healthy, time.Now().Unix())
 		}
-	case streamer.StatusLive:
-		if err := c.cookies.SetHealth(str.Platform, true, now); err != nil {
-			log.Warn("Failed to mark login healthy", "error", err)
+		if err != nil {
+			log.Warn("Failed to set login health", "healthy", healthy, "refused", refused, "error", err)
+		} else if stored && (prev.Healthy != healthy || prev.Refused != refused) {
+			var args []any
+			if id := str.StreamerRef.String(); id != "" { // a live-feed read names no streamer
+				args = append(args, "id", id)
+			}
+			switch {
+			case healthy:
+				log.Info("Signed-in check accepted the login again; marked it healthy", args...)
+			case refused:
+				log.Info("Signed-in check found the platform refusing this account; marked it refused", args...)
+			default:
+				log.Info("Signed-in check turned the login away; marked it expired", args...)
+			}
 		}
 	case streamer.StatusRestricted:
 		// The check ran with cookies attached and the room stayed locked. The

@@ -135,6 +135,18 @@ func (d *DB) track(ctx context.Context, keys []streamer.StreamerKey, now time.Ti
 	return out, tx.Commit()
 }
 
+// Any reports whether a streamer was ever tracked. A recorder looks up and
+// tracks streamers as the client it registered as, so this also tells an
+// install that has registered from a new one.
+func (d *DB) Any(ctx context.Context) bool {
+	var any bool
+	if err := d.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM streamer_added)`).Scan(&any); err != nil {
+		d.log.Warn("Failed to read streamer added times", "error", err)
+		return false
+	}
+	return any
+}
+
 // MarkAdded records at as key's added time, replacing any earlier one: adding a
 // streamer again after removing it starts its time over.
 func (d *DB) MarkAdded(ctx context.Context, key streamer.StreamerKey, at time.Time) {

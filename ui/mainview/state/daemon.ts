@@ -6,10 +6,13 @@ import {
   type DiskStatus,
   type DownloadState,
   type EncodeState,
+  type ProxyWindows,
   type PlatformInfo,
+  type ProxyStatus,
   type RecordingStats,
   type StreamersSnapshot,
   type StreamerView,
+  type Tag,
 } from "@/lib/daemon"
 import { registerPlatforms } from "@/data/supported-platforms"
 
@@ -34,6 +37,12 @@ export interface DaemonSlice {
   encode: EncodeState
   // downloads is the Download queue's live state, likewise.
   downloads: DownloadState
+  // proxyWindows is how Recorder's proxy leaves the desktop app's windows;
+  // null outside the desktop app.
+  proxyWindows: ProxyWindows | null
+  // tags is every Tag, or null for a daemon without Tags; identity preserved
+  // across unrelated pushes.
+  tags: Tag[] | null
   platforms: PlatformInfo[]
   daemonReady: boolean
   initDaemon: () => Promise<void>
@@ -56,6 +65,7 @@ const EMPTY_DAEMON: DaemonMeta = {
   registration: null,
   retention: null,
   cloudLinkStatus: null,
+  proxy: null,
 }
 
 function streamerId(s: { platform: string; username: string }): string {
@@ -124,7 +134,8 @@ function accountsEqual(a: PlatformLoginView[], b: PlatformLoginView[]): boolean 
       x.capturedAt === y.capturedAt &&
       x.cookieCount === y.cookieCount &&
       x.healthy === y.healthy &&
-      x.lastCheckedAt === y.lastCheckedAt
+      x.lastCheckedAt === y.lastCheckedAt &&
+      x.refused === y.refused
     )
   })
 }
@@ -165,7 +176,11 @@ function downloadsEqual(a: DownloadState, b: DownloadState): boolean {
   )
 }
 
-function daemonMetaEqual(a: DaemonMeta, b: DaemonMeta): boolean {
+function tagsEqual(a: Tag[] | null, b: Tag[] | null): boolean {
+  return a === b || (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b))
+}
+
+export function daemonMetaEqual(a: DaemonMeta, b: DaemonMeta): boolean {
   return (
     a.version === b.version &&
     a.recommendedVersion === b.recommendedVersion &&
@@ -176,7 +191,28 @@ function daemonMetaEqual(a: DaemonMeta, b: DaemonMeta): boolean {
     a.retention?.updated_at === b.retention?.updated_at &&
     a.retention?.running?.done === b.retention?.running?.done &&
     a.cloudLinkStatus?.linked === b.cloudLinkStatus?.linked &&
-    a.cloudLinkStatus?.email === b.cloudLinkStatus?.email
+    a.cloudLinkStatus?.email === b.cloudLinkStatus?.email &&
+    proxyStatusEqual(a.proxy, b.proxy)
+  )
+}
+
+// Compares every field of the proxy's status: Settings › Network, the proxy
+// banner and the sidebar render them, so a change to any one must get through.
+function proxyStatusEqual(a: ProxyStatus | null, b: ProxyStatus | null): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.enabled === b.enabled &&
+    a.server === b.server &&
+    a.auth === b.auth &&
+    a.state === b.state &&
+    a.step === b.step &&
+    a.error === b.error &&
+    a.checked_at === b.checked_at &&
+    a.relay === b.relay &&
+    a.relay_error === b.relay_error &&
+    a.webrtc_refused_at === b.webrtc_refused_at &&
+    a.setting_rev === b.setting_rev
   )
 }
 
@@ -226,6 +262,12 @@ export const createDaemonSlice = (set: any, get: any): DaemonSlice => {
         snapshot.downloads == null || downloadsEqual(prev.downloads, snapshot.downloads)
           ? prev.downloads
           : snapshot.downloads,
+      proxyWindows:
+        prev.proxyWindows?.supported === snapshot.proxyWindows?.supported &&
+        prev.proxyWindows?.refused === snapshot.proxyWindows?.refused
+          ? prev.proxyWindows
+          : (snapshot.proxyWindows ?? null),
+      tags: tagsEqual(prev.tags, snapshot.tags ?? null) ? prev.tags : snapshot.tags ?? null,
     })
   }
 
@@ -237,6 +279,8 @@ export const createDaemonSlice = (set: any, get: any): DaemonSlice => {
     accounts: [],
     encode: EMPTY_ENCODE,
     downloads: EMPTY_DOWNLOADS,
+    proxyWindows: null,
+    tags: null,
     platforms: [],
     daemonReady: false,
     initDaemon: async () => {

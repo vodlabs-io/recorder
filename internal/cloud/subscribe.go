@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"time"
@@ -45,6 +46,7 @@ type subscribeResponse struct {
 	SubscriptionID string                `json:"subscription_id"` // Unique ID for this subscription
 	// Rejected explains what is missing from StreamerIDs.
 	Rejected []subscribeRejection `json:"rejected,omitempty"`
+	Limits   *Limits              `json:"limits,omitempty"`
 }
 
 // A subscribeRejection is the cloud declining one entry of a subscription:
@@ -169,6 +171,7 @@ func (c *Client) subscribe(ctx context.Context, strIDs streamer.StreamerRefs) (s
 	c.mu.Unlock()
 
 	c.setSubscribed(true)
+	c.publishLimits(ctx, result.Limits)
 
 	log.Info("Subscribed",
 		"count", len(result.StreamerIDs),
@@ -181,7 +184,9 @@ func (c *Client) subscribe(ctx context.Context, strIDs streamer.StreamerRefs) (s
 	return result.StreamerIDs, result.Rejected, nil
 }
 
-// subscribeMinInterval is the minimum spacing between subscribe requests. A burst
+// subscribeMinInterval is the minimum spacing between subscribe requests, counted
+// from the end of one cycle to the start of the next: the cloud counts a request
+// when it arrives, which a slow connection puts well after it was sent. A burst
 // of mutations collapses into a single, rate-safe subscription that reflects
 // the final config, instead of two back-to-back calls that trip the rate limit.
 const subscribeMinInterval = 1500 * time.Millisecond
@@ -243,6 +248,31 @@ func subscribeRetryHold(failures int, err error) time.Duration {
 	return hold
 }
 
+// The cloud's daily quota of streamers no one tracks yet starts over at midnight
+// UTC. The ones it left out are asked for again somewhat later, each recorder at
+// a time of its own.
+const (
+	dailyCapRetryDelay  = 5 * time.Minute
+	dailyCapRetrySpread = 30 * time.Minute
+)
+
+// dailyCapRetry returns when to ask again for the entries rejected for the daily
+// quota, or the zero time when there are none.
+func dailyCapRetry(rejected []subscribeRejection, now time.Time) time.Time {
+	capped := func(r subscribeRejection) bool { return r.Error == codeDailyCapReached }
+	if !slices.ContainsFunc(rejected, capped) {
+		return time.Time{}
+	}
+	midnight := now.UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+	return midnight.Add(dailyCapRetryDelay + rand.N(dailyCapRetrySpread))
+}
+
+// askAgainDue reports whether the entries left out for the daily quota are to be
+// asked for now.
+func (c *Client) askAgainDue(now time.Time) bool {
+	return !c.askAgainAt.IsZero() && !now.Before(c.askAgainAt)
+}
+
 func (c *Client) handleSubscription(ctx context.Context) {
 	log := c.logger.With("func", "handleSubscription")
 	log.Info("Started subscription handler")
@@ -277,9 +307,10 @@ func (c *Client) handleSubscription(ctx context.Context) {
 					return // context cancelled while waiting
 				}
 			}
-			lastSub = time.Now()
 			log.Info("Subscribing...")
-			if err := c.newSubscription(ctx); err != nil {
+			err := c.newSubscription(ctx)
+			lastSub = time.Now()
+			if err != nil {
 				failures++
 				hold := jitter(subscribeRetryHold(failures, err))
 				holdUntil = time.Now().Add(hold)
@@ -314,6 +345,11 @@ func (c *Client) handleSubscription(ctx context.Context) {
 				c.triggerResubscribe()
 				continue
 			}
+			if c.askAgainDue(time.Now()) {
+				log.Info("Asking again for the streamers the daily quota left out")
+				c.triggerResubscribe()
+				continue
+			}
 			ids, _ := c.subscriptions.Load().(streamer.StreamerRefs)
 			if _, remote := splitLocal(ids); len(remote) == 0 && !c.holding() {
 				continue // Nothing keeping the connection alive, skip resubscribe checks
@@ -329,24 +365,20 @@ func (c *Client) handleSubscription(ctx context.Context) {
 	}
 }
 
+// newSubscription runs one subscription cycle: it reads the config, subscribes to
+// what it lists, and reconnects with the credentials that returns. The previous
+// subscription stays in service until the cloud has granted the new one, so a
+// subscribe that is refused or gets no answer costs no updates.
 func (c *Client) newSubscription(ctx context.Context) (err error) {
 	log := c.logger.With("func", "newSubscription")
-	// A cycle that fails after subscribe() succeeded has no connection or
-	// handlers behind it, so it must not read as subscribed.
+	// A cycle that fails after the previous subscription was closed has no
+	// connection or handlers behind it, so it must not read as subscribed.
+	closed := false
 	defer func() {
-		if err != nil {
+		if err != nil && closed {
 			c.setSubscribed(false)
 		}
 	}()
-
-	if c.stopWatchHandler != nil {
-		c.stopWatchHandler()
-	}
-	if c.stopScrapeHandler != nil {
-		c.stopScrapeHandler()
-	}
-	c.natsHandlerWg.Wait() // Wait for NATS handlers to exit
-	c.setSubscribed(false)
 
 	// Load streamers + rules from config
 	if err := c.streamersFile.Load(); err != nil {
@@ -361,6 +393,9 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 	// set without a round trip.
 	allIDs := slices.Concat(c.streamersFile.AllIDs(), vlstate.GetOneShotList(ctx, c.kv))
 	c.askedIDs.Store(allIDs)
+	current, _ := c.subscriptions.Load().(streamer.StreamerRefs)
+	_, dropped := current.Diff(allIDs)
+	c.droppedIDs.Store(dropped)
 	localIDs, remoteIDs := splitLocal(allIDs)
 	var subscribedIDs streamer.StreamerRefs
 
@@ -381,12 +416,14 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		if err != nil {
 			return fmt.Errorf("failed to get new user JWT: %w", err)
 		}
-		c.closeConnection()
+		closed = true
+		c.closeSubscription()
 
 		// Drop entries the cloud definitively rejected; they would be rejected
 		// again on every cycle.
 		pruned = c.streamersFile.DropURLs(definitiveRejections(rejected))
 		c.notWatched.Store(heldEntries(rejected))
+		c.askAgainAt = dailyCapRetry(rejected, time.Now())
 		for _, r := range rejected {
 			log.Warn("Cloud rejected a streamer entry",
 				"url", r.URL, "streamer", r.name(), "code", r.Error, "reason", r.Message,
@@ -395,9 +432,12 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 	} else {
 		log.Info("No cloud streamers to subscribe to, skipping subscription")
 		c.notWatched.Store([]heldEntry(nil))
+		c.askAgainAt = time.Time{}
 		// Nothing needs the cloud connection anymore, so there is nothing to be
 		// unreachable.
-		c.closeConnection()
+		closed = true
+		c.setSubscribed(false)
+		c.closeSubscription()
 		c.publishServiceState(ctx, true, "")
 	}
 	remoteSubscribed := len(subscribedIDs) > 0
@@ -440,6 +480,9 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		log.Debug("Added streamer to one-shot list", "key", p.ID.StreamerKey)
 	}
 
+	// Set when no one is tracked on the cloud any more. Acted on last, so that
+	// a slow answer doesn't hold up letting go of the streamers removed.
+	release := false
 	if connectWanted {
 		// Reconnect to NATS with new JWT
 		if err := c.connect(); err != nil {
@@ -467,6 +510,8 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		// status limiter and the scrape handler to go ahead against a
 		// connection that was never opened.
 		c.setSubscribed(false)
+	} else {
+		release = true
 	}
 
 	c.applySubscriptionDiff(subscribedIDs)
@@ -480,7 +525,46 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 		log.Debug("Failed to write subscription_count", "error", err)
 	}
 
+	if release {
+		c.releaseSubscription(ctx)
+	}
 	return nil
+}
+
+// releaseSubscription tells the cloud that this client no longer tracks anyone
+// there, once per subscription it held. The cloud otherwise keeps the last list
+// it granted, and goes on counting it against this client and its network. A
+// release that fails is left for the next cycle: nothing here waits on it.
+func (c *Client) releaseSubscription(ctx context.Context) {
+	log := c.logger.With("func", "releaseSubscription")
+
+	c.mu.RLock()
+	held := c.subscriptionID != ""
+	c.mu.RUnlock()
+	if !held {
+		return
+	}
+	if _, _, err := c.subscribe(ctx, streamer.StreamerRefs{}); err != nil {
+		log.Info("Failed to release the subscription", "error", err)
+		return
+	}
+	c.setSubscribed(false) // nothing connects for it
+	c.mu.Lock()
+	c.subscriptionID = ""
+	c.mu.Unlock()
+}
+
+// closeSubscription stops the handlers of the current subscription, letting the
+// replies in flight go out, and closes its connection.
+func (c *Client) closeSubscription() {
+	if c.stopWatchHandler != nil {
+		c.stopWatchHandler()
+	}
+	if c.stopScrapeHandler != nil {
+		c.stopScrapeHandler()
+	}
+	c.natsHandlerWg.Wait()
+	c.closeConnection()
 }
 
 // reloadConfig applies a streamers.toml change that cannot alter the
@@ -579,6 +663,7 @@ func (c *Client) applySubscriptionDiff(subscribedIDs streamer.StreamerRefs) {
 			// Drop any sweep schedule with it, so an untracked streamer does not
 			// hold an entry for the life of the daemon.
 			c.sweep.forget(id.StreamerKey)
+			c.unanswered.forget(id)
 			str := streamer.StreamerState{
 				StreamerRef: id,
 				Status:      streamer.StatusRemoved,
@@ -683,6 +768,13 @@ func (c *Client) unaskedEntry() (streamer.StreamerRef, bool) {
 // purged) — such a write would otherwise resurrect its dashboard row.
 func (c *Client) IsSubscribed(id streamer.StreamerRef) bool {
 	ids, _ := c.subscriptions.Load().(streamer.StreamerRefs)
+	return ids.Contains(id)
+}
+
+// isDropped reports whether id has left the config while the subscription still
+// covers it, as it does until the cloud grants the next one.
+func (c *Client) isDropped(id streamer.StreamerRef) bool {
+	ids, _ := c.droppedIDs.Load().(streamer.StreamerRefs)
 	return ids.Contains(id)
 }
 

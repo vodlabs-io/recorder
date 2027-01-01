@@ -6,6 +6,7 @@
 package rtcflv
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media/samplebuilder"
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 )
 
 // Payload types offered for the codecs recorded, matching the browsers'.
@@ -52,9 +54,68 @@ type PeerOptions struct {
 	VP8 bool
 }
 
+// ErrProxied refuses WebRTC while the recorder's proxy is on: its media
+// travels over UDP, which a SOCKS5 proxy can't carry, and a direct connection
+// is what the proxy setting rules out.
+var ErrProxied = errors.New("this platform streams over WebRTC, which a SOCKS5 proxy can't carry; turn the proxy off in Settings to record it")
+
+// Refused returns ErrProxied while the recorder's proxy is on.
+func Refused() error {
+	if appproxy.On() {
+		appproxy.NoteWebRTCRefused()
+		return ErrProxied
+	}
+	return nil
+}
+
+// livePCs are the peer connections made, so turning the proxy on can close
+// them: they connect directly.
+var (
+	liveMu  sync.Mutex
+	livePCs = map[*webrtc.PeerConnection]struct{}{}
+)
+
+func init() {
+	appproxy.OnChange(func(on bool) {
+		if !on {
+			return
+		}
+		liveMu.Lock()
+		pcs := livePCs
+		livePCs = map[*webrtc.PeerConnection]struct{}{}
+		liveMu.Unlock()
+		for pc := range pcs {
+			pc.Close()
+		}
+	})
+}
+
+// track keeps pc for closing, unless the proxy came on meanwhile.
+func track(pc *webrtc.PeerConnection) error {
+	liveMu.Lock()
+	for p := range livePCs {
+		if p.ConnectionState() == webrtc.PeerConnectionStateClosed {
+			delete(livePCs, p)
+		}
+	}
+	livePCs[pc] = struct{}{}
+	liveMu.Unlock()
+	if err := Refused(); err != nil {
+		liveMu.Lock()
+		delete(livePCs, pc)
+		liveMu.Unlock()
+		pc.Close()
+		return err
+	}
+	return nil
+}
+
 // NewPeerConnection creates a peer connection that can receive H.264 (or VP8)
-// and Opus.
+// and Opus. It refuses while the recorder's proxy is on (ErrProxied).
 func NewPeerConnection(cfg webrtc.Configuration, opts PeerOptions) (*webrtc.PeerConnection, error) {
+	if err := Refused(); err != nil {
+		return nil, err
+	}
 	me := &webrtc.MediaEngine{}
 	fb := []webrtc.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}, {Type: "ccm", Parameter: "fir"}}
 	video := webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: opts.H264Fmtp, RTCPFeedback: fb}
@@ -89,6 +150,9 @@ func NewPeerConnection(cfg webrtc.Configuration, opts PeerOptions) (*webrtc.Peer
 	api := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithInterceptorRegistry(reg), webrtc.WithSettingEngine(se))
 	pc, err := api.NewPeerConnection(cfg)
 	if err != nil {
+		return nil, err
+	}
+	if err := track(pc); err != nil {
 		return nil, err
 	}
 	for _, k := range opts.Kinds {

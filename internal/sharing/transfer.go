@@ -13,29 +13,24 @@ import (
 
 	"golang.org/x/time/rate"
 
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 	"github.com/vodlabs-io/recorder/internal/netguard"
 )
 
 // TransferClient is the HTTP client for the share cache: piece uploads here,
 // and the Download queue's piece fetches. The cache's address comes from the
-// backend, so the client dials only the public internet (or the proxy the
-// environment configures). There is no overall timeout: callers bound each
-// request with a context, since a piece on a slow line can take minutes.
+// backend, so the client dials only the public internet, or the proxy in use.
+// There is no overall timeout: callers bound each request with a context,
+// since a piece on a slow line can take minutes.
 func TransferClient() *http.Client {
-	t := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:        15 * time.Second,
-			KeepAlive:      30 * time.Second,
-			ControlContext: netguard.ControlContext,
-		}).DialContext,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          8,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   15 * time.Second,
-		ResponseHeaderTimeout: 60 * time.Second,
-		DisableCompression:    true,
-	}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second, ControlContext: netguard.ControlContext}
+	t.Proxy = appproxy.Proxy
+	t.DialContext = appproxy.DialContext(dialer)
+	t.MaxIdleConns = 8
+	t.TLSHandshakeTimeout = 15 * time.Second
+	t.ResponseHeaderTimeout = 60 * time.Second
+	t.DisableCompression = true
 	return &http.Client{Transport: netguard.Transport(t)}
 }
 

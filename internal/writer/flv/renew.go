@@ -111,15 +111,22 @@ func (r *URLRenewer) Next(ctx context.Context) string {
 	return u
 }
 
+// Issued returns when the URL in use was obtained.
+func (r *URLRenewer) Issued() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.issued
+}
+
 // MarkUsed records that the current URL already carries a connection — one a
-// part resumed rather than opened.
-func (r *URLRenewer) MarkUsed() {
+// part resumed rather than opened, on a URL obtained at issued.
+func (r *URLRenewer) MarkUsed(issued time.Time) {
 	if !r.renews() {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.used = true
+	r.used, r.issued = true, issued
 	r.schedule()
 }
 

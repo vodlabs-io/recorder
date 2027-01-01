@@ -3,6 +3,7 @@ package vlapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -278,6 +279,69 @@ func TestAccountLoginFlow(t *testing.T) {
 	}
 }
 
+// TestAccountLoginListPasted asserts platformlogin.list tells a login pasted as
+// a Cookie header from one the desktop's sign-in window captured: only the
+// second can be refreshed there.
+func TestAccountLoginListPasted(t *testing.T) {
+	keyring.MockInit()
+	nc, kv := newTestNATSKV(t)
+	store := platformauth.NewStore(platformauth.WithFilePath(filepath.Join(t.TempDir(), "cookies.json")))
+	logger, _ := vllog.NewFileLogger(vlconfig.LoggerConfig{Mode: "off", Level: "error"}, "test")
+	if _, err := Init(nc, vlconfig.AppConfig{}, nil, nil, nil, nil, logger,
+		testSignals(), make(chan streamer.StreamerRef, 1), kv, nil, StreamerFuncs{}, store, nil); err != nil {
+		t.Fatalf("vlapi init: %v", err)
+	}
+	pasted := func() bool {
+		t.Helper()
+		list, err := Request[any, []loginStatus](nc, "platformlogin.list", nil)
+		if err != nil {
+			t.Fatalf("list: %v", err)
+		}
+		if len(*list) != 1 || (*list)[0].Platform != "tiktok" {
+			t.Fatalf("unexpected list: %+v", *list)
+		}
+		return (*list)[0].Pasted
+	}
+
+	if _, err := Request[setLoginRequest, platformauth.Status](nc, "platformlogin.set", setLoginRequest{
+		Platform: "tiktok", CookieHeader: "sessionid=abc; sid_tt=def", SignIn: true,
+	}); err != nil {
+		t.Fatalf("paste: %v", err)
+	}
+	if !pasted() {
+		t.Error("a pasted login is not listed as pasted")
+	}
+
+	if _, err := Request[setLoginRequest, platformauth.Status](nc, "platformlogin.set", setLoginRequest{
+		Platform: "tiktok", SignIn: true,
+		Cookies: []platformauth.Cookie{{Name: "sessionid", Value: "xyz", Domain: ".tiktok.com", Path: "/"}},
+	}); err != nil {
+		t.Fatalf("window sign-in: %v", err)
+	}
+	if pasted() {
+		t.Error("a login the sign-in window captured is listed as pasted")
+	}
+}
+
+func TestIsPasted(t *testing.T) {
+	bare := platformauth.Cookie{Name: "refresh", Value: "a"}
+	sited := platformauth.Cookie{Name: "access", Value: "b", Domain: ".swag.live"}
+	for _, tc := range []struct {
+		name    string
+		cookies []platformauth.Cookie
+		want    bool
+	}{
+		{"pasted", []platformauth.Cookie{bare}, true},
+		{"pasted, with a renewed token added", []platformauth.Cookie{bare, sited}, true},
+		{"captured in the window", []platformauth.Cookie{sited}, false},
+		{"empty", nil, false},
+	} {
+		if got := isPasted(tc.cookies); got != tc.want {
+			t.Errorf("%s: isPasted = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestAccountLoginHealth drives platformlogin.health — the desktop background
 // refresh's "the platform ended the session" report — and asserts it flips both
 // the stored login and the Accounts KV doc to unhealthy.
@@ -321,6 +385,68 @@ func TestAccountLoginHealth(t *testing.T) {
 	}
 	if st.Healthy {
 		t.Fatalf("account KV doc should show unhealthy: %s", entry.Value())
+	}
+}
+
+// TestAccountLoginSignInClearsExpired covers "Sign in again" on a login the
+// platform turned away. A refresh re-storing the same session keeps it
+// expired, or refused. A sign-in starts healthy even when its session cookie has the same
+// value, since on some platforms that cookie names the account, not the session.
+func TestAccountLoginSignInClearsExpired(t *testing.T) {
+	keyring.MockInit()
+	nc, kv := newTestNATSKV(t)
+	store := platformauth.NewStore(platformauth.WithFilePath(filepath.Join(t.TempDir(), "cookies.json")))
+	logger, _ := vllog.NewFileLogger(vlconfig.LoggerConfig{Mode: "off", Level: "error"}, "test")
+	if _, err := Init(nc, vlconfig.AppConfig{}, nil, nil, nil, nil, logger,
+		testSignals(), make(chan streamer.StreamerRef, 1), kv, nil, StreamerFuncs{}, store, nil); err != nil {
+		t.Fatalf("vlapi init: %v", err)
+	}
+
+	set := func(signIn bool) *platformauth.Status {
+		t.Helper()
+		st, err := Request[setLoginRequest, platformauth.Status](nc, "platformlogin.set", setLoginRequest{
+			Platform: "twitch", CookieHeader: "auth-token=abc; login=someviewer", SignIn: signIn,
+		})
+		if err != nil {
+			t.Fatalf("set: %v", err)
+		}
+		return st
+	}
+
+	set(true)
+	// An authenticated check the platform rejected.
+	if err := store.SetHealth("twitch", false, time.Now().Unix()); err != nil {
+		t.Fatalf("set health: %v", err)
+	}
+	if st := set(false); st.Healthy {
+		t.Fatalf("a refresh of the same session cleared the expiry: %+v", st)
+	}
+	if st := set(true); !st.Healthy {
+		t.Fatalf("signing in again left the login expired: %+v", st)
+	}
+
+	// A platform that refused the account: a refresh keeps the refusal, and a
+	// sign-in (another account) starts healthy.
+	if err := store.SetRefused("twitch", time.Now().Unix()); err != nil {
+		t.Fatalf("set refused: %v", err)
+	}
+	if st := set(false); !st.Refused || st.Healthy {
+		t.Fatalf("a refresh of the same session cleared the refusal: %+v", st)
+	}
+	if st := set(true); st.Refused || !st.Healthy {
+		t.Fatalf("signing in left the login refused: %+v", st)
+	}
+
+	entry, err := kv.Get(context.Background(), platformlogin.Key("twitch"))
+	if err != nil {
+		t.Fatalf("kv get: %v", err)
+	}
+	var doc platformauth.Status
+	if err := json.Unmarshal(entry.Value(), &doc); err != nil {
+		t.Fatalf("unmarshal account doc: %v", err)
+	}
+	if !doc.Healthy {
+		t.Fatalf("account KV doc should show the login healthy: %s", entry.Value())
 	}
 }
 
@@ -392,5 +518,44 @@ func TestAccountLoginSetSurvivesStalledNudge(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("set #%d: %v", i+1, err)
 		}
+	}
+}
+
+// Logins that are stored but can't be opened must not read as "none stored",
+// and a sign-in must not replace them.
+func TestPlatformLoginListLocked(t *testing.T) {
+	keyring.MockInit()
+	path := filepath.Join(t.TempDir(), "cookies.json")
+	if err := platformauth.NewStore(platformauth.WithFilePath(path)).Set(platformauth.Session{
+		Platform: "tiktok", Cookies: []platformauth.Cookie{{Name: "sessionid", Value: "v"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	list := func(t *testing.T) error {
+		t.Helper()
+		nc, kv := newTestNATSKV(t)
+		logger, err := vllog.NewFileLogger(vlconfig.LoggerConfig{Mode: "off", Level: "error"}, "test")
+		if err != nil {
+			t.Fatalf("logger: %v", err)
+		}
+		if _, err := Init(
+			nc, vlconfig.AppConfig{}, nil, nil, nil, nil, logger,
+			testSignals(), make(chan streamer.StreamerRef, 4),
+			kv, nil, StreamerFuncs{}, platformauth.NewStore(platformauth.WithFilePath(path)), nil,
+		); err != nil {
+			t.Fatalf("vlapi init: %v", err)
+		}
+		_, err = Request[any, []platformauth.Status](nc, "platformlogin.list", nil)
+		return err
+	}
+
+	keyring.MockInitWithError(errors.New("keychain is locked"))
+	if err := list(t); !errors.Is(err, ErrLoginsLocked) || !strings.Contains(err.Error(), path) {
+		t.Errorf("list with the keychain locked = %v, want ErrLoginsLocked naming %s", err, path)
+	}
+	keyring.MockInit() // the keychain is open, but the key is gone from it
+	if err := list(t); !errors.Is(err, ErrLoginsUnreadable) {
+		t.Errorf("list with the key gone = %v, want ErrLoginsUnreadable", err)
 	}
 }

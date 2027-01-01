@@ -83,3 +83,15 @@ func TestMarkAddedRestartsTime(t *testing.T) {
 		t.Errorf("alice = %d, want the re-add time %d", got[alice], readd.Unix())
 	}
 }
+
+func TestAny(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t, t.TempDir())
+	if db.Any(ctx) {
+		t.Error("a new database reports a tracked streamer")
+	}
+	db.Track(ctx, []streamer.StreamerKey{alice}, time.Unix(1700000000, 0))
+	if !db.Any(ctx) {
+		t.Error("a tracked streamer isn't reported")
+	}
+}

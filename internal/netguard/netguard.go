@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/vodlabs-io/recorder/internal/appproxy"
 )
 
 // ErrPrivateAddress is a connection refused for going somewhere not public.
@@ -118,14 +120,16 @@ func ControlContext(ctx context.Context, network, address string, c syscall.RawC
 }
 
 // Transport returns a RoundTripper that sends each request through t, via the
-// proxy t.Proxy picks for it (such as http.ProxyFromEnvironment). That proxy is
+// proxy t.Proxy picks for it (such as appproxy.Proxy). That proxy is
 // the user's own configuration, so ControlContext lets t dial it even on this
 // machine or network; every direct dial stays guarded. t.Proxy is replaced, so
 // send requests through the returned RoundTripper only.
 //
 // The proxy resolves a proxied request's host itself, out of the dial guard's
 // sight. So a host that is BlockedHost on its face, or that resolves to a
-// blocked address on this machine, is refused before it. A host this machine
+// blocked address on this machine, is refused before it. Through the
+// recorder's own proxy (appproxy) the host isn't looked up here at all: only a
+// host that is BlockedHost on its face is refused. A host this machine
 // cannot resolve is left to the proxy: a sandbox behind one often has no DNS.
 // So is one it resolves to a stand-in address (standInRange), which says only
 // that a fake-IP proxy answers this machine's DNS.
@@ -199,6 +203,11 @@ func (g *transport) checkProxied(ctx context.Context, host string) error {
 	}
 	if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
 		return nil // a public literal address
+	}
+	if appproxy.On() {
+		// The recorder's proxy resolves every name, and a lookup here would
+		// leave this machine without it.
+		return nil
 	}
 	name := strings.TrimSuffix(strings.ToLower(host), ".")
 

@@ -23,6 +23,8 @@ export const Subjects = {
   configFolders: "config.folders",
   streamerList: "streamer.list",
   streamerAdd: "streamer.add",
+  // Adds several at once, by platform and username. LOCAL-ONLY.
+  streamerAddMany: "streamer.add_many",
   streamerRecordOnce: "streamer.record_once",
   streamerRemove: "streamer.remove",
   streamerRemoveAll: "streamer.remove_all",
@@ -34,6 +36,9 @@ export const Subjects = {
   // Finishes an interrupted recording now instead of holding it for a resume.
   streamerFinishRecording: "streamer.finish_recording",
   streamerSetOptions: "streamer.set_options",
+  // Samples the Storage roots now, retries moves into the reachable ones and
+  // rescans the VOD Archive. Reply: StorageRecheck.
+  storageRecheck: "storage.recheck",
   vodsList: "vods.list",
   vodsThumbnail: "vods.thumbnail",
   vodsPreviews: "vods.previews",
@@ -82,12 +87,38 @@ export const Subjects = {
   platformLoginRemove: "platformlogin.remove",
   platformLoginList: "platformlogin.list",
   platformLoginHealth: "platformlogin.health",
+  // Who the user follows on a platform, a page at a time.
+  platformLoginFollows: "platformlogin.follows",
   // Error and bug reports. Local-only: the user's answer, and their logs,
   // belong to this machine.
   reportsGet: "reports.get",
   reportsSet: "reports.set",
   reportsBug: "reports.bug",
+  // The recorder's own proxy. Local-only: its login belongs to this machine.
+  proxyGet: "proxy.get",
+  proxySet: "proxy.set",
+  proxyTest: "proxy.test",
+  proxyForget: "proxy.forget",
+  // Tags. LOCAL-ONLY subjects: Tags never leave this machine, so they are
+  // never added to the Dashboard bridge's allowlist.
+  tagsList: "tags.list",
+  tagsAssign: "tags.assign",
+  tagsCreate: "tags.create",
+  tagsRename: "tags.rename",
+  tagsDelete: "tags.delete",
+  tagsColor: "tags.color",
 } as const;
+
+// FOLLOWS_TIMEOUT_MS sits above the daemon's own bound for a page of the follow
+// list (followsTimeout), which has the platform to wait for.
+export const FOLLOWS_TIMEOUT_MS = 65_000;
+
+// PROXY_TEST_TIMEOUT_MS sits above the daemon's own bound for a proxy test.
+export const PROXY_TEST_TIMEOUT_MS = 25_000;
+
+// STORAGE_RECHECK_TIMEOUT_MS sits just above the daemon's own bound
+// (storageRecheckTimeout), which a couple of hung network drives can use up.
+export const STORAGE_RECHECK_TIMEOUT_MS = 35_000;
 
 // BUG_REPORT_TIMEOUT_MS covers a bug report with its logs leaving the daemon.
 export const BUG_REPORT_TIMEOUT_MS = 45_000;
@@ -169,10 +200,10 @@ export const RETENTION_TIMEOUT_MS = 65_000;
 // the "daemon.>" watch.
 export const RETENTION_STATUS_KEY = "daemon.retention";
 
-// The KV key holding whether the daemon has obtained its client identity yet
-// (RegistrationState JSON). Only ever false before a daemon's first successful
-// registration; it keeps a first run that cannot reach the API from looking
-// like a broken install. Rides the "daemon.>" watch.
+// The KV key holding whether the daemon has its client identity yet
+// (RegistrationState JSON). False before a daemon's first successful
+// registration, and while a stored identity can't be read; it keeps either from
+// looking like a broken install. Rides the "daemon.>" watch.
 export const REGISTRATION_KEY = "daemon.registration";
 
 // Encode-queue KV keys (local-only "encode.>" prefix — mirrored to LOCAL
@@ -237,3 +268,19 @@ export const SHARING_SUBJECTS: ReadonlySet<string> = new Set([
 
 // The daemon gives the cloud 15 seconds to answer a sign-in call.
 export const SHARING_TIMEOUT_MS = 20_000;
+
+// The KV key holding every Tag (TagsState JSON), under the local-only "tags.>"
+// prefix: mirrored to LOCAL clients via DEFAULT_KV_FILTERS, never by the
+// Dashboard bridge.
+export const TAGS_KEY = "tags.state";
+
+// The subjects a desktop window may reach through the Bun process's Tags
+// proxy, and nothing else.
+export const TAGS_SUBJECTS: ReadonlySet<string> = new Set([
+  Subjects.tagsList,
+  Subjects.tagsAssign,
+  Subjects.tagsCreate,
+  Subjects.tagsRename,
+  Subjects.tagsDelete,
+  Subjects.tagsColor,
+]);

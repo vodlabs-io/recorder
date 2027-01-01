@@ -13,6 +13,7 @@ import { setDaemonClient } from "./registry"
 import { retentionMethods } from "./retention-methods"
 import { sharingMethods } from "./sharing-methods"
 import { downloadMethods } from "./download-methods"
+import { tagsMethods } from "./tags-methods"
 import { mediaUrls, type MediaUrls } from "./media-urls"
 
 // The webview's single set of push listeners. Populated by the message handlers
@@ -98,6 +99,7 @@ const electrobunClient: DaemonClient = {
     // serves them to the in-page player over loopback.
     browserMedia: false,
     inPagePlayer: true,
+    proxySettings: true,
   },
 
   getConnection: () => req.getConnection({}),
@@ -114,8 +116,13 @@ const electrobunClient: DaemonClient = {
   getErrorReports: () => req.getErrorReports({}),
   setErrorReports: (enabled) => req.setErrorReports({ enabled }),
   sendBugReport: (r) => req.sendBugReport(r),
+  getProxy: () => req.getProxy({}),
+  setProxy: (s) => req.setProxy(s),
+  testProxy: (s) => req.testProxy({ settings: s }),
+  forgetProxyLogin: () => req.forgetProxyLogin({}),
   // The desktop's daemon runs on this machine, with a folder picker.
   getFolderSuggestions: () => Promise.resolve([]),
+  recheckStorage: () => req.recheckStorage({}),
   retryConnect: () => req.retryConnect({}),
 
   getStartAtLogin: () => req.getStartAtLogin({}),
@@ -136,13 +143,17 @@ const electrobunClient: DaemonClient = {
   // Platform logins run in the bun process (only it can open a webview and read
   // its cookie store). PRIVACY: cookies are captured in bun and handed to the
   // local daemon; they never reach the vodlabs cloud.
-  platformLogin: (platform) => req.platformLogin({ platform }),
+  platformLogin: (platform, opts) => req.platformLogin({ platform, fresh: opts?.fresh }),
   setPlatformCookies: async (params) => {
     await req.setPlatformCookies(params)
   },
   signOutPlatform: async (platform) => {
     await req.signOutPlatform({ platform })
   },
+  getFollows: (platform, page) => req.getFollows({ platform, page }),
+  getGoogleSignIn: () => req.getGoogleSignIn({}),
+  setGoogleSignInShared: (shared) => req.setGoogleSignInShared({ shared }),
+  forgetGoogleSignIn: () => req.forgetGoogleSignIn({}),
 
   listVodsPage: (offset, limit, rescan = false) =>
     req.listVodsPage({ offset, limit, rescan }),
@@ -154,6 +165,7 @@ const electrobunClient: DaemonClient = {
   ...retentionMethods((subject, payload) => req.retentionRequest({ subject, payload })),
   ...sharingMethods((subject, payload) => req.sharingRequest({ subject, payload })),
   ...downloadMethods((subject, payload) => req.downloadRequest({ subject, payload })),
+  ...tagsMethods((subject, payload) => req.tagsRequest({ subject, payload })),
   cancelMoves: (key) => req.cancelMoves(key ?? {}),
 
   enqueueMerge: (dir, deleteParts) => req.enqueueMerge({ dir, deleteParts }),
@@ -191,6 +203,7 @@ const electrobunClient: DaemonClient = {
   cancelQuit: () => req.cancelQuit({}),
 
   addStreamer: (params) => req.addStreamer(params),
+  addStreamers: (params) => req.addStreamers(params),
   removeStreamer: (ref) => req.removeStreamer(ref),
   removeAllStreamers: () => req.removeAllStreamers({}),
   disableStreamer: (ref) => req.disableStreamer(ref),

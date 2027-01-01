@@ -260,6 +260,10 @@ func (c *Client) logStreamers(streamers streamer.List) {
 
 // handleStatusUpdate decides what to do with updated streamer status.
 func (c *Client) handleStatusUpdate(ctx context.Context, str streamer.StreamerState) {
+	// What the cloud announces now settles, or asks afresh, what an earlier
+	// check could not find out.
+	c.unanswered.forget(str.StreamerRef)
+
 	// Carry the identity fields into the doc regardless of status. Live/paused
 	// updates go to StatusReqPriCh (a local re-fetch) rather than store.SetStatus,
 	// so these would otherwise only land on the next re-fetch; the setters make it
@@ -273,6 +277,10 @@ func (c *Client) handleStatusUpdate(ctx context.Context, str streamer.StreamerSt
 
 	switch str.Status {
 	case streamer.StatusLive, streamer.StatusPaused:
+		if why := c.standsBy(ctx, str.StreamerRef); why != standbyNone {
+			c.standBy(ctx, str, why)
+			return
+		}
 		if str.Status == streamer.StatusLive && c.holdsLookups(str.StreamerKey) {
 			// Nothing a check could find here would help: the session keeps
 			// its stream and takes the update's metadata.
@@ -283,6 +291,10 @@ func (c *Client) handleStatusUpdate(ctx context.Context, str streamer.StreamerSt
 		// request runs from this machine and returns URLs for a nearby edge.
 		c.StatusReqPriCh <- str.StreamerRef
 	case streamer.StatusRestricted:
+		if why := c.standsBy(ctx, str.StreamerRef); why != standbyNone {
+			c.standBy(ctx, str, why)
+			return
+		}
 		// With a platform login, re-check it authenticated (attaching our local
 		// cookies) to try to unlock it, when its signed-in lookups allow one.
 		// Otherwise re-check it plainly from this machine: some platforms
@@ -322,6 +334,10 @@ func (c *Client) recordWall(ctx context.Context, str streamer.StreamerState) {
 // dispatchStreamer sends the streamer to the session registry and updates its view doc.
 func (c *Client) dispatchStreamer(ctx context.Context, str streamer.StreamerState) {
 	log := c.logger.With("func", "dispatchStreamer")
+	if c.isDropped(str.StreamerRef) && !c.recording(str.StreamerKey) {
+		log.Debug("Not dispatching a streamer that is no longer tracked", "id", str.StreamerRef, "status", str.Status)
+		return
+	}
 	log.Debug("Dispatching streamer", "id", str.StreamerRef, "status", str.Status)
 
 	// Update the streamer's view doc. A removed streamer's state is torn down
