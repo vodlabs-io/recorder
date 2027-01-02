@@ -214,45 +214,62 @@ func (s *Service) SetHashRate(bytesPerSecond int64) error {
 	return s.updateSettings(func(st *Settings) error { st.HashRate = bytesPerSecond; return nil })
 }
 
-// Exclude adds an exclusion; adding one that exists is a no-op.
-func (s *Service) Exclude(e Exclusion) error {
-	e, err := e.Normalize()
+// Exclude keeps what the exclusions match out of Sharing, in one change. One
+// that is there already stays as it is.
+func (s *Service) Exclude(es ...Exclusion) error {
+	es, err := normalizeAll(es)
 	if err != nil {
 		return err
 	}
 	return s.updateSettings(func(st *Settings) error {
-		for _, have := range st.Exclusions {
-			if have == e {
-				return nil
+		have := make(map[Exclusion]bool, len(st.Exclusions)+len(es))
+		for _, e := range st.Exclusions {
+			have[e] = true
+		}
+		for _, e := range es {
+			if !have[e] {
+				have[e] = true
+				st.Exclusions = append(st.Exclusions, e)
 			}
 		}
-		st.Exclusions = append(st.Exclusions, e)
 		return nil
 	})
 }
 
-// Include removes an exclusion, and only that one.
-func (s *Service) Include(e Exclusion) error {
-	e, err := e.Normalize()
+// Include removes those exclusions, and only those. It fails when none of
+// them is there.
+func (s *Service) Include(es ...Exclusion) error {
+	es, err := normalizeAll(es)
 	if err != nil {
 		return err
 	}
+	drop := make(map[Exclusion]bool, len(es))
+	for _, e := range es {
+		drop[e] = true
+	}
 	return s.updateSettings(func(st *Settings) error {
-		kept := st.Exclusions[:0:0]
-		found := false
-		for _, have := range st.Exclusions {
-			if have == e {
-				found = true
-				continue
-			}
-			kept = append(kept, have)
-		}
-		if !found {
+		kept := slices.DeleteFunc(st.Exclusions, func(e Exclusion) bool { return drop[e] })
+		if len(kept) == len(st.Exclusions) {
 			return errors.New("no such exclusion")
 		}
 		st.Exclusions = kept
 		return nil
 	})
+}
+
+func normalizeAll(es []Exclusion) ([]Exclusion, error) {
+	if len(es) == 0 {
+		return nil, errors.New("no exclusion given")
+	}
+	out := make([]Exclusion, len(es))
+	for i, e := range es {
+		n, err := e.Normalize()
+		if err != nil {
+			return nil, err
+		}
+		out[i] = n
+	}
+	return out, nil
 }
 
 func (s *Service) updateSettings(change func(*Settings) error) error {
