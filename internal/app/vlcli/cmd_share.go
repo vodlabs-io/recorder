@@ -70,21 +70,40 @@ func shareRuleArgs() []cli.Argument {
 	}
 }
 
-type shareStatusReq struct {
-	VODs bool `json:"vods"`
+// shareStatus asks for Sharing's status with every VOD, page by page.
+func (a *App) shareStatus() (*vlapi.ShareStatus, error) {
+	var all *vlapi.ShareStatus
+	for {
+		ask := vlapi.ShareStatusRequest{VODs: true}
+		if all != nil {
+			ask.Offset = len(all.VODs)
+		}
+		res, err := vlapi.Request[vlapi.ShareStatusRequest, vlapi.ShareStatus](a.nc, "share.status", ask)
+		if err != nil {
+			return nil, err
+		}
+		if all == nil {
+			all = res
+		} else {
+			all.VODs = append(all.VODs, res.VODs...)
+		}
+		if len(res.VODs) == 0 || len(all.VODs) >= res.VODsTotal {
+			return all, nil
+		}
+	}
 }
 
 func (a *App) runShareStatus(ctx context.Context, cmd *cli.Command) error {
 	if err := rejectExtraArgs(cmd, 0, "share"); err != nil {
 		return err
 	}
-	res, err := vlapi.Request[shareStatusReq, vlapi.ShareStatus](a.nc, "share.status", shareStatusReq{VODs: true})
+	res, err := a.shareStatus()
 	if err != nil {
 		return err
 	}
 	if cmd.Bool("json") {
 		if !cmd.Bool("vods") {
-			res.VODs = nil
+			res.VODs, res.VODsTotal = nil, 0
 		}
 		return emitJSON(res)
 	}
@@ -189,7 +208,7 @@ func (a *App) sessionIDFor(arg string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	res, err := vlapi.Request[shareStatusReq, vlapi.ShareStatus](a.nc, "share.status", shareStatusReq{VODs: true})
+	res, err := a.shareStatus()
 	if err != nil {
 		return "", err
 	}

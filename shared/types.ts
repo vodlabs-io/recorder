@@ -1249,7 +1249,7 @@ export type ShareVOD = {
 
 // ShareStatus mirrors vlapi.ShareStatus (share.status, share.set,
 // share.exclude, share.include): Sharing at a glance, and with vods asked for,
-// every VOD the last pass looked at.
+// the VODs the last pass looked at.
 export type ShareStatus = {
   enabled: boolean;
   linked: boolean;
@@ -1269,7 +1269,9 @@ export type ShareStatus = {
   // Pieces sent up to the share cache for people downloading what this
   // Recorder shares. Older daemons leave it out.
   uploads?: ShareUploads;
+  // A page of the VODs, and how many there are over all pages.
   vods?: ShareVOD[];
+  vods_total?: number;
 };
 
 // ShareUploads mirrors sharing.UploadStatus.
