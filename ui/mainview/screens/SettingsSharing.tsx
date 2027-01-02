@@ -269,7 +269,7 @@ function Summary({ status }: { status: ShareStatus }) {
   const notShared = (c.not_shared ?? 0) + (c.refused ?? 0) + (c.withdrawn ?? 0)
   const prep = status.preparing
   const pct = prep.bytes > 0 ? Math.min(100, Math.round((prep.done_bytes / prep.bytes) * 100)) : 0
-  const checked = status.confirmed_at ?? status.last_pass
+  const checked = status.last_pass
   const up = status.uploads
   return (
     <SettingsRow

@@ -110,7 +110,7 @@ export function ShareFilterSelect({
 
 function Count({ n }: { n?: number }) {
   if (n === undefined) return null
-  return <span className="text-xs text-muted-foreground tabular-nums">{n.toLocaleString()}</span>
+  return <span className="self-center text-xs text-muted-foreground tabular-nums">{n.toLocaleString()}</span>
 }
 
 // shareLevels lists the scopes a VOD offers, with the words to keep it out and
