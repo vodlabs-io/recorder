@@ -17,6 +17,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { getDaemonClient, type RetentionForecast, type VOD } from "@/lib/daemon"
 import { FavoriteButton, MarkBadges, ProtectionIcon } from "./cleanup"
+import { SharedIcon, ShareMenu, type OnShare } from "./sharing"
+import type { ShareInfo } from "@/lib/sharing"
 import { platformDisplayName } from "@/data/supported-platforms"
 import { cn } from "@/lib/utils"
 import {
@@ -90,6 +92,10 @@ type Props = {
   // Adds or removes protection at one level: this VOD, its streamer, or its
   // platform.
   onProtect: (session: VOD, scope: "vod" | "streamer" | "platform", on: boolean) => void
+  // Where the VOD stands with Sharing, once the daemon has looked at it.
+  share?: ShareInfo
+  // Shares again or keeps out, at one scope. Absent while Sharing is off.
+  onShare?: OnShare
 }
 
 // protectLevels lists the protection a card's menu offers, with the words to
@@ -161,6 +167,8 @@ export const VodCard = React.memo(function VodCard({
   due,
   onFavorite,
   onProtect,
+  share,
+  onShare,
 }: Props) {
   const protectedBy = new Set(s.protected_by ?? [])
   const key = sessionKey(s)
@@ -232,7 +240,7 @@ export const VodCard = React.memo(function VodCard({
           scrub={busy ? undefined : scrubFiles(files, s.duration_sec)}
         />
       </button>
-      {/* Top-right overlay: part count, protection, favorite. Outside the
+      {/* Top-right overlay: part count, shared, protection, favorite. Outside the
           thumbnail button, since the star is a control of its own. */}
       <span className="absolute top-1.5 right-1.5 flex items-center gap-1">
         {files.length > 1 && (
@@ -240,6 +248,10 @@ export const VodCard = React.memo(function VodCard({
             {files.length} parts
           </Badge>
         )}
+        <SharedIcon
+          share={share}
+          className="flex h-6 w-6 items-center justify-center rounded-md bg-background/85 shadow"
+        />
         <ProtectionIcon
           session={s}
           className="flex h-6 w-6 items-center justify-center rounded-md bg-background/85 shadow"
@@ -427,6 +439,7 @@ export const VodCard = React.memo(function VodCard({
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
                 )}
+                {onShare && <ShareMenu session={s} share={share} onShare={onShare} />}
                 {isMergeable(s) && !busy && !readOnly && (
                   <>
                     <DropdownMenuSeparator />

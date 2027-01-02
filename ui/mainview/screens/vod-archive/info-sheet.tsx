@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/sheet"
 import { getDaemonClient, type RetentionForecast, type VOD } from "@/lib/daemon"
 import { FavoriteButton, ProtectionSection } from "./cleanup"
+import { SharingSection, type OnShare } from "./sharing"
+import type { ShareInfo } from "@/lib/sharing"
 import { TagChip } from "@/components/tags/tag-chip"
 import { TagMenu } from "@/components/tags/tag-picker"
 import { sameTagName, tagsOf } from "@/lib/tags"
@@ -65,6 +67,10 @@ type Props = {
   due?: RetentionForecast
   // Filters the archive to one Tag.
   onTagClick: (name: string) => void
+  // Where the VOD stands with Sharing, once the daemon has looked at it.
+  share?: ShareInfo
+  // Shares again or keeps out, at one scope. Absent while Sharing is off.
+  onShare?: OnShare
 }
 
 // Row is one label/value line. Values are right-aligned and tabular so the
@@ -239,6 +245,8 @@ export function RecordingInfoSheet({
   onOpenChange,
   due,
   onTagClick,
+  share,
+  onShare,
 }: Props) {
   return (
     <Sheet open={s !== null} onOpenChange={onOpenChange}>
@@ -251,7 +259,15 @@ export function RecordingInfoSheet({
         aria-describedby={undefined}
       >
         {s && (
-          <InfoBody s={s} canOpen={canOpen} readOnly={readOnly} due={due} onTagClick={onTagClick} />
+          <InfoBody
+            s={s}
+            canOpen={canOpen}
+            readOnly={readOnly}
+            due={due}
+            onTagClick={onTagClick}
+            share={share}
+            onShare={onShare}
+          />
         )}
       </SheetContent>
     </Sheet>
@@ -264,12 +280,16 @@ function InfoBody({
   readOnly,
   due,
   onTagClick,
+  share,
+  onShare,
 }: {
   s: VOD
   canOpen: boolean
   readOnly: boolean
   due?: RetentionForecast
   onTagClick: (name: string) => void
+  share?: ShareInfo
+  onShare?: OnShare
 }) {
   const files = s.files ?? []
   const busy = s.state !== "ready"
@@ -484,6 +504,12 @@ function InfoBody({
           </div>
           <ProtectionSection session={s} readOnly={readOnly} due={due} />
         </Section>
+
+        {onShare && (
+          <Section title="Sharing">
+            <SharingSection session={s} share={share} onShare={onShare} />
+          </Section>
+        )}
 
         <Section title="Location">
           {/* The path wraps rather than truncates: it is the thing people come

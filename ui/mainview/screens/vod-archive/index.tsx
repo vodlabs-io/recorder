@@ -35,7 +35,7 @@ import { appStore } from "@/state/app-state"
 import { cn } from "@/lib/utils"
 import { getDaemonClient, type VOD } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
-import { Loader2, Lock, LockOpen, RefreshCw, Star, StarOff, Trash2, X } from "lucide-react"
+import { EyeOff, Loader2, Lock, LockOpen, RefreshCw, Share2, Star, StarOff, Trash2, X } from "lucide-react"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useForecast } from "@/state/retention"
 import { CleanupHistorySheet, CleanupLine, DeletedHint, protectionText } from "./cleanup"
@@ -51,6 +51,19 @@ import {
 import { useRecordings } from "@/state/vods"
 import { mergeOutputName, VodCard } from "./vod-card"
 import { RecordingInfoSheet } from "./info-sheet"
+import { ShareFilterSelect } from "./sharing"
+import {
+  bulkShareNote,
+  countShares,
+  matchesShareFilter,
+  parseShareFilter,
+  scopeExclusion,
+  shareInfos,
+  type ShareFilter,
+  type ShareInfo,
+  type ShareScope,
+} from "@/lib/sharing"
+import { useShareStatus, useSharingVisible } from "@/state/sharing"
 import { TagFilter } from "@/components/tags/tag-filter"
 import { useTagFilterPref, useTagIndex, useTags } from "@/state/use-tags"
 import {
@@ -169,6 +182,43 @@ export default function VODArchive() {
     },
     [],
   )
+  // Sharing shows here only while it is on. shares holds each VOD's standing,
+  // and is null until the daemon has answered.
+  const sharingVisible = useSharingVisible()
+  const {
+    status: shareStatus,
+    error: shareError,
+    apply: applyShare,
+  } = useShareStatus(true, connected && sharingVisible)
+  const sharingOn = (shareStatus?.enabled && shareStatus.linked) ?? false
+  const shareVODs = shareStatus?.vods
+  const shareRules = shareStatus?.exclusions
+  const shares = useMemo(
+    () =>
+      sharingOn && shareVODs && shareRules
+        ? shareInfos(sessions, { vods: shareVODs, exclusions: shareRules })
+        : null,
+    [sharingOn, sessions, shareVODs, shareRules],
+  )
+  const [pickedShareFilter, setShareFilter] = useState<ShareFilter>("all")
+  // Without Sharing there is no control to undo the filter with, so it rests.
+  const shareFilter = sharingOn || (sharingVisible && !shareStatus) ? pickedShareFilter : "all"
+  const [shareNote, setShareNote] = useState<string | null>(null)
+  const onShare = useCallback(
+    async (s: VOD, scope: ShareScope, on: boolean) => {
+      const e = scopeExclusion(s, scope)
+      if (!e) return
+      setMarkError(null)
+      setShareNote(null)
+      try {
+        const client = getDaemonClient()
+        applyShare(await (on ? client.includeInSharing(e) : client.excludeFromSharing(e)))
+      } catch (err) {
+        setMarkError(err instanceof Error ? err.message : String(err))
+      }
+    },
+    [applyShare],
+  )
   const forecast = useForecast()
   const [tab, setTab] = useState<TabKey>("all")
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -207,6 +257,15 @@ export default function VODArchive() {
     setSearch(streamer)
     setDebouncedSearch(streamer)
     setPlatform(searchParams.get("platform") || "all")
+    setTagFilter(EMPTY_TAG_FILTER)
+    setSearchParams({}, { replace: true })
+  }, [searchParams, setSearchParams, setTagFilter])
+  // A count on the Sharing screen arrives the same way, and shows every VOD it
+  // counted.
+  useEffect(() => {
+    const f = parseShareFilter(searchParams.get("sharing"))
+    if (!f) return
+    setShareFilter(f)
     setTagFilter(EMPTY_TAG_FILTER)
     setSearchParams({}, { replace: true })
   }, [searchParams, setSearchParams, setTagFilter])
@@ -359,6 +418,7 @@ export default function VODArchive() {
       }
       if (byTag && !matchesTagFilter(tags, tagFilter)) return false
       if (platform !== "all" && s.platform !== platform) return false
+      if (shareFilter !== "all" && !matchesShareFilter(shares?.get(s.dir), shareFilter)) return false
       if (hiddenRoots.size > 0 && hiddenRoots.has(s.root)) return false
       if (from !== null || to !== null) {
         const iso = sessionTime(s)
@@ -391,7 +451,7 @@ export default function VODArchive() {
       }
     })
     return out
-  }, [sessions, debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort, tab, forecast, tagFilter, tagIndex])
+  }, [sessions, debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort, tab, forecast, tagFilter, tagIndex, shareFilter, shares])
 
   // How many VODs each Tag (and Untagged) would show, outside hidden folders.
   const tagCounts = useMemo(() => {
@@ -409,6 +469,18 @@ export default function VODArchive() {
     }
     return { counts, untagged }
   }, [sessions, hiddenRoots, tagIndex, tagsSupported])
+
+  const shareCounts = useMemo(
+    () =>
+      shares &&
+      countShares(
+        sessions
+          .filter((s) => !hiddenRoots.has(s.root))
+          .map((s) => shares.get(s.dir))
+          .filter((i): i is ShareInfo => i !== undefined),
+      ),
+    [shares, sessions, hiddenRoots],
+  )
 
   const tabCounts = useMemo(() => {
     let favorites = 0
@@ -428,7 +500,7 @@ export default function VODArchive() {
   const [renderCap, setRenderCap] = useState(WINDOW_STEP)
   useEffect(() => {
     setRenderCap(WINDOW_STEP)
-  }, [debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort, tab, tagFilter])
+  }, [debouncedSearch, platform, hiddenRoots, fromDate, toDate, sort, tab, tagFilter, shareFilter])
   const visible = filtered.slice(0, renderCap)
   const hasMore = filtered.length > visible.length
 
@@ -515,6 +587,35 @@ export default function VODArchive() {
     },
     [selectedSessions],
   )
+  // Keeps the selected VODs out of Sharing one by one, or removes their own
+  // exclusions. Those of their streamer or platform stay.
+  const bulkShare = useCallback(
+    async (on: boolean) => {
+      const own = selectedSessions.flatMap((s) => {
+        if (!!shares?.get(s.dir)?.excluded.includes("vod") !== on) return []
+        return scopeExclusion(s, "vod") ?? []
+      })
+      setMarking(true)
+      setMarkError(null)
+      setShareNote(null)
+      try {
+        if (own.length > 0) {
+          const client = getDaemonClient()
+          applyShare(await (on ? client.includeInSharing(...own) : client.excludeFromSharing(...own)))
+        }
+        setShareNote(
+          on
+            ? bulkShareNote(selectedSessions.map((s) => shares?.get(s.dir)))
+            : `${own.length} ${own.length === 1 ? "VOD" : "VODs"} kept out of Sharing.`,
+        )
+      } catch (e) {
+        setMarkError(e instanceof Error ? e.message : String(e))
+      } finally {
+        setMarking(false)
+      }
+    },
+    [selectedSessions, shares, applyShare],
+  )
   const deletableBytes = useMemo(
     () => deletable.reduce((n, s) => n + (s.total_bytes || 0), 0),
     [deletable],
@@ -557,6 +658,7 @@ export default function VODArchive() {
   }, [filtered])
 
   const clearSelection = useCallback(() => {
+    setShareNote(null)
     setSelected(new Set())
     setLastClickedDir(null)
   }, [])
@@ -689,7 +791,8 @@ export default function VODArchive() {
     }
   }, [mergeTarget, mergeKind, mergeDeleteParts, refresh])
 
-  const error = mergeError ?? deleteError ?? markError ?? loadError
+  const error =
+    mergeError ?? deleteError ?? markError ?? loadError ?? (shareFilter !== "all" ? shareError : null)
 
   // A scan is in flight whenever we're (re)loading, have no listing yet, or
   // the daemon reports a background rescan — regardless of whether stale
@@ -780,6 +883,9 @@ export default function VODArchive() {
               counts={tagCounts.counts}
               untaggedCount={tagCounts.untagged}
             />
+          )}
+          {(sharingOn || shareFilter !== "all") && (
+            <ShareFilterSelect value={shareFilter} onChange={setShareFilter} counts={shareCounts} />
           )}
           <FoldersPopover
             sessions={sessions}
@@ -900,6 +1006,18 @@ export default function VODArchive() {
               onClick={() => void bulkMark({ protected: false })}>
               <LockOpen className="h-4 w-4" /> Unprotect
             </Button>
+            {shares && (
+              <>
+                <Button size="sm" variant="outline" disabled={!!bulkJob || marking}
+                  onClick={() => void bulkShare(true)}>
+                  <Share2 className="h-4 w-4" /> Share
+                </Button>
+                <Button size="sm" variant="outline" disabled={!!bulkJob || marking}
+                  onClick={() => void bulkShare(false)}>
+                  <EyeOff className="h-4 w-4" /> Don't share
+                </Button>
+              </>
+            )}
             <Button
               size="sm"
               variant="destructive"
@@ -913,6 +1031,7 @@ export default function VODArchive() {
           </div>
         )}
 
+        {shareNote && <p className="text-sm text-muted-foreground">{shareNote}</p>}
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         {!connected ? (
@@ -931,6 +1050,8 @@ export default function VODArchive() {
                     ? "Nothing is protected. Protect a recording, a streamer or a platform from its menu to keep it from cleanup."
                     : tab === "soon" && tabCounts.soon === 0
                       ? "Cleanup isn't deleting anything this week."
+                      : shareFilter !== "all" && !shares
+                        ? "Looking up what is shared…"
                       : "No VODs match the current filters."}
               </p>
             ) : null}
@@ -971,6 +1092,8 @@ export default function VODArchive() {
                 due={forecast.get(s.dir)}
                 onFavorite={onFavorite}
                 onProtect={onProtect}
+                share={shares?.get(s.dir)}
+                onShare={sharingOn ? onShare : undefined}
               />
             )
           })}
@@ -991,6 +1114,8 @@ export default function VODArchive() {
         readOnly={infoTarget !== null && scanRoots.has(infoTarget.root)}
         onOpenChange={onInfoOpenChange}
         onTagClick={onTagClick}
+        share={infoTarget ? shares?.get(infoTarget.dir) : undefined}
+        onShare={sharingOn ? onShare : undefined}
       />
 
       {/* Bulk delete. Deletion is permanent by design: trashing on a NAS writes

@@ -1,13 +1,22 @@
 import { describe, expect, test } from "bun:test"
+import type { ShareVOD, ShareVODState } from "@shared/types"
 import {
   blockedText,
+  bulkShareNote,
+  countShares,
   describeExclusion,
   hashRateOptions,
-  isShared,
-  uploadRateOptions,
+  matchesShareFilter,
+  parseShareFilter,
   reasonText,
   sameExclusion,
+  shareFilterLabel,
+  shareGroup,
+  shareInfos,
+  type ShareInfo,
+  shareSentence,
   stateText,
+  uploadRateOptions,
 } from "./sharing"
 
 const name = (p: string) => p.charAt(0).toUpperCase() + p.slice(1)
@@ -33,18 +42,129 @@ describe("stateText", () => {
   })
 })
 
-describe("isShared", () => {
-  test("counts VODs on their way and listed", () => {
-    expect(isShared({ state: "preparing" })).toBe(true)
-    expect(isShared({ state: "sharing" })).toBe(true)
-    expect(isShared({ state: "pending" })).toBe(true)
-    expect(isShared({ state: "listed" })).toBe(true)
+const vod = (dir: string, over = {}) => ({
+  dir,
+  platform: "twitch",
+  username: "alice",
+  session_id: `s-${dir}`,
+  ...over,
+})
+const listedVOD = (dir: string, state: ShareVODState, reason?: string): ShareVOD => ({
+  ...vod(dir),
+  size: 1,
+  state,
+  reason,
+})
+
+describe("shareInfos", () => {
+  test("gives what the daemon reported, by folder", () => {
+    const infos = shareInfos([vod("a"), vod("b"), vod("new")], {
+      vods: [listedVOD("a", "listed"), listedVOD("b", "refused", "access")],
+      exclusions: [],
+    })
+    expect(infos.get("a")).toEqual({ state: "listed", reason: undefined, excluded: [] })
+    expect(infos.get("b")).toEqual({ state: "refused", reason: "access", excluded: [] })
+    expect(infos.has("new")).toBe(false)
   })
 
-  test("leaves out the rest", () => {
-    expect(isShared({ state: "not_shared" })).toBe(false)
-    expect(isShared({ state: "refused" })).toBe(false)
-    expect(isShared({ state: "withdrawn" })).toBe(false)
+  test("counts an exclusion before the daemon looks again", () => {
+    const vods = [listedVOD("a", "listed"), listedVOD("b", "listed")]
+    const infos = shareInfos([vod("a"), vod("b")], { vods, exclusions: [{ kind: "vod", session_id: "s-a" }] })
+    expect(infos.get("a")).toEqual({ state: "not_shared", reason: "excluded", excluded: ["vod"] })
+    expect(infos.get("b")?.state).toBe("listed")
+  })
+
+  test("names every exclusion that covers a VOD, whatever the case", () => {
+    const infos = shareInfos([vod("a", { username: "Alice" })], {
+      vods: [listedVOD("a", "listed")],
+      exclusions: [
+        { kind: "platform", platform: "twitch" },
+        { kind: "streamer", platform: "twitch", username: "alice" },
+        { kind: "streamer", platform: "kick", username: "alice" },
+      ],
+    })
+    expect(infos.get("a")?.excluded).toEqual(["streamer", "platform"])
+  })
+
+  test("waits for the next look once the exclusion is gone", () => {
+    const infos = shareInfos([vod("a")], { vods: [listedVOD("a", "not_shared", "excluded")], exclusions: [] })
+    expect(infos.get("a")).toEqual({ state: "waiting", excluded: [] })
+    expect(shareGroup("waiting")).toBe("progress")
+  })
+})
+
+describe("share filter", () => {
+  const info = (state: ShareInfo["state"], reason?: string): ShareInfo => ({ state, reason, excluded: [] })
+
+  test("matches a group or one reason", () => {
+    expect(matchesShareFilter(info("listed"), "shared")).toBe(true)
+    expect(matchesShareFilter(info("pending"), "shared")).toBe(false)
+    expect(matchesShareFilter(info("pending"), "progress")).toBe(true)
+    expect(matchesShareFilter(info("refused", "access"), "not_shared")).toBe(true)
+    expect(matchesShareFilter(info("refused", "access"), "not_shared:access")).toBe(true)
+    expect(matchesShareFilter(info("refused", "access"), "not_shared:platform")).toBe(false)
+    expect(matchesShareFilter(info("withdrawn"), "not_shared:other")).toBe(true)
+  })
+
+  test("leaves out VODs that haven't been looked at, unless it shows all", () => {
+    expect(matchesShareFilter(undefined, "all")).toBe(true)
+    expect(matchesShareFilter(undefined, "not_shared")).toBe(false)
+  })
+
+  test("reads only filters it knows", () => {
+    expect(parseShareFilter("shared")).toBe("shared")
+    expect(parseShareFilter("not_shared:access")).toBe("not_shared:access")
+    expect(parseShareFilter("nope")).toBeNull()
+    expect(parseShareFilter(null)).toBeNull()
+  })
+
+  test("counts groups, and reasons with the most common first", () => {
+    const { groups, reasons } = countShares([
+      info("listed"),
+      info("preparing"),
+      info("not_shared", "platform"),
+      info("refused", "access"),
+      info("not_shared", "access"),
+      info("withdrawn"),
+    ])
+    expect(groups).toEqual({ shared: 1, progress: 1, not_shared: 4 })
+    expect(reasons).toEqual([
+      { reason: "access", count: 2 },
+      { reason: "other", count: 1 },
+      { reason: "platform", count: 1 },
+    ])
+  })
+
+  test("names itself", () => {
+    expect(shareFilterLabel("progress")).toBe("In progress")
+    expect(shareFilterLabel("not_shared:adult")).toBe("Marked adult")
+    expect(shareFilterLabel("all")).toBe("Sharing")
+  })
+})
+
+describe("shareSentence", () => {
+  test("says where a VOD stands and why", () => {
+    expect(shareSentence({ state: "listed", excluded: [] })).toBe("Shared on vod.garden.")
+    expect(shareSentence({ state: "not_shared", reason: "excluded", excluded: ["vod"] })).toBe(
+      "Not shared: you excluded it.",
+    )
+    expect(shareSentence(undefined)).toBe("Not checked yet.")
+  })
+})
+
+describe("bulkShareNote", () => {
+  test("says nothing when every VOD can be shared", () => {
+    expect(bulkShareNote([{ state: "waiting", excluded: [] }, undefined])).toBeNull()
+  })
+
+  test("counts what stays out", () => {
+    const note = bulkShareNote([
+      { state: "not_shared", reason: "excluded", excluded: ["vod", "streamer"] },
+      { state: "refused", reason: "access", excluded: [] },
+      { state: "refused", reason: "access", excluded: [] },
+    ])
+    expect(note).toContain("1 of them is still kept out")
+    expect(note).toContain("2 of them can't be shared")
   })
 })
 
@@ -69,12 +189,6 @@ describe("describeExclusion", () => {
     expect(describeExclusion({ kind: "streamer", platform: "tiktok", username: "alice" }, name)).toBe(
       "alice on Tiktok",
     )
-  })
-
-  test("names a VOD by its Streamer when the list knows it", () => {
-    const e = { kind: "vod" as const, session_id: "s1" }
-    expect(describeExclusion(e, name)).toBe("One VOD (session s1)")
-    expect(describeExclusion(e, name, { platform: "tiktok", username: "alice" })).toBe("One VOD of alice on Tiktok")
   })
 })
 

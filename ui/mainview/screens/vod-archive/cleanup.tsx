@@ -264,7 +264,8 @@ export function ProtectionSection({
   )
 }
 
-function Level({
+// Level is one labelled switch of the info sheet.
+export function Level({
   label,
   detail,
   checked,

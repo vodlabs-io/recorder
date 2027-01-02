@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -706,6 +707,38 @@ func TestExclusionsAreSeparateRules(t *testing.T) {
 	}
 	if err := s.Exclude(Exclusion{Kind: ExcludeStreamer, Platform: "twitch"}); err == nil {
 		t.Fatal("a streamer exclusion without a username")
+	}
+}
+
+func TestExclusionsChangeTogether(t *testing.T) {
+	s := newTestService(t, newFakeBackend(), &archive{t: t, root: t.TempDir()}, linked(true))
+	a := Exclusion{Kind: ExcludeVOD, SessionID: "a"}
+	b := Exclusion{Kind: ExcludeVOD, SessionID: "b"}
+	c := Exclusion{Kind: ExcludeVOD, SessionID: "c"}
+
+	if err := s.Exclude(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Exclude(a, b, b, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Settings().Exclusions; !slices.Equal(got, []Exclusion{a, b, c}) {
+		t.Fatalf("exclusions %+v", got)
+	}
+	if err := s.Exclude(Exclusion{Kind: ExcludeVOD, SessionID: "d"}, Exclusion{Kind: ExcludeVOD}); err == nil {
+		t.Fatal("took a VOD exclusion without a session")
+	}
+	if got := s.Settings().Exclusions; len(got) != 3 {
+		t.Fatalf("a refused change was half made: %+v", got)
+	}
+	if err := s.Include(a, c, Exclusion{Kind: ExcludeVOD, SessionID: "never"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Settings().Exclusions; !slices.Equal(got, []Exclusion{b}) {
+		t.Fatalf("exclusions %+v", got)
+	}
+	if err := s.Exclude(); err == nil {
+		t.Fatal("took no exclusion at all")
 	}
 }
 
