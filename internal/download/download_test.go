@@ -937,6 +937,76 @@ func TestPlayWhileDownloading(t *testing.T) {
 	}
 }
 
+// A player that jumps while the fetch loop is preparing a request gets the
+// piece it jumped to, and only the request for that piece is marked as a seek.
+func TestJumpWhilePreparingRequest(t *testing.T) {
+	v := makeShared(t, 10*mib) // pieces of 4, 4 and 2 MiB
+	e := newEnv(t, v)
+	f := v.files[0]
+	e.cache.mu.Lock()
+	e.cache.withhold[f.sha+"/0"] = true
+	e.cache.withhold[f.sha+"/1"] = true
+	e.cache.mu.Unlock()
+	s := e.service()
+	defer s.Close()
+	d, err := s.Enqueue(context.Background(), v.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// The free space check runs between picking the pieces and asking for
+	// them: jump to the last piece during the first one after the files open.
+	read := make(chan error, 1)
+	jumped := false
+	s.opts.Floor = func(string) uint64 {
+		p, err := s.Play(d.ID, 0)
+		if jumped || err != nil {
+			return 0
+		}
+		jumped = true
+		go func() {
+			_, err := p.ReadAt(ctx, make([]byte, 10), 8*mib)
+			read <- err
+		}()
+		for pending := false; !pending && ctx.Err() == nil; time.Sleep(time.Millisecond) {
+			p.j.moveMu.Lock()
+			pending = p.j.jumped
+			p.j.moveMu.Unlock()
+		}
+		return 0
+	}
+	done := make(chan struct{})
+	go func() {
+		s.Run(ctx)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	select {
+	case err := <-read:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read never ended")
+	}
+	seeks := 0
+	for _, g := range e.backend.grants() {
+		if g.Seek {
+			if seeks++; g.Pieces[0] != 2 {
+				t.Fatalf("a seek to %d", g.Pieces[0])
+			}
+		}
+	}
+	if seeks != 1 {
+		t.Fatalf("%d requests marked as a seek, want 1", seeks)
+	}
+}
+
 // A jump ends what the fetch loop is waiting on; nothing else does.
 func TestUntilMoved(t *testing.T) {
 	j := &job{}

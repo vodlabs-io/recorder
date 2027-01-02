@@ -535,11 +535,19 @@ func (s *Service) fetchFile(ctx context.Context, r *run, j *job, f *file) *outco
 	idle, callErrs, fetchErrs := 0, 0, 0
 	seek := false // the next grant request follows a player's jump
 	for ctx.Err() == nil {
+		// Watching starts before the player's place is read, so a jump at any
+		// point from here on ends the request below.
+		gctx, stop := j.untilMoved(ctx)
 		if j.next() != f {
+			stop()
 			return nil // a player waits on another file
 		}
+		// The jump is taken before the pieces are picked: a request marked as a
+		// seek asks for the place the player jumped to.
+		seek = j.takeJump() || seek
 		want := f.missing(maxGrantPieces)
 		if len(want) == 0 {
+			stop()
 			return nil
 		}
 		var batch int64
@@ -547,11 +555,10 @@ func (s *Service) fetchFile(ctx context.Context, r *run, j *job, f *file) *outco
 			batch += f.pieceLen(i)
 		}
 		if ok, msg := s.roomFor(ctx, j.staging, batch); !ok {
+			stop()
 			o := paused(PausedDisk, msg, s.now().Add(retryDisk))
 			return &o
 		}
-		seek = j.takeJump() || seek
-		gctx, stop := j.untilMoved(ctx)
 		resp, err := s.grants(gctx, grantRequest{VOD: j.VOD, File: f.SHA256, Pieces: want, Missing: report,
 			Wait: grantWait, Seek: seek})
 		moved := gctx.Err() != nil
