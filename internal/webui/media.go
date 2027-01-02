@@ -93,6 +93,9 @@ func (m *media) handleDownloadFile(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusConflict)
 		return
 	}
+	if c, ok := f.(io.Closer); ok {
+		defer c.Close()
+	}
 	h := w.Header()
 	h.Set("Content-Type", contentType(f.Name()))
 	h.Set("Cache-Control", "no-store")

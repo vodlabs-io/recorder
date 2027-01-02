@@ -116,6 +116,16 @@ func (f *file) missing(n int) []int64 {
 	return out
 }
 
+// firstMissing is the first piece not written yet; count() when none.
+func (f *file) firstMissing() int64 {
+	for i := int64(0); i < f.count(); i++ {
+		if !f.has(i) {
+			return i
+		}
+	}
+	return f.count()
+}
+
 func (f *file) haveBytes() int64 {
 	var n int64
 	for i := int64(0); i < f.count(); i++ {
@@ -146,6 +156,12 @@ type job struct {
 	playing atomic.Int32
 	// ended is closed when the run stops (play.go).
 	ended chan struct{}
+	// moved is closed, and replaced, when a player jumps to a place the
+	// fetch loop isn't asking for (play.go).
+	moveMu sync.Mutex
+	moved  chan struct{}
+	// jumped: a player seeked since the fetch loop last asked for a grant.
+	jumped bool
 }
 
 // next is the file to fetch next: the one a player waits on, else the first
@@ -517,12 +533,21 @@ func (s *Service) saveFile(ctx context.Context, j *job, f *file) {
 func (s *Service) fetchFile(ctx context.Context, r *run, j *job, f *file) *outcome {
 	var report []int64 // pieces a grant covered that the cache didn't have
 	idle, callErrs, fetchErrs := 0, 0, 0
+	seek := false // the next grant request follows a player's jump
 	for ctx.Err() == nil {
+		// Watching starts before the player's place is read, so a jump at any
+		// point from here on ends the request below.
+		gctx, stop := j.untilMoved(ctx)
 		if j.next() != f {
+			stop()
 			return nil // a player waits on another file
 		}
+		// The jump is taken before the pieces are picked: a request marked as a
+		// seek asks for the place the player jumped to.
+		seek = j.takeJump() || seek
 		want := f.missing(maxGrantPieces)
 		if len(want) == 0 {
+			stop()
 			return nil
 		}
 		var batch int64
@@ -530,12 +555,19 @@ func (s *Service) fetchFile(ctx context.Context, r *run, j *job, f *file) *outco
 			batch += f.pieceLen(i)
 		}
 		if ok, msg := s.roomFor(ctx, j.staging, batch); !ok {
+			stop()
 			o := paused(PausedDisk, msg, s.now().Add(retryDisk))
 			return &o
 		}
-		resp, err := s.grants(ctx, grantRequest{VOD: j.VOD, File: f.SHA256, Pieces: want, Missing: report, Wait: grantWait})
+		resp, err := s.grants(gctx, grantRequest{VOD: j.VOD, File: f.SHA256, Pieces: want, Missing: report,
+			Wait: grantWait, Seek: seek})
+		moved := gctx.Err() != nil
+		stop()
 		if ctx.Err() != nil {
 			return nil
+		}
+		if moved {
+			continue // a player jumped: ask from there at once
 		}
 		if err != nil {
 			if status, _ := apiCode(err); status == 0 && !errors.Is(err, errBudget) && callErrs < 3 {
@@ -546,7 +578,7 @@ func (s *Service) fetchFile(ctx context.Context, r *run, j *job, f *file) *outco
 			o := s.trouble(err)
 			return &o
 		}
-		report, callErrs = nil, 0
+		report, callErrs, seek = nil, 0, false
 		r.update(func(p *Progress) { p.Sources = resp.HoldersOnline })
 		switch resp.Status {
 		case grantExhausted:
@@ -569,7 +601,9 @@ func (s *Service) fetchFile(ctx context.Context, r *run, j *job, f *file) *outco
 				o := waiting(WaitingSharer, "The Sharer's Recorder isn't sending this VOD right now", s.now().Add(retrySharer))
 				return &o
 			}
-			sleep(ctx, 2*time.Second)
+			sctx, stop := j.untilMoved(ctx)
+			sleep(sctx, 2*time.Second)
+			stop()
 			continue
 		}
 		idle = 0
