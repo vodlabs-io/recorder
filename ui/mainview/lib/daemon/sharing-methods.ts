@@ -25,16 +25,44 @@ export type SharingMethods = {
   // cloudSignOut unlinks this Recorder; the account withdraws what it shared.
   cloudSignOut(): Promise<void>
   // getShareStatus is Sharing at a glance, and with vods, every VOD the last
-  // pass looked at.
+  // pass looked at, over as many pages as they take.
   getShareStatus(vods?: boolean): Promise<ShareStatus>
   // setSharing turns Sharing on or off, or changes how fast files are hashed
-  // (bytes a second; 0 is the default). Fields left out stay as they are.
-  setSharing(change: { enabled?: boolean; hash_rate?: number }): Promise<ShareStatus>
-  excludeFromSharing(e: ShareExclusion): Promise<ShareStatus>
-  includeInSharing(e: ShareExclusion): Promise<ShareStatus>
+  // or pieces go up to the share cache (bytes a second; 0 is the default).
+  // Fields left out stay as they are.
+  setSharing(change: { enabled?: boolean; hash_rate?: number; upload_rate?: number }): Promise<ShareStatus>
+  // excludeFromSharing keeps what the exclusions match out of Sharing, and
+  // includeInSharing removes them, each in one change.
+  excludeFromSharing(...es: ShareExclusion[]): Promise<ShareStatus>
+  includeInSharing(...es: ShareExclusion[]): Promise<ShareStatus>
 }
 
+// How many exclusions one request carries, to stay well under the daemon's
+// message limit (1 MiB).
+const MAX_EXCLUSIONS = 2000
+
 export function sharingMethods(request: SharingRequest): SharingMethods {
+  const getShareStatus = async (vods = false): Promise<ShareStatus> => {
+    const ask = (offset: number) =>
+      request(Subjects.shareStatus, { vods, offset }) as Promise<ShareStatus>
+    const status = await ask(0)
+    if (!vods) return status
+    const all = [...(status.vods ?? [])]
+    while (all.length < (status.vods_total ?? 0)) {
+      const page = (await ask(all.length)).vods ?? []
+      if (page.length === 0) break
+      all.push(...page)
+    }
+    return { ...status, vods: all }
+  }
+  const changeExclusions = async (subject: string, es: ShareExclusion[]): Promise<ShareStatus> => {
+    let status: ShareStatus | undefined
+    for (let i = 0; i < es.length; i += MAX_EXCLUSIONS) {
+      const exclusions = es.slice(i, i + MAX_EXCLUSIONS)
+      status = (await request(subject, { exclusions })) as ShareStatus
+    }
+    return status ?? getShareStatus()
+  }
   return {
     startCloudSignIn: () => request(Subjects.cloudLinkStart, {}) as Promise<CloudLinkStart>,
     getCloudLinkStatus: (refresh = false) =>
@@ -42,10 +70,9 @@ export function sharingMethods(request: SharingRequest): SharingMethods {
     cloudSignOut: async () => {
       await request(Subjects.cloudLinkSignout, {})
     },
-    getShareStatus: (vods = false) =>
-      request(Subjects.shareStatus, { vods }) as Promise<ShareStatus>,
+    getShareStatus,
     setSharing: (change) => request(Subjects.shareSet, change) as Promise<ShareStatus>,
-    excludeFromSharing: (e) => request(Subjects.shareExclude, e) as Promise<ShareStatus>,
-    includeInSharing: (e) => request(Subjects.shareInclude, e) as Promise<ShareStatus>,
+    excludeFromSharing: (...es) => changeExclusions(Subjects.shareExclude, es),
+    includeInSharing: (...es) => changeExclusions(Subjects.shareInclude, es),
   }
 }

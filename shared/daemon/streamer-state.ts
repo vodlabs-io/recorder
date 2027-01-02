@@ -5,6 +5,8 @@ import type {
   ProxyStatus,
   DiskStatus,
   DaemonMeta,
+  DownloadProgress,
+  DownloadState,
   EncodeProgress,
   EncodeState,
   LiveStatus,
@@ -19,6 +21,9 @@ import type {
 } from "../types";
 import {
   CLOUD_ACCOUNT_KEY,
+  DOWNLOAD_PENDING_KEY,
+  DOWNLOAD_PROGRESS_KEY,
+  DOWNLOAD_QUEUE_REV_KEY,
   ENCODE_PENDING_KEY,
   ENCODE_PROGRESS_KEY,
   ENCODE_QUEUE_REV_KEY,
@@ -148,6 +153,7 @@ export class StreamerState {
     const statsBySession = new Map<string, RecordingStats>();
     const accounts: PlatformLoginView[] = [];
     const encode: EncodeState = { queueRev: null, pending: 0, progress: null };
+    const downloads: DownloadState = { queueRev: null, pending: 0, progress: [] };
     let tags: Tag[] | null = null;
 
     for (const [key, val] of this.kv) {
@@ -172,6 +178,17 @@ export class StreamerState {
           encode.pending = Number.isFinite(n) && n > 0 ? n : 0;
         } else if (key === ENCODE_PROGRESS_KEY) {
           encode.progress = parseEncodeProgress(val);
+        }
+        continue;
+      }
+      if (key.startsWith("download.")) {
+        if (key === DOWNLOAD_QUEUE_REV_KEY) {
+          downloads.queueRev = val;
+        } else if (key === DOWNLOAD_PENDING_KEY) {
+          const n = Number.parseInt(val, 10);
+          downloads.pending = Number.isFinite(n) && n > 0 ? n : 0;
+        } else if (key === DOWNLOAD_PROGRESS_KEY) {
+          downloads.progress = parseDownloadProgress(val);
         }
         continue;
       }
@@ -220,7 +237,7 @@ export class StreamerState {
       };
     });
     streamers.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-    return { streamers, daemon, accounts, encode, tags };
+    return { streamers, daemon, accounts, encode, downloads, tags };
   }
 
   private applyDaemonKey(meta: DaemonMeta, key: string, val: string): void {
@@ -344,6 +361,19 @@ function parseEncodeProgress(val: string): EncodeProgress | null {
     return raw;
   } catch {
     return null;
+  }
+}
+
+function parseDownloadProgress(val: string): DownloadProgress[] {
+  try {
+    const raw = JSON.parse(val) as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(
+      (p): p is DownloadProgress =>
+        typeof p === "object" && p !== null && typeof (p as DownloadProgress).id === "number",
+    );
+  } catch {
+    return [];
   }
 }
 

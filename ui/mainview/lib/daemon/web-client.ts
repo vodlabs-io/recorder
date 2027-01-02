@@ -9,6 +9,7 @@ import {
   VODS_DELETE_TIMEOUT_MS,
   RETENTION_TIMEOUT_MS,
   SHARING_TIMEOUT_MS,
+  DOWNLOAD_TIMEOUT_MS,
   VODS_REV_KEY,
   VODS_PREVIEWS_TIMEOUT_MS,
   VODS_THUMBNAIL_TIMEOUT_MS,
@@ -50,6 +51,7 @@ import { followsResult } from "@shared/daemon/follows"
 import type { DaemonClient } from "./client"
 import { retentionMethods, type RetentionMethods } from "./retention-methods"
 import { sharingMethods, type SharingMethods } from "./sharing-methods"
+import { downloadMethods, type DownloadMethods } from "./download-methods"
 import { tagsMethods, type TagsMethods } from "./tags-methods"
 import { mediaUrls, type MediaUrls } from "./media-urls"
 
@@ -123,9 +125,11 @@ const APP_UPDATE_UNAVAILABLE: UpdateState["app"] = {
   build: null,
 }
 
-// The cleanup, sign-in and Sharing calls are mixed in by the constructor.
+// The cleanup, sign-in, Sharing and Download calls are mixed in by the
+// constructor.
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export interface WebDaemonClient extends RetentionMethods, SharingMethods, TagsMethods {}
+export interface WebDaemonClient
+  extends RetentionMethods, SharingMethods, DownloadMethods, TagsMethods {}
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class WebDaemonClient implements DaemonClient {
@@ -166,6 +170,9 @@ export class WebDaemonClient implements DaemonClient {
       ),
       sharingMethods((subject, payload) =>
         this.session.request(subject, payload ?? {}, SHARING_TIMEOUT_MS),
+      ),
+      downloadMethods((subject, payload) =>
+        this.session.request(subject, payload ?? {}, DOWNLOAD_TIMEOUT_MS),
       ),
       tagsMethods((subject, payload) => this.session.request(subject, payload ?? {})),
     )

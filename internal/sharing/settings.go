@@ -22,6 +22,10 @@ type Settings struct {
 	// HashRate caps how fast VOD files are read for hashing, in bytes a
 	// second. 0 is the default, DefaultHashRate.
 	HashRate int64 `json:"hash_rate,omitempty"`
+	// UploadRate caps how fast pieces go up to the share cache when someone
+	// downloads a VOD this Recorder shares, in bytes a second. 0 is the
+	// default, DefaultUploadRate.
+	UploadRate int64 `json:"upload_rate,omitempty"`
 }
 
 // DefaultHashRate keeps hashing to 50 MB/s, so an archive on a disk or NAS
@@ -100,6 +104,14 @@ func (s Settings) hashRate() int64 {
 		return s.HashRate
 	}
 	return DefaultHashRate
+}
+
+// uploadRate is the rate uploads run at.
+func (s Settings) uploadRate() int64 {
+	if s.UploadRate > 0 {
+		return s.UploadRate
+	}
+	return DefaultUploadRate
 }
 
 // loadSettings reads path; a missing file is the default, Sharing off.

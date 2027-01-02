@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
+import { Link } from "react-router-dom"
 import { AlertTriangle, EyeOff, LogIn, Share2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -11,14 +12,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import { ConnectionBanner } from "@/components/connection-banner"
 import { SettingsHint, SettingsRow } from "@/components/settings-row"
 import { appStore } from "@/state/app-state"
@@ -27,28 +20,29 @@ import {
   blockedText,
   describeExclusion,
   hashRateOptions,
-  isShared,
-  reasonText,
   sameExclusion,
-  stateText,
+  type ShareFilter,
+  uploadRateOptions,
 } from "@/lib/sharing"
-import { getDaemonClient, type ShareExclusion, type ShareStatus, type ShareVOD } from "@/lib/daemon"
+import { getDaemonClient, type ShareExclusion, type ShareStatus } from "@/lib/daemon"
 import { platformDisplayName } from "@/data/supported-platforms"
 import { formatBytes } from "@/lib/utils"
 
-// What Sharing sends and keeps, in the Recorder's own docs.
-const DATA_DOC_URL = "https://vodlabs.io/docs/data/#sharing"
+// How Sharing works: what is shared, what is sent, and how to keep VODs out.
+const SHARING_DOC_URL = "https://vodlabs.io/docs/sharing/"
 
-// How many VODs the list shows before "Show more".
-const PAGE = 100
-
-type Filter = "all" | "shared" | "not_shared"
+// archiveLink opens the VOD Archive on the VODs a filter matches.
+function archiveLink(filter: ShareFilter): string {
+  return `/vods?sharing=${encodeURIComponent(filter)}`
+}
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-// Settings › Sharing: the switch, where each VOD stands, and what is kept out.
+// Settings › Sharing: the switch, how many VODs are shared, how fast, and the
+// streamers and platforms kept out. Single VODs are looked up, kept out and
+// shared again in the VOD Archive, which the counts open.
 // Every change goes to this machine's daemon only; nothing outside it can turn
 // Sharing on or change what it shares.
 export default function SettingsSharing() {
@@ -120,28 +114,41 @@ export default function SettingsSharing() {
               }
             >
               <SettingsHint>
-                Lists your VODs on vod.garden, so people who missed a stream can find them; while
-                Sharing is a closed test, only VodLabs staff see the listings. For each VOD it sends
-                the Streamer, the title, the times, file sizes and hashes, a poster and a storyboard.
-                The video, your folder names and paths, your logs and your platform logins are never
-                sent, and VODs of paid, age-gated or adult streams aren't shared.{" "}
+                Lists your VODs on vod.garden, where people who missed a stream can watch and
+                download them. A video is uploaded only when someone asks for it.{" "}
                 <button
                   className="underline underline-offset-2"
-                  onClick={() => void client.openExternal(DATA_DOC_URL)}
+                  onClick={() => void client.openExternal(SHARING_DOC_URL)}
                 >
-                  What's sent
+                  Learn more
                 </button>
               </SettingsHint>
             </SettingsRow>
 
-            {status && <Summary status={status} />}
+            {status?.enabled && <Summary status={status} />}
 
             {status && (
-              <HashRateRow
-                rate={status.hash_rate}
+              <RateRow
+                label="Hashing speed"
+                {...hashRateOptions(status.hash_rate)}
                 disabled={!connected || busy}
                 onChange={(r) => void change(() => client.setSharing({ hash_rate: r }))}
-              />
+              >
+                How fast VOD files are read to hash them before they're shared. Slower leaves more of a
+                disk or NAS for recording.
+              </RateRow>
+            )}
+
+            {status && (
+              <RateRow
+                label="Upload speed"
+                {...uploadRateOptions(status.uploads?.rate ?? 0)}
+                disabled={!connected || busy}
+                onChange={(r) => void change(() => client.setSharing({ upload_rate: r }))}
+              >
+                How fast your VODs go up when someone downloads them. Slower leaves more of your
+                connection for recording.
+              </RateRow>
             )}
 
             {(error || changeError) && (
@@ -153,16 +160,6 @@ export default function SettingsSharing() {
         {status && (
           <ExclusionsCard
             status={status}
-            disabled={!connected || busy}
-            onInclude={(e) => void change(() => client.includeInSharing(e))}
-            onExclude={(e) => void change(() => client.excludeFromSharing(e))}
-          />
-        )}
-
-        {status?.vods && (
-          <VODsCard
-            vods={status.vods}
-            exclusions={status.exclusions}
             disabled={!connected || busy}
             onInclude={(e) => void change(() => client.includeInSharing(e))}
             onExclude={(e) => void change(() => client.excludeFromSharing(e))}
@@ -234,35 +231,60 @@ function SignInCard() {
   )
 }
 
-function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
-  return (
-    <div className="min-w-0">
+// Stat is one count; it opens the VOD Archive on the VODs it counts.
+function Stat({
+  label,
+  count,
+  detail,
+  filter,
+}: {
+  label: string
+  count: number
+  detail?: string
+  filter: ShareFilter
+}) {
+  const value = (
+    <>
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="truncate font-medium tabular-nums">
-        {value}
+        <span className={count > 0 ? "underline decoration-dotted underline-offset-4" : undefined}>
+          {count.toLocaleString()}
+        </span>
         {detail && <span className="font-normal text-muted-foreground"> · {detail}</span>}
       </div>
-    </div>
+    </>
+  )
+  if (count === 0) return <div className="min-w-0">{value}</div>
+  return (
+    <Link className="min-w-0 hover:opacity-80" to={archiveLink(filter)} title="Show in the VOD Archive">
+      {value}
+    </Link>
   )
 }
 
 // Summary counts the VODs by where they stand, and shows hashing progress.
 function Summary({ status }: { status: ShareStatus }) {
   const c = status.counts
+  const inProgress = (c.preparing ?? 0) + (c.sharing ?? 0) + (c.pending ?? 0)
   const notShared = (c.not_shared ?? 0) + (c.refused ?? 0) + (c.withdrawn ?? 0)
   const prep = status.preparing
   const pct = prep.bytes > 0 ? Math.min(100, Math.round((prep.done_bytes / prep.bytes) * 100)) : 0
-  const checked = status.confirmed_at ?? status.last_pass
+  const checked = status.last_pass
+  const up = status.uploads
   return (
     <SettingsRow
       label="Status"
       align="start"
       control={
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Stat label="Shared" value={String(c.listed ?? 0)} detail={formatBytes(status.shared_bytes)} />
-          <Stat label="Being checked" value={String((c.pending ?? 0) + (c.sharing ?? 0))} />
-          <Stat label="Preparing" value={String(c.preparing ?? 0)} />
-          <Stat label="Not shared" value={String(notShared)} />
+        <div className="grid grid-cols-3 gap-3">
+          <Stat
+            label="Shared"
+            count={c.listed ?? 0}
+            detail={status.shared_bytes > 0 ? formatBytes(status.shared_bytes) : undefined}
+            filter="shared"
+          />
+          <Stat label="In progress" count={inProgress} filter="progress" />
+          <Stat label="Not shared" count={notShared} filter="not_shared" />
         </div>
       }
     >
@@ -275,6 +297,12 @@ function Summary({ status }: { status: ShareStatus }) {
           </SettingsHint>
         </div>
       )}
+      {up && (up.uploaded_today > 0 || up.active > 0) && (
+        <SettingsHint>
+          Sent for downloads today: {formatBytes(up.uploaded_today)}
+          {up.active > 0 ? ` (sending ${up.active} ${up.active === 1 ? "piece" : "pieces"} now)` : ""}
+        </SettingsHint>
+      )}
       {checked && (
         <SettingsHint>Last checked {new Date(checked).toLocaleString()}</SettingsHint>
       )}
@@ -282,19 +310,24 @@ function Summary({ status }: { status: ShareStatus }) {
   )
 }
 
-function HashRateRow({
-  rate,
+function RateRow({
+  label,
+  choice,
+  options,
   disabled,
   onChange,
+  children,
 }: {
-  rate: number
+  label: string
+  choice: number
+  options: { value: number; label: string }[]
   disabled: boolean
   onChange: (rate: number) => void
+  children: ReactNode
 }) {
-  const { choice, options } = hashRateOptions(rate)
   return (
     <SettingsRow
-      label="Hashing speed"
+      label={label}
       control={
         <Select
           value={String(choice)}
@@ -319,16 +352,13 @@ function HashRateRow({
         </Select>
       }
     >
-      <SettingsHint>
-        How fast VOD files are read to hash them before they're shared. Slower leaves more of a
-        disk or NAS for recording.
-      </SettingsHint>
+      <SettingsHint>{children}</SettingsHint>
     </SettingsRow>
   )
 }
 
-// ExclusionsCard lists what the user keeps out of Sharing, and adds a
-// platform or a Streamer.
+// ExclusionsCard lists the platforms and streamers kept out of Sharing, their
+// future VODs included, and adds one. Single VODs are only counted here.
 function ExclusionsCard({
   status,
   disabled,
@@ -341,11 +371,8 @@ function ExclusionsCard({
   onExclude: (e: ShareExclusion) => void
 }) {
   const vods = status.vods ?? []
-  const bySession = useMemo(() => {
-    const m = new Map<string, ShareVOD>()
-    for (const v of vods) if (v.session_id) m.set(v.session_id, v)
-    return m
-  }, [vods])
+  const rules = status.exclusions.filter((e) => e.kind !== "vod")
+  const single = status.exclusions.length - rules.length
 
   // The platforms and Streamers the archive holds that aren't excluded yet.
   const platforms = useMemo(() => {
@@ -377,22 +404,16 @@ function ExclusionsCard({
           label="Excluded"
           align="start"
           control={
-            status.exclusions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nothing yet</p>
+            rules.length === 0 ? (
+              <p className="pt-1.5 text-sm text-muted-foreground">No streamers or platforms</p>
             ) : (
               <ul className="space-y-1 text-sm">
-                {status.exclusions.map((e) => (
+                {rules.map((e) => (
                   <li
-                    key={e.kind + (e.kind === "vod" ? e.session_id : e.platform + (e.kind === "streamer" ? e.username : ""))}
+                    key={e.platform + (e.kind === "streamer" ? `/${e.username}` : "")}
                     className="flex items-center gap-2"
                   >
-                    <span className="truncate">
-                      {describeExclusion(
-                        e,
-                        platformDisplayName,
-                        e.kind === "vod" ? bySession.get(e.session_id) : undefined,
-                      )}
-                    </span>
+                    <span className="truncate">{describeExclusion(e, platformDisplayName)}</span>
                     <Button
                       size="xs"
                       variant="ghost"
@@ -408,9 +429,20 @@ function ExclusionsCard({
             )
           }
         >
+          {single > 0 && (
+            <SettingsHint>
+              And {single.toLocaleString()} single {single === 1 ? "VOD" : "VODs"}.{" "}
+              <Link className="underline underline-offset-2" to={archiveLink("not_shared:excluded")}>
+                Show excluded VODs
+              </Link>
+            </SettingsHint>
+          )}
           <SettingsHint>
-            Excluding a platform or Streamer keeps out their future VODs too. A VOD that was shared
-            is withdrawn from vod.garden.
+            Covers future VODs too. To keep out a single VOD, use its menu in the{" "}
+            <Link className="underline underline-offset-2" to="/vods">
+              VOD Archive
+            </Link>
+            .
           </SettingsHint>
         </SettingsRow>
         <SettingsRow
@@ -459,154 +491,5 @@ function ExclusionsCard({
         />
       </CardContent>
     </Card>
-  )
-}
-
-// VODsCard lists every VOD the last pass looked at, with where it stands.
-function VODsCard({
-  vods,
-  exclusions,
-  disabled,
-  onInclude,
-  onExclude,
-}: {
-  vods: ShareVOD[]
-  exclusions: ShareExclusion[]
-  disabled: boolean
-  onInclude: (e: ShareExclusion) => void
-  onExclude: (e: ShareExclusion) => void
-}) {
-  const [filter, setFilter] = useState<Filter>("all")
-  const [shown, setShown] = useState(PAGE)
-
-  const list = useMemo(() => {
-    const picked = vods.filter((v) =>
-      filter === "all" ? true : filter === "shared" ? isShared(v) : !isShared(v),
-    )
-    return picked.sort((a, b) => (b.start ?? "").localeCompare(a.start ?? ""))
-  }, [vods, filter])
-
-  const counts = useMemo(() => {
-    const shared = vods.filter(isShared).length
-    return { all: vods.length, shared, not_shared: vods.length - shared }
-  }, [vods])
-
-  const filters: { value: Filter; label: string }[] = [
-    { value: "all", label: `All (${counts.all})` },
-    { value: "shared", label: `Shared (${counts.shared})` },
-    { value: "not_shared", label: `Not shared (${counts.not_shared})` },
-  ]
-
-  return (
-    <Card className="w-full">
-      <CardHeader>
-        <CardTitle className="flex items-center justify-between gap-2 text-sm">
-          <span>Your VODs</span>
-          <span className="flex gap-1">
-            {filters.map((f) => (
-              <Button
-                key={f.value}
-                size="xs"
-                variant={filter === f.value ? "secondary" : "ghost"}
-                onClick={() => {
-                  setFilter(f.value)
-                  setShown(PAGE)
-                }}
-              >
-                {f.label}
-              </Button>
-            ))}
-          </span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {list.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No VODs here.</p>
-        ) : (
-          <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Streamer</TableHead>
-                  <TableHead>Recorded</TableHead>
-                  <TableHead className="text-right">Size</TableHead>
-                  <TableHead>Sharing</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {list.slice(0, shown).map((v) => (
-                  <VODRow
-                    key={v.dir}
-                    vod={v}
-                    exclusions={exclusions}
-                    disabled={disabled}
-                    onInclude={onInclude}
-                    onExclude={onExclude}
-                  />
-                ))}
-              </TableBody>
-            </Table>
-            {list.length > shown && (
-              <div className="mt-2 flex justify-center">
-                <Button size="sm" variant="ghost" onClick={() => setShown((n) => n + PAGE)}>
-                  Show more ({list.length - shown} left)
-                </Button>
-              </div>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
-  )
-}
-
-function VODRow({
-  vod,
-  exclusions,
-  disabled,
-  onInclude,
-  onExclude,
-}: {
-  vod: ShareVOD
-  exclusions: ShareExclusion[]
-  disabled: boolean
-  onInclude: (e: ShareExclusion) => void
-  onExclude: (e: ShareExclusion) => void
-}) {
-  const own: ShareExclusion | null = vod.session_id ? { kind: "vod", session_id: vod.session_id } : null
-  const excludedOnItsOwn = own != null && exclusions.some((e) => sameExclusion(e, own))
-  const notShared = vod.state === "not_shared" || vod.state === "refused" || vod.state === "withdrawn"
-  return (
-    <TableRow>
-      <TableCell className="max-w-48 truncate">
-        {vod.username}
-        <span className="text-muted-foreground"> · {platformDisplayName(vod.platform)}</span>
-      </TableCell>
-      <TableCell className="whitespace-nowrap">
-        {vod.start ? new Date(vod.start).toLocaleString() : "—"}
-      </TableCell>
-      <TableCell className="text-right tabular-nums">{formatBytes(vod.size)}</TableCell>
-      <TableCell className="max-w-72">
-        <span className={notShared ? "text-muted-foreground" : undefined}>{stateText(vod.state)}</span>
-        {notShared && vod.reason && (
-          <span className="block truncate text-xs text-muted-foreground" title={reasonText(vod.reason)}>
-            {reasonText(vod.reason)}
-          </span>
-        )}
-      </TableCell>
-      <TableCell className="text-right">
-        {own && excludedOnItsOwn && (
-          <Button size="xs" variant="ghost" disabled={disabled} onClick={() => onInclude(own)}>
-            Share again
-          </Button>
-        )}
-        {own && !excludedOnItsOwn && vod.reason !== "excluded" && (
-          <Button size="xs" variant="ghost" disabled={disabled} onClick={() => onExclude(own)}>
-            Don't share
-          </Button>
-        )}
-      </TableCell>
-    </TableRow>
   )
 }

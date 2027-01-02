@@ -64,6 +64,7 @@ type App struct {
 	strFile     *vlconfig.StreamersFile         // streamers.toml
 	cookieStore *platformauth.Store             // Local, encrypted third-party platform logins
 	shareSvc    atomic.Pointer[sharing.Service] // Sharing, once started; nil if unavailable
+	dl          atomic.Pointer[downloads]       // The Download queue, once started; nil if unavailable
 	errCh       chan error                      // Fatal error channel
 	diskRecheck chan chan []diskspace.Root      // Asks the disk monitor to sample now
 	// flushReports sends queued error reports; set by startErrorReports.
@@ -129,6 +130,7 @@ func (a *App) cleanup() {
 	if a.cloudClient != nil {
 		a.cloudClient.Close()
 	}
+	a.stopDownloads()
 	if a.encSvc != nil {
 		// Cancels any in-flight encode; the job requeues itself and resumes
 		// (staged output preserved) on the next daemon start.

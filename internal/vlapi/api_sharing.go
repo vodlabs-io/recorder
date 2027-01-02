@@ -25,8 +25,9 @@ type SharingController interface {
 	Status(vods bool) (sharing.Status, []sharing.VODShare)
 	SetEnabled(on bool) error
 	SetHashRate(bytesPerSecond int64) error
-	Exclude(e sharing.Exclusion) error
-	Include(e sharing.Exclusion) error
+	SetUploadRate(bytesPerSecond int64) error
+	Exclude(es ...sharing.Exclusion) error
+	Include(es ...sharing.Exclusion) error
 	Poke()
 }
 
@@ -127,11 +128,29 @@ func (s *Service) sharingCtlOr(req micro.Request) (SharingController, bool) {
 	return s.sharingCtl, true
 }
 
+// ShareStatusRequest is share.status. With VODs, the answer carries a page of
+// the VODs the last pass looked at, from Offset.
+type ShareStatusRequest struct {
+	VODs   bool `json:"vods"`
+	Offset int  `json:"offset,omitempty"`
+}
+
 // ShareStatus answers share.status: Sharing at a glance and, when asked for,
-// every VOD the last pass looked at.
+// a page of the VODs the last pass looked at. VODsTotal is how many there are
+// over all pages.
 type ShareStatus struct {
 	sharing.Status
-	VODs []sharing.VODShare `json:"vods,omitempty"`
+	VODs      []sharing.VODShare `json:"vods,omitempty"`
+	VODsTotal int                `json:"vods_total,omitempty"`
+}
+
+// shareVODsPage is how many VODs one share.status answer carries, so that it
+// fits a NATS message (1 MiB) whatever the size of the archive.
+const shareVODsPage = 500
+
+func shareVODs(vods []sharing.VODShare, offset int) []sharing.VODShare {
+	from := min(max(offset, 0), len(vods))
+	return vods[from:min(from+shareVODsPage, len(vods))]
 }
 
 func (s *Service) handleShareStatus(req micro.Request) {
@@ -139,21 +158,20 @@ func (s *Service) handleShareStatus(req micro.Request) {
 	if !ok {
 		return
 	}
-	var body struct {
-		VODs bool `json:"vods"`
-	}
+	var body ShareStatusRequest
 	if !decode(req, &body) {
 		return
 	}
 	st, vods := ctl.Status(body.VODs)
-	respond(req, OK(ShareStatus{Status: st, VODs: vods}))
+	respond(req, OK(ShareStatus{Status: st, VODs: shareVODs(vods, body.Offset), VODsTotal: len(vods)}))
 }
 
-// ShareSetRequest is share.set: the switch, and how fast files are hashed.
-// Fields left out stay as they are.
+// ShareSetRequest is share.set: the switch, how fast files are hashed, and
+// how fast pieces go up to the share cache. Fields left out stay as they are.
 type ShareSetRequest struct {
-	Enabled  *bool  `json:"enabled,omitempty"`
-	HashRate *int64 `json:"hash_rate,omitempty"`
+	Enabled    *bool  `json:"enabled,omitempty"`
+	HashRate   *int64 `json:"hash_rate,omitempty"`
+	UploadRate *int64 `json:"upload_rate,omitempty"`
 }
 
 func (s *Service) handleShareSet(req micro.Request) {
@@ -171,6 +189,12 @@ func (s *Service) handleShareSet(req micro.Request) {
 			return
 		}
 	}
+	if body.UploadRate != nil {
+		if err := ctl.SetUploadRate(*body.UploadRate); err != nil {
+			respond(req, fail(errInvalidArg, err.Error()))
+			return
+		}
+	}
 	if body.Enabled != nil {
 		if err := ctl.SetEnabled(*body.Enabled); err != nil {
 			respond(req, fail(errInternal, err.Error()))
@@ -179,6 +203,20 @@ func (s *Service) handleShareSet(req micro.Request) {
 	}
 	st, _ := ctl.Status(false)
 	respond(req, OK(ShareStatus{Status: st}))
+}
+
+// ShareRulesRequest is share.exclude and share.include: one exclusion, or
+// several changed together in Exclusions.
+type ShareRulesRequest struct {
+	sharing.Exclusion
+	Exclusions []sharing.Exclusion `json:"exclusions,omitempty"`
+}
+
+func (r ShareRulesRequest) rules() []sharing.Exclusion {
+	if len(r.Exclusions) > 0 {
+		return r.Exclusions
+	}
+	return []sharing.Exclusion{r.Exclusion}
 }
 
 func (s *Service) handleShareExclude(req micro.Request) {
@@ -194,15 +232,15 @@ func (s *Service) changeExclusion(req micro.Request, add bool) {
 	if !ok {
 		return
 	}
-	var e sharing.Exclusion
-	if !decode(req, &e) {
+	var body ShareRulesRequest
+	if !decode(req, &body) {
 		return
 	}
 	change := ctl.Include
 	if add {
 		change = ctl.Exclude
 	}
-	if err := change(e); err != nil {
+	if err := change(body.rules()...); err != nil {
 		respond(req, fail(errInvalidArg, err.Error()))
 		return
 	}

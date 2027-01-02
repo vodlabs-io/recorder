@@ -25,6 +25,12 @@ export type {
   StorageRecheck,
   StorageRoot,
   DaemonUpdateStatus,
+  DownloadAllowance,
+  DownloadJob,
+  DownloadProgress,
+  DownloadQueue,
+  DownloadState,
+  DownloadStatus,
   EncodeJob,
   EncodeProgress,
   EncodeQueue,
@@ -96,6 +102,7 @@ export type {
 
 import type { RetentionMethods } from "./retention-methods";
 import type { SharingMethods } from "./sharing-methods";
+import type { DownloadMethods } from "./download-methods";
 import type { TagsMethods } from "./tags-methods";
 
 import type {
@@ -183,7 +190,8 @@ export type RecordingStreamUrls = {
   thumbnails: string;
 };
 
-export interface DaemonClient extends RetentionMethods, SharingMethods, TagsMethods {
+export interface DaemonClient
+  extends RetentionMethods, SharingMethods, DownloadMethods, TagsMethods {
   readonly capabilities: DaemonCapabilities;
 
   // Queries

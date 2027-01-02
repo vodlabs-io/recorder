@@ -1,6 +1,7 @@
 import {
   CircleArrowUp,
   Cpu,
+  Download,
   Film,
   Info,
   KeyRound,
@@ -14,6 +15,14 @@ const encodingItem = {
   title: "Encoding",
   url: "#/encoding",
   icon: Cpu,
+};
+
+// Named so the sidebar can hide it while sharing is closed and hang the
+// queued count on it.
+const downloadsItem = {
+  title: "Downloads",
+  url: "#/downloads",
+  icon: Download,
 };
 
 // Named so the sidebar can hang the expired-login dot on it.
@@ -35,10 +44,12 @@ export const sidebarItems = {
       url: "#/vods",
       icon: Film,
     },
+    downloadsItem,
     encodingItem,
     accountsItem,
   ],
   navEncoding: encodingItem,
+  navDownloads: downloadsItem,
   navAccounts: accountsItem,
   // Its own top-level item (rendered between navMain and navSettings). The
   // sidebar shows a badge on it when an app or daemon update is available.
