@@ -14,7 +14,8 @@ import (
 )
 
 // media serves finished recordings for in-page players: their files, their
-// timeline previews, and every file of one as a single HLS stream.
+// timeline previews, and every file of one as a single HLS stream; and the
+// files of a Download while it downloads.
 type media struct {
 	files FileOpener
 	hls   *vodhls.Cache
@@ -38,6 +39,8 @@ func (m *media) routes(mux *http.ServeMux, gate func(http.HandlerFunc) http.Hand
 	mux.HandleFunc("GET /api/vods/hls/seg.m4s", gate(m.handleHLSSegment))
 	mux.HandleFunc("GET /api/vods/hls/chapters.vtt", gate(m.handleHLSChapters))
 	mux.HandleFunc("GET /api/vods/hls/thumbs.vtt", gate(m.handleHLSThumbnails))
+	mux.HandleFunc("GET /api/downloads/file", gate(m.handleDownloadFile))
+	mux.HandleFunc("HEAD /api/downloads/file", gate(m.handleDownloadFile))
 }
 
 // LocalMedia serves the same media routes to the desktop app on a loopback

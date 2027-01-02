@@ -6,10 +6,12 @@ import { appStore } from "@/state/app-state"
 // Playing a recording means the app's own player, or on the desktop the OS
 // video player when the user prefers it; this module picks between them.
 
-// The file the in-page player shows, and the title over it.
+// The file the in-page player shows, and the title over it. src, when set,
+// is a URL to play instead: a Download while it downloads.
 export const playerStore = create<{
   dir: string
   file: string
+  src?: string
   title: string
   subtitle?: string
   open: boolean
@@ -68,8 +70,25 @@ export function playVOD(dir: string, file: string, opts: PlayOptions = {}): void
   }
   if (!client.capabilities.inPagePlayer) return
   void client.prepareMedia().then((ok) => {
-    if (ok) playerStore.setState({ dir, file, title: opts.title || file, subtitle: opts.subtitle, open: true })
+    if (ok) playerStore.setState({ dir, file, src: undefined, title: opts.title || file, subtitle: opts.subtitle, open: true })
     else if (client.capabilities.openPath) void client.openPath(joinPath(dir, file))
+  })
+}
+
+// canPlayDownloads reports whether a Download can be played while it
+// downloads: only in the app's own player.
+export function canPlayDownloads(): boolean {
+  return getDaemonClient().capabilities.inPagePlayer
+}
+
+// playDownload plays the first file of Download id in the app's player while
+// it downloads.
+export function playDownload(id: number, title: string, subtitle?: string): void {
+  const client = getDaemonClient()
+  if (!client.capabilities.inPagePlayer) return
+  void client.prepareMedia().then((ok) => {
+    const src = ok ? client.downloadMediaUrl(id, 0) : ""
+    if (src) playerStore.setState({ dir: "", file: "", src, title, subtitle, open: true })
   })
 }
 

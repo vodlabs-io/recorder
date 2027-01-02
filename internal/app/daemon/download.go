@@ -12,6 +12,7 @@ import (
 	"github.com/vodlabs-io/recorder/internal/streamer"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
 	"github.com/vodlabs-io/recorder/internal/vodindex"
+	"github.com/vodlabs-io/recorder/internal/webui"
 )
 
 // downloads is the Download queue and when its workers have stopped.
@@ -132,6 +133,19 @@ func (a *App) downloadLimit() (limit, used int64) {
 		return 0, 0
 	}
 	return p.MaxStorage, a.ret.cleaner.Status().Bytes
+}
+
+// PlayDownload opens a running Download's file for the players (webui).
+func (a *App) PlayDownload(id int64, file int) (webui.DownloadFile, error) {
+	d := a.dl.Load()
+	if d == nil {
+		return nil, download.ErrNotPlaying
+	}
+	p, err := d.svc.Play(id, file)
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 // downloadWork is the Archive folders a Download is writing, kept out of

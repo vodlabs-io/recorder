@@ -87,6 +87,7 @@ type Service struct {
 	mu        sync.Mutex
 	wake      chan struct{} // closed and replaced to wake every worker
 	running   map[int64]*run
+	live      map[int64]*job // running Downloads' files, for playback
 	calls     []time.Time
 	backoff   time.Time
 	allowance *Allowance
@@ -128,7 +129,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		transfer = sharing.TransferClient()
 	}
 	s := &Service{opts: opts, db: db, log: log, now: time.Now, transfer: transfer,
-		wake: make(chan struct{}), running: map[int64]*run{}, busy: map[string]int{}}
+		wake: make(chan struct{}), running: map[int64]*run{}, live: map[int64]*job{}, busy: map[string]int{}}
 	s.limit = sharing.NewLimiter(s.rate(ctx))
 	if a, ok := s.loadAllowance(ctx); ok {
 		s.allowance = &a

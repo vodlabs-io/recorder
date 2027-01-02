@@ -87,3 +87,73 @@ func TestContentTypeNeverRunsAsPage(t *testing.T) {
 		}
 	}
 }
+
+// downloadFiles plays one Download's file from memory, as the daemon's Play
+// does: a read of bytes past have waits until they come or the read gives up.
+type downloadFiles struct {
+	dirFiles
+	data []byte
+	have chan int // more bytes arrived: the new total
+}
+
+type arrivingFile struct {
+	d    *downloadFiles
+	have *int
+}
+
+func (d *downloadFiles) PlayDownload(id int64, file int) (DownloadFile, error) {
+	if id != 7 || file != 0 {
+		return nil, ErrNotFound
+	}
+	n := 0
+	return arrivingFile{d, &n}, nil
+}
+
+func (f arrivingFile) Name() string { return "vod.mp4" }
+func (f arrivingFile) Size() int64  { return int64(len(f.d.data)) }
+func (f arrivingFile) ReadAt(ctx context.Context, p []byte, off int64) (int, error) {
+	end := min(off+int64(len(p)), int64(len(f.d.data)))
+	for int64(*f.have) < end {
+		select {
+		case n := <-f.d.have:
+			*f.have = n
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+	n := copy(p, f.d.data[off:end])
+	if end < off+int64(len(p)) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func TestDownloadFile(t *testing.T) {
+	data := []byte(strings.Repeat("abcdefghij", 50))
+	files := &downloadFiles{data: data, have: make(chan int, 4)}
+	h := newHarness(t, func(c *Config) { c.Files = files })
+	c := h.client()
+	h.signIn(c, testToken)
+
+	// A range whose bytes arrive while the request waits.
+	req, _ := http.NewRequest("GET", h.base+"api/downloads/file?id=7&file=0", nil)
+	req.Header.Set("Range", "bytes=100-109")
+	go func() { files.have <- 200 }()
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusPartialContent || string(b) != string(data[100:110]) ||
+		res.Header.Get("Content-Type") != "video/mp4" || res.Header.Get("Content-Range") != "bytes 100-109/500" {
+		t.Errorf("Range = %d %q %v", res.StatusCode, b, res.Header)
+	}
+	// Another Download, or one not running: 409.
+	if code := h.do(c, "GET", "api/downloads/file?id=8&file=0", "").StatusCode; code != http.StatusConflict {
+		t.Errorf("not playing = %d", code)
+	}
+	if code := h.do(c, "GET", "api/downloads/file?id=x&file=0", "").StatusCode; code != http.StatusNotFound {
+		t.Errorf("bad id = %d", code)
+	}
+}
