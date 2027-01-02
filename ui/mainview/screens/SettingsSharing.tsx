@@ -37,8 +37,8 @@ import { getDaemonClient, type ShareExclusion, type ShareStatus, type ShareVOD }
 import { platformDisplayName } from "@/data/supported-platforms"
 import { formatBytes } from "@/lib/utils"
 
-// What Sharing sends and keeps, in the Recorder's own docs.
-const DATA_DOC_URL = "https://vodlabs.io/docs/data/#sharing"
+// How Sharing works: what is shared, what is sent, and how to keep VODs out.
+const SHARING_DOC_URL = "https://vodlabs.io/docs/sharing/"
 
 // How many VODs the list shows before "Show more".
 const PAGE = 100
@@ -121,18 +121,13 @@ export default function SettingsSharing() {
               }
             >
               <SettingsHint>
-                Lists your VODs on vod.garden, so people who missed a stream can find them; while
-                Sharing is a closed test, only VodLabs staff see the listings. For each VOD it sends
-                the Streamer, the title, the times, file sizes and hashes, a poster and a storyboard.
-                When someone downloads one of your VODs, its video goes up to VodLabs' download
-                cache piece by piece, at the upload speed below; nobody connects to this computer.
-                Your folder names and paths, your logs and your platform logins are never sent, and
-                VODs of paid, age-gated or adult streams aren't shared.{" "}
+                Lists your VODs on vod.garden, where people who missed a stream can watch and
+                download them. A video is uploaded only when someone asks for it.{" "}
                 <button
                   className="underline underline-offset-2"
-                  onClick={() => void client.openExternal(DATA_DOC_URL)}
+                  onClick={() => void client.openExternal(SHARING_DOC_URL)}
                 >
-                  What's sent
+                  Learn more
                 </button>
               </SettingsHint>
             </SettingsRow>
